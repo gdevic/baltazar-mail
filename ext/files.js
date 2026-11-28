@@ -3,9 +3,9 @@
 // view is opened. Its Subfolders box adds the subfolders' attachments; the folders that have it
 // ticked are kept per account on this computer.
 // The list comes from the provider's search for mail with attachments in those folders, a page of
-// PAGE messages at a time. List rows already name each message's files, so no message is fetched
-// to build the list; a file's bytes are fetched only to preview or save it, and selecting a file
-// shows the message it came with in the reader.
+// messages at a time (PAGE, or fewer when the provider asks: hooks.page). Those rows name each
+// message's files, so no message is fetched to build the list; a file's bytes are fetched only to
+// preview or save it, and selecting a file shows the message it came with in the reader.
 // Files are selected for a ZIP download as messages are in their list (Ctrl-click, Shift-click, x,
 // Ctrl+A for every file listed so far), and kept by key while the list is loaded again or longer.
 
@@ -14,7 +14,8 @@ import { esc, noBidi, plural } from "./text.js";
 import { norm } from "./mime.js";
 
 const $ = id => document.getElementById(id);
-const PAGE = 100;
+const PAGE = 100;               // messages a page of the list reads, unless the provider asks for fewer (hooks.page)
+const page = () => hooks?.page || PAGE;
 const KEY = "folderFiles";
 // "2 attachments", or "100+ attachments" while more pages remain
 const counted = () => `${st.items.length}${st.more ? "+" : ""} attachment${st.items.length === 1 && !st.more ? "" : "s"}`;
@@ -73,10 +74,11 @@ export function forget(ids) {
 export function clear() { mine = {}; return store(); }
 
 // ---------- the pane ----------
-// hooks: { storage, search(ids, count, offset) -> { messages, ms }, scope(folderId, subs) -> { ids,
-//   name, full, subs } | null, listed(a), who(row) -> { name, email }, where(row, folderId) -> the
-//   subfolder a row is in, or "", date(epoch), openRow(row, how), isOpen(msgId) -> whether the
-//   reader shows that message, menu(x, y, items, onPick), goTo(row), status(msg, ms), fail(e) }
+// hooks: { storage, page (messages a page reads), search(ids, count, offset) -> { messages, ms },
+//   scope(folderId, subs) -> { ids, name, full, subs } | null, listed(a), who(row) -> { name,
+//   email }, where(row, folderId) -> the subfolder a row is in, or "", date(epoch), openRow(row,
+//   how), isOpen(msgId) -> whether the reader shows that message, menu(x, y, items, onPick),
+//   goTo(row), status(msg, ms), fail(e) }
 let hooks = null;
 // selected: the cursor's entry; marked: the keys of the selected entries; anchor: where a Shift-click range starts
 const st = { folderId: null, items: [], rows: 0, more: false, loading: false, failed: false, token: 0, selected: -1, marked: new Set(), anchor: -1, seen: new Map(), shown: false };
@@ -134,7 +136,7 @@ async function load(mode, told = mode !== "reload") {
   const id = st.folderId, sc = hooks.scope(id, withSubs(id));
   if (!sc) return;
   const token = ++st.token;
-  const count = mode === "reload" ? Math.max(PAGE, st.rows) : PAGE, offset = mode === "more" ? st.rows : 0;
+  const count = mode === "reload" ? Math.max(page(), st.rows) : page(), offset = mode === "more" ? st.rows : 0;
   const keep = mode === "reload" ? st.items[st.selected]?.key : mode === "fresh" ? memory.get(id) : null;
   st.loading = true;
   if (mode === "fresh") { st.items = []; st.rows = 0; st.more = false; st.selected = st.anchor = -1; st.marked.clear(); render(); }

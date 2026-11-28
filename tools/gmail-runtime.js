@@ -291,6 +291,23 @@ const { FX } = require("./gmail-mock.js");
   await page.waitForFunction(() => ![...document.querySelectorAll("#folder-list .folder .nm")].some(e => e.textContent === "Zeta"), null, { timeout: 5000 }).catch(() => {});
   results.folderOps.deleted = !gmail.labels.some(l => l.name === "Zeta") && !(await page.locator("#folder-list .folder .nm").allTextContents()).includes("Zeta");
 
+  // rules: new mail of a mailing list labelled and filed by its List-Id, which a Gmail row carries,
+  // so its headers are not asked for again; one undo entry takes both back
+  await page.evaluate(() => chrome.storage.local.set({
+    rules: { v: 1, account: "me@gmail.com", list: [{ v: 1, id: "r-gm01", name: "Dev list", on: true, when: { arrive: [{ id: "INBOX", path: "Inbox", type: "INBOX" }] },
+      if: { g: "all", kids: [{ f: "list", op: "has", v: "dev.example.org" }] }, unless: null, then: [{ do: "label", to: { id: "Label_4", path: "Travel", type: null } }, { do: "move", to: { id: "Label_1", path: "Projects", type: null } }], stop: false, made: 1, changed: 1 }] },
+    ruleState: { v: 1, account: "me@gmail.com", watch: { INBOX: { newest: Date.now() - 60000, seen: [], at: Date.now() - 60000 } }, rules: {}, filed: {}, sent: {}, replied: {}, sends: [] } }));
+  await page.waitForTimeout(300);
+  gmail.deliver("dl1", "Dev digest", '"Dev" <dev@example.org>').payload.headers.push({ name: "List-Id", value: "Dev <dev.example.org>" });
+  const askedBefore = gmail.calls.length;
+  for (let i = 0; i < 30 && !gmail.messages.get("dl1").labelIds.includes("Label_1"); i++) { await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await page.waitForTimeout(400); }
+  results.rules = { labels: [...gmail.messages.get("dl1").labelIds], asked: gmail.calls.slice(askedBefore).filter(c => c.path === "/messages/dl1" && c.q?.fields === "payload/headers").length,
+    activity: (await page.evaluate(() => chrome.storage.local.get("ruleActivity"))).ruleActivity?.map(a => [a.did, a.to]) || [], undo: await page.locator('#st-acts [data-act="undo"]').getAttribute("title"),
+    folder: gmail.labels.find(l => l.id === "Label_1").name };      // the folder of Label_1, renamed above
+  await page.locator("#list").focus(); await page.keyboard.press("z");
+  for (let i = 0; i < 20 && !(gmail.messages.get("dl1").labelIds.includes("INBOX") && !gmail.messages.get("dl1").labelIds.includes("Label_4")); i++) await page.waitForTimeout(250);
+  results.rules.undone = [...gmail.messages.get("dl1").labelIds];
+
   // All Mail lists every message, each placed by its labels: archive there takes a message out
   // of Inbox and leaves its row, and undo puts it back
   await folder("All Mail");
@@ -554,7 +571,8 @@ const { FX } = require("./gmail-mock.js");
   results.signOut = { panel: await page.locator("#signin-none").isVisible(), app: await page.locator("#app").isHidden(), revoked: gmail.calls.some(c => c.path === "/revoke"), token: await page.evaluate(async () => (await chrome.storage.session.get("gmToken")).gmToken ?? null),
     guide: await page.locator("#signin-guide").isHidden(), text: await page.locator("#signin-text").textContent(), button: await page.locator("#retry").textContent(), reset: await page.locator("#signin-reset").isVisible(),
     notes: await page.locator("#signin-notes li").count(), client: await page.evaluate(async () => (await chrome.storage.local.get("gmClientId")).gmClientId),
-    files: await page.evaluate(async () => (await chrome.storage.local.get("folderFiles")).folderFiles ?? null) };
+    files: await page.evaluate(async () => (await chrome.storage.local.get("folderFiles")).folderFiles ?? null),
+    rules: await page.evaluate(async () => Object.keys(await chrome.storage.local.get(["rules", "ruleState", "ruleActivity"]))) };
   await page.locator("#signin-trouble").click();
   results.signOut.help = await page.locator("#signin-help:not(.hidden) .g-help-item").count();
 
@@ -614,6 +632,10 @@ const { FX } = require("./gmail-mock.js");
   const fo = results.folderOps;
   expect(a.undelete.label === "Undelete" && a.undelete.call?.addLabelIds?.join() === "INBOX" && a.undelete.call.removeLabelIds.join() === "TRASH" && a.undelete.rowsAfter === a.undelete.rows - 1 && /^Undo: restore "[^"]*" (from|to) .+ to Inbox \(z\)/.test(a.undelete.undo), "undelete from the reader: " + JSON.stringify(a.undelete));
   expect(fo.emptied && fo.trashCount === "" && /^marked Projects read/.test(fo.markRead.status) && fo.markRead.unreadLeft === 0, "empty Trash and mark all read: " + JSON.stringify([fo.emptied, fo.trashCount, fo.markRead]));
+  const ru = results.rules;
+  expect(ru.labels.includes("Label_4") && ru.labels.includes("Label_1") && !ru.labels.includes("INBOX") && ru.asked === 0 && JSON.stringify(ru.activity) === JSON.stringify([["move", ru.folder], ["label", "Travel"]]) &&
+    ru.undo === `Undo: rule "Dev list": "Dev digest" from Dev: label Travel, move to ${ru.folder} (z)` && ru.undone.includes("INBOX") && !ru.undone.includes("Label_4") && !ru.undone.includes("Label_1"),
+    "a rule files a list's new mail by its List-Id with no message asked for again, and one undo takes the label and the move back: " + JSON.stringify(ru));
   expect(fo.renamed.labels.includes("Work") && fo.renamed.labels.includes("Work/FPGA") && !fo.renamed.labels.includes("Projects") && fo.renamed.names.includes("Work") && fo.renamed.names.includes("FPGA") && fo.renamed.names.includes("Zeta") && fo.deleted, "folders created, renamed with the subfolder, deleted: " + JSON.stringify(fo.renamed) + " " + fo.deleted);
   const am = results.allMail;
   expect(am.shownIn === "Inbox" && /^archived 1 message/.test(am.status) && am.call?.removeLabelIds?.join() === "INBOX" && am.call.addLabelIds.length === 0 && am.rows === 0 && !am.inbox && am.undone, "archive in All Mail takes the message out of Inbox: " + JSON.stringify(am));
@@ -660,6 +682,7 @@ const { FX } = require("./gmail-mock.js");
   expect(/^Sign out of me@gmail\.com\? /.test(sk.asked) && sk.settings && sk.app && !sk.revoked, "sign out asks first, and Cancel keeps the sign-in: " + JSON.stringify(sk));
   const so = results.signOut;
   expect(so.panel && so.app && so.revoked && so.token === null, "sign out: " + JSON.stringify(so));
+  expect(JSON.stringify(so.rules) === '["rules"]', "sign out forgets what the rules did and kept, and keeps the rules: " + JSON.stringify(so.rules));
   expect(so.guide && /^Sign in with your Google™ account/.test(so.text) && so.button === "Sign in with Google" && so.reset && so.notes === 3 && so.client === CID && so.help === 10, "after sign-out the Client ID stays, so the page is one button with help at hand: " + JSON.stringify(so));
   const sf = results.signInFlows;
   expect(sf.before.length === 0 && sf.pressed.length === 1 && sf.pressed[0].how === "flow" && sf.pressed[0].interactive && sf.pressed[0].prompt === "select_account consent" && sf.pressed[0].client === CID && sf.panel && sf.alert, "no sign-in starts by itself; the button starts one, and its failure is shown: " + JSON.stringify(sf));

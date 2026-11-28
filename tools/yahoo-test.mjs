@@ -2,7 +2,7 @@
 import { createRequire } from "node:module";
 // The adapter imports the shared modules beside it, so it is tested as built.
 createRequire(import.meta.url)("./build.js").build("yahoo");
-const { parseBootstrap, normalizeFolders, isMessageId, isInlineRef, isListed, saveRequest, TIMEOUTS, Timeout, folders, send, rawMessage, bootstrap, NotSignedIn, conversation, refsOf } = await import("../dist/baltazar-mail-yahoo/api.js");
+const { parseBootstrap, normalizeFolders, isMessageId, isInlineRef, isListed, saveRequest, TIMEOUTS, Timeout, folders, send, rawMessage, bootstrap, NotSignedIn, conversation, refsOf, headers } = await import("../dist/baltazar-mail-yahoo/api.js");
 
 let fail = 0;
 const ok = (cond, what) => { if (!cond) { fail++; console.log("FAIL", what); } };
@@ -68,6 +68,28 @@ ok(throws({ ...base, refs: [{ messageId: "a/b", partId: "2" }] }), "bad attachme
   const d = await outcome(send({ ...base, to: [{ email: "x@y.z" }], files: [big] }, "2"));
   ok(d.e instanceof Timeout && d.ms >= 450, "uploads get time per megabyte: " + d.ms + " ms");
   clearInterval(alive);
+}
+
+// A message's headers come from the start of its source: what follows the empty line that ends them
+// is never read, and the download is stopped. The headers are kept for the next rule that asks.
+{
+  const store = {};
+  globalThis.chrome = { storage: { session: { get: async k => ({ [k]: store[k] }), set: async o => Object.assign(store, o), remove: async k => { delete store[k]; } } }, runtime: { sendMessage: async () => {} } };
+  const boot = '<script>window.AppBootstrapData={"appId":"A","mailWssid":"W","primaryMailbox":{"id":"M","email":"e@x"}}</script>';
+  const enc = new TextEncoder(), parts = ["Subject: hi\r\nList-Id: <dev.exa", "mple.org>\r\nPrecedence: bulk\r\n\r\nbody that", " must not be read"];
+  let sources = 0, pulled = 0, cancelled = false, asked = "";
+  globalThis.fetch = async url => {
+    if (String(url) === "https://mail.yahoo.com/") return new Response(boot);
+    sources++; asked = String(url);
+    return new Response(new ReadableStream({
+      pull(c) { if (pulled >= 2) throw new Error("read past the headers"); c.enqueue(enc.encode(parts[pulled++])); },
+      cancel() { cancelled = true; },
+    }, { highWaterMark: 0 }));
+  };
+  const h = await headers({ id: "M77" }), again = await headers({ id: "M77" });
+  ok(h["list-id"] === "<dev.example.org>" && h.precedence === "bulk" && !("body that" in h) && Object.keys(h).length === 3, "headers from the start of the source: " + JSON.stringify(h));
+  ok(pulled === 2 && cancelled, "the rest of the source is not read: " + JSON.stringify({ pulled, cancelled }));
+  ok(again === h && sources === 1 && asked.includes("/messages/@.id==M77/content/rawplaintext"), "kept for the next ask: " + sources);
 }
 
 // parallel sign-ins share one page fetch; a session Yahoo calls stale (EC-4008) gets one fresh sign-in

@@ -2,7 +2,7 @@
 // lives here; nothing else in the client knows the wire format. See docs/yahoo-api.md.
 // The Gmail extension's adapter (gmail/api.js) has the same exports.
 
-import { listParts, extract } from "./mime.js";
+import { listParts, extract, topHeaders } from "./mime.js";
 import { sniffImage, dataUrl } from "./bytes.js";
 import { remember, failure, freshFailure, recent, RETRY_FAILED } from "./cache.js";
 import { clean, fieldAtom } from "./query.js";
@@ -299,6 +299,50 @@ export async function rawMessage(msgId, retry = true) {
   }
   if (!resp.ok) throw new ApiError(`rawMessage: HTTP ${resp.status}`, new TextDecoder().decode(new Uint8Array(body).slice(0, 300)));
   return new Uint8Array(body);
+}
+
+// The headers of a message, for a rule's conditions on them (its rows carry no List-Id or other
+// headers): the start of its source up to the empty line that ends them, the rest left unread and
+// the download stopped. Each lowercased name with its first value; the newest are kept.
+const HEAD_MAX = 64 * 1024, headCache = new Map();
+// Where the headers end: the first empty line ("\n\n", or "\n\r\n" in a source with CRLF lines).
+function headEnd(b) {
+  for (let i = 0; i + 1 < b.length; i++) if (b[i] === 10 && (b[i + 1] === 10 || (b[i + 1] === 13 && b[i + 2] === 10))) return i;
+  return -1;
+}
+async function readHead(resp) {
+  if (!resp.ok || !resp.body) return new Uint8Array(await resp.arrayBuffer());
+  const reader = resp.body.getReader();
+  let got = new Uint8Array(0);
+  try {
+    while (got.length < HEAD_MAX) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const more = new Uint8Array(got.length + value.length);
+      more.set(got); more.set(value, got.length); got = more;
+      const end = headEnd(got);
+      if (end >= 0) return got.slice(0, end);
+    }
+    return got.slice(0, HEAD_MAX);
+  } finally { reader.cancel().catch(() => {}); }
+}
+export async function headers(m, { retry = true } = {}) {
+  const id = String(m?.id ?? m);
+  checkIds([id]);
+  if (headCache.has(id)) return headCache.get(id);
+  const s = await bootstrap();
+  const qs = new URLSearchParams({ appId: s.appId, wssid: s.wssid, ymreqid: uuid() });
+  const { resp, body } = await timed("message headers", `${JWS}/ws/v3/mailboxes/@.id==${s.mailboxId}/messages/@.id==${id}/content/rawplaintext?${qs}`,
+    { credentials: "include" }, TIMEOUTS.page, readHead, { again: true });
+  if ((resp.status === 401 || resp.status === 403) && retry) {
+    await forgetSession();
+    await bootstrap(true);
+    return headers(m, { retry: false });
+  }
+  if (!resp.ok) throw new ApiError(`headers: HTTP ${resp.status}`, new TextDecoder().decode(body.slice(0, 300)));
+  const h = topHeaders(body);
+  remember(headCache, id, h, 200);
+  return h;
 }
 
 // ---------- attachment bytes, thumbnails, inline images ----------

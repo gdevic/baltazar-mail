@@ -1,7 +1,7 @@
 // Builds the two extensions: ext/ (the shared client) with an edition's folder laid over it, yahoo/
 // into dist/baltazar-mail-yahoo/ and gmail/ into dist/baltazar-mail-gmail/. Each edition gives its
 // manifest, its icons (so the two tell apart when both are pinned), its adapter (api.js) and its
-// request rules (rules.js); the version comes from VERSION.
+// part of the service worker (worker.js); the version comes from VERSION.
 // The Gmail manifest carries the key that pins the extension id of every unpacked copy. An
 // edition's local.json (not in git) may give a key of its own and, for Gmail, an OAuth client id,
 // which then becomes the manifest's oauth2 block; a build without one signs in with the client id
@@ -16,7 +16,7 @@ const SHARED = path.join(ROOT, "ext");
 // What every edition must give, and the files it may add besides; each edition's own hosts, which
 // no other edition's code may name outside a comment; the folder it is built into, which is also
 // the folder inside its release ZIP.
-const SLOTS = ["manifest.json", "icons", "api.js", "rules.js"];
+const SLOTS = ["manifest.json", "icons", "api.js", "worker.js"];
 const EDITIONS = {
   yahoo: { added: [], hosts: /yahoo|yusercontent/i, folder: "baltazar-mail-yahoo" },
   gmail: { added: ["auth.js", "rfc822.js", "setup.js"], hosts: /googleapis|accounts\.google|google\.com/i, folder: "baltazar-mail-gmail", scopes: ["https://mail.google.com/"] },

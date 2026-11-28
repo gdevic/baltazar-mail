@@ -28,6 +28,15 @@ function head(s, start, end) {
   return { headers, bodyStart: bs };
 }
 
+// The top-level headers of a message's source (the whole of it, or as much as holds them): each
+// lowercased name with its first value, unfolded, its encoded words decoded and its 8-bit text read
+// as UTF-8 where it is that (rawUtf8). What a rule's conditions read of a message (rulerun.js).
+export function topHeaders(bytes) {
+  const s = latin1(bytes), { headers } = head(s, 0, s.length);
+  for (const k of Object.keys(headers)) headers[k] = decodeWords(rawUtf8(headers[k]));
+  return headers;
+}
+
 // "type/sub; a=1; b*=utf-8''x%20y; c*0=..; c*1=.." -> { value, params }. A parameter given both
 // plainly and in RFC 2231 form (filename and filename*) takes the RFC 2231 value; the plain one is
 // the fallback for clients that cannot read the other.

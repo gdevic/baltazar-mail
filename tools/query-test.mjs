@@ -57,6 +57,9 @@ check("describe", describe(parse('alex (picture OR photo) -spam')), "alex AND (p
 check("operators lowercase are words", describe(parse("alex and picture")), "alex AND and AND picture");
 check("unbalanced", describe(parse("(alex OR picture")), "alex OR picture");
 check("colon word", nativeQuery(parse("http://x.com")), 'keyword:"http://x.com"');
+// the rules' language (rules.js) adds fields with a dot (header.x-mailer:) and value forms; the search's own has neither
+check("a dotted word is no field in search", JSON.stringify(parse("header.x:y from.x:y")), JSON.stringify({ t: "and", kids: [{ t: "term", field: null, value: "header.x:y", phrase: false }, { t: "term", field: null, value: "from.x:y", phrase: false }] }));
+check("search terms carry nothing more", JSON.stringify(parse('from:a "b c" -/x/ {y}')), JSON.stringify({ t: "and", kids: [{ t: "term", field: "from", value: "a", phrase: false }, { t: "term", field: null, value: "b c", phrase: true }, { t: "not", kid: { t: "term", field: null, value: "/x/", phrase: false } }, { t: "term", field: null, value: "{y}", phrase: false }] }));
 check("dates", nativeQuery(parse("after:2026/1/5 alex")), "after:2026-01-05 keyword:alex");
 check("not after", nativeQuery(parse("-after:2026-01-05 alex")), "before:2026-01-05 keyword:alex");
 

@@ -38,10 +38,12 @@
   </div>
   <div id="search-suggest" class="hidden" role="listbox" aria-label="People"></div>
   <nav id="folders" tabindex="-1"><input id="folder-filter" type="search" placeholder="filter folders" autocomplete="off"><div id="folder-list"></div>
-    <div id="folders-foot"><div id="contacts-link" class="side-link" role="button" title="Contacts: everyone in your mail (g c). Right-click to export them to a file, or to import one"><span class="tw"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.6 14c.5-2.9 2.6-4.4 5.4-4.4s4.9 1.5 5.4 4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span><span class="nm">Contacts</span></div></div></nav>
+    <div id="folders-foot"><div id="contacts-link" class="side-link" role="button" title="Contacts: everyone in your mail (g c). Right-click to export them to a file, or to import one"><span class="tw"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.6 14c.5-2.9 2.6-4.4 5.4-4.4s4.9 1.5 5.4 4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span><span class="nm">Contacts</span></div>
+      <div class="side-sep" aria-hidden="true"></div>
+      <div id="rules-link" class="side-link" role="button" title="Rules: sort, mark and answer mail by themselves as it arrives, or when you run them (g r). Right-click to export them to a file, or to import one"><span class="tw"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 3h11.6L9.4 8.4v4.4l-2.8 1.4V8.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></span><span class="nm">Rules</span></div></div></nav>
   <div id="split1" class="split"></div>
   <section id="list" tabindex="0" role="group" aria-label="Message list">
-    <div id="list-head"><span id="list-title"></span><span id="list-count"></span></div>
+    <div id="list-head"><span id="list-title"></span><a id="list-rule" class="else-link hidden" href="#" title="A rule that does something with mail like this as it arrives">Make a rule</a><span id="list-count"></span></div>
     <div id="toolbar">
       <button data-act="archive" title="Archive (e)">Archive</button>
       <button data-act="move" title="Move to folder (v)">Move...</button>
@@ -70,6 +72,17 @@
       <div id="p-rows" role="listbox" aria-multiselectable="true" aria-label="Contacts"></div>
       <div id="p-more" class="hidden"><button id="p-more-btn">Show more</button></div>
     </div>
+    <div id="rules-pane">
+      <div id="ru-head"><span id="ru-title">Rules</span><span id="ru-count"></span></div>
+      <div id="ru-note" class="hidden" role="status"></div>
+      <div id="ru-tools">
+        <span class="seg" id="ru-show"><button data-tab="rules" class="on">Rules <i></i></button><button data-tab="activity">Activity <i></i></button></span>
+        <button id="ru-new" title="Start a rule from a common case, or a blank one (n)">New rule ▾</button>
+        <span id="ru-rule"></span>
+      </div>
+      <div id="ru-rows" role="listbox" aria-label="Rules" aria-multiselectable="true"></div>
+      <div id="ru-more" class="hidden"><button id="ru-more-btn">Show more</button></div>
+    </div>
   </section>
   <div id="split2" class="split"></div>
   <section id="reader">
@@ -86,6 +99,7 @@
     <iframe id="r-body" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" class="hidden"></iframe>
     <div id="r-attach" class="hidden"></div>
     <div id="person"></div>
+    <div id="rule"></div>
   </section>
   <section id="compose" class="hidden">
     <div id="c-head">
@@ -142,7 +156,8 @@
     <div id="c-suggest" class="hidden"></div>
   </section>
   <div id="notice" class="hidden" role="alert"><div id="notice-text"></div><button id="notice-copy" class="hidden" title="Copy the error, version and browser, for a bug report">Copy details</button><button id="notice-close" title="Dismiss" aria-label="Dismiss">×</button></div>
-  <footer id="status"><span id="st-msg"></span><span id="st-wait" class="hidden"></span><span id="st-undo"></span><span id="st-acts"><button data-act="undo" title="Undo (z)" disabled>Undo</button><button data-act="redo" title="Redo (Shift+Z)" disabled>Redo</button><button id="st-hist" title="Undo history (y)" aria-label="Undo history" aria-haspopup="listbox" aria-controls="history" aria-expanded="false" disabled>▾</button></span><span id="st-lat" title="How long the last request took. Click to copy this session's requests and waits, for a report of what was slow"></span></footer>
+  <div id="rnote" class="hidden" role="status" aria-live="polite"><div id="rn-head"><span id="rn-title">Mail you asked to know about</span><span id="rn-count"></span><button id="rn-close" title="Close; Rules › Activity keeps the list">Close</button></div><div id="rn-list"></div></div>
+  <footer id="status"><span id="st-msg"></span><span id="st-wait" class="hidden"></span><span id="st-undo"></span><span id="st-acts"><button data-act="undo" title="Undo (z)" disabled>Undo</button><button data-act="redo" title="Redo (Shift+Z)" disabled>Redo</button><button id="st-hist" title="Undo history (y)" aria-label="Undo history" aria-haspopup="listbox" aria-controls="history" aria-expanded="false" disabled>▾</button></span><span id="st-quota" class="hidden"></span><span id="st-lat" title="How long the last request took. Click to copy this session's requests and waits, for a report of what was slow"></span></footer>
 </div>
 <div id="signin" class="hidden">
   <h1 id="signin-title">Baltazar Mail</h1>
@@ -259,7 +274,7 @@
       <tr><td>r / a / f</td><td>reply / reply all / forward the open message</td></tr>
       <tr><td>Ctrl+Enter</td><td>send (held for the undo-send delay; z cancels)</td></tr>
       <tr><td>Ctrl+S</td><td>save the message being written as a draft (it is also saved by itself)</td></tr>
-      <tr><td>Esc</td><td>close the composer (its draft is kept), the viewer, a dialog, menu or card; stop a ZIP download; clear the search, then the selection; leave a folder's attachments for its messages, and Contacts or a conversation for where it was opened</td></tr>
+      <tr><td>Esc</td><td>close the composer (its draft is kept), the viewer, a dialog, menu or card; stop a ZIP download or a run of the rules; clear the search, then the selection; leave a folder's attachments for its messages, and Contacts, Rules or a conversation for where it was opened</td></tr>
       <tr><td>Enter, Tab, comma</td><td>in To / Cc / Bcc: complete the address (↓ / ↑ pick a suggestion; Backspace in an empty field removes the last one)</td></tr>
       <tr><td>Del, Backspace</td><td>in the message being written: remove the selected inline picture</td></tr>
       <tr><td>/</td><td>search (Esc clears). A name typed there offers the people it could mean: ↓ / ↑ and Enter, or Tab for the first, pick one; Enter alone searches for what was typed</td></tr>
@@ -267,6 +282,9 @@
       <tr><td>g *</td><td>Starred (all folders)</td></tr>
       <tr><td>g c</td><td>Contacts (type to filter; ↓ / ↑ move, Enter shows all mail with the person)</td></tr>
       <tr><td>c / s / h / x</td><td>in Contacts, with the list focused: write to the selected people / pin or unpin them / hide or unhide them / select or deselect (Ctrl-click, Shift-click; Ctrl+A selects everyone listed). z undoes a hide or a pin</td></tr>
+      <tr><td>g r</td><td>Rules (↓ / ↑ move, Enter goes into the rule's editor, Esc back to the list and then out of Rules)</td></tr>
+      <tr><td>n / Space / F2 / Del</td><td>in Rules, with the list focused: new rule / switch the rules selected on or off / rename the rule / delete the rules selected. Alt+↑ / Alt+↓ move them up or down the list, which is the order the rules run in, and Alt+Home / Alt+End to its top or bottom. z undoes any change to a rule, and a rule's run</td></tr>
+      <tr><td>x / Ctrl+A</td><td>in Rules: select the rule under the cursor, or every rule, as Ctrl-click and Shift-click do; the rules selected are switched, moved, run, exported and deleted together. Esc selects none</td></tr>
       <tr><td>/ then Enter</td><td>Search this folder and its subfolders; hits in other folders follow below</td></tr>
       <tr><td>/ then Shift+Enter</td><td>Search all mail</td></tr>
       <tr><td colspan="2" class="help-sub">Search syntax: click <b>?</b> at the right end of the search box.</td></tr>
@@ -295,6 +313,7 @@
     <p>Right-click a folder and choose Show attachments to list every attachment of its mail in place of its messages; click an attachment to see its message, or its type badge to open the attachment as well, and press Esc to go back to the messages. Tick Subfolders to include the attachments of its subfolders; the folder keeps that choice on this computer.</p>
     <p>Right-click the attachments under a message, or a folder's attachments, to download them all in one ZIP file, or only the selected ones: Ctrl-click to select them, and in a folder's attachments also Shift-click, x or Ctrl+A. A ZIP file holds at most 100 files and 100 MB.</p>
     <p>Contacts lists everyone in your mail under People, Others and Hidden: select people to write to them, see their mail, or pin, hide, rename or delete them; right-click Contacts to export or import the list.</p>
+    <p>Rules file, mark, forward and answer mail by themselves as it arrives in the folders they watch, or when you run them (Run now in a rule, on a folder you choose when the rule watches none, or right-click a folder or messages › Run rules, which say what they would do first). Right-click a message › Create rule from message starts one for mail like it, right-click contacts › Create rule starts one for mail from them, and a search's Make a rule starts one from the search. A rule made complete starts switched off, and one that forwards or replies is switched on only once you say so. Test shows what a rule would act on, changing nothing; Activity lists what the rules did. Notify me lists the messages it caught in a green bar above the list, in every Baltazar Mail tab, until you close it. Rules run while Baltazar Mail is open, and check the mail that came meanwhile when it opens. Right-click Rules to export them to a file or import one.</p>
     <p>When your mail service makes the app wait, the status bar says what for and how long. If the app seems slow, click the time at the right end of the status bar: it copies a list of this session's requests, how long each took and what was waited for, to send with a report. The list holds no message, address or subject.</p>
   </div>
 </div>

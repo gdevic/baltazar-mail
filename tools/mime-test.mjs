@@ -1,5 +1,5 @@
 // Attachment names as mail clients write them, through ext/mime.js. node tools/mime-test.mjs
-import { listParts, extract } from "../ext/mime.js";
+import { listParts, extract, topHeaders } from "../ext/mime.js";
 
 let fail = 0;
 const ok = (cond, what) => { if (!cond) { fail++; console.log("FAIL", what); } };
@@ -59,6 +59,17 @@ ok(name(`attachment`) === "", "no name");
   const text = b64 => bytesOf(b64).toString("latin1");
   const odd = ["QQ==\r\nQUJD", "QUJD=\r\nREVG", "QUI==", "QUJD\r\nREVG"];
   ok(JSON.stringify(odd.map(text)) === JSON.stringify(["AABC", "ABCDEF", "AB", "ABCDEF"]), "padding inside the text, a soft break and too much padding: " + JSON.stringify(odd.map(text)));
+}
+// A message's own headers, as a rule reads them: folded lines joined, encoded words and 8-bit UTF-8
+// decoded, the first of a header given twice, CRLF or LF lines, and nothing of the body.
+{
+  const enc = s => new TextEncoder().encode(s);
+  const h = topHeaders(enc("Received: one\r\nReceived: two\r\nList-Id: \"Dev list\"\r\n <dev.example.org>\r\nSubject: =?UTF-8?B?w6l0w6k=?=\r\nX-Name: Ž\r\n\r\nList-Id: not a header\r\n"));
+  ok(JSON.stringify(h) === JSON.stringify({ received: "one", "list-id": '"Dev list" <dev.example.org>', subject: "été", "x-name": "Ž" }), "top headers: " + JSON.stringify(h));
+  const lf = topHeaders(enc("Precedence: bulk\nAuto-Submitted: auto-generated\n\nbody"));
+  ok(lf.precedence === "bulk" && lf["auto-submitted"] === "auto-generated" && Object.keys(lf).length === 2, "LF lines: " + JSON.stringify(lf));
+  const cut = topHeaders(enc("List-Id: <a.b>\r\nX-Cut: half"));
+  ok(cut["list-id"] === "<a.b>" && cut["x-cut"] === "half", "the start of a source alone: " + JSON.stringify(cut));
 }
 console.log(fail ? `${fail} FAIL` : "PASS");
 process.exit(fail ? 1 : 0);

@@ -1,0 +1,219 @@
+// Golden values for the rules runner (ext/rulerun.js) over a mailbox held in memory: new mail found
+// once and only once (the first bookmark of a folder, mail a run could not check, mail filed by
+// hand or by a rule), sender: conditions before Contacts is built, the folders after one that
+// failed, rules from a file or another account that forward or reply coming in off, a cancelled
+// rule send giving its place back, Run now and Test on a rule that watches no folder, and whose
+// a run's undo entry is. The adapter, Contacts and the composer are stand-ins
+// (tools/fixtures/rulerun-stubs.mjs), put in place of the modules rulerun.js imports.
+// node tools/rulerun-test.mjs
+import * as mod from "node:module";
+
+const STUBS = new URL("./fixtures/rulerun-stubs.mjs", import.meta.url).href;
+const stubbed = (spec, parent) => !!parent?.includes("/ext/rulerun.js") && /^\.\/(api|contacts|compose)\.js$/.test(spec);
+if (mod.registerHooks) mod.registerHooks({ resolve: (spec, ctx, next) => stubbed(spec, ctx.parentURL) ? { url: STUBS, shortCircuit: true } : next(spec, ctx) });
+else mod.register("data:text/javascript," + encodeURIComponent(`const stubbed = ${stubbed};
+export async function resolve(spec, ctx, next) { return stubbed(spec, ctx.parentURL) ? { url: ${JSON.stringify(STUBS)}, shortCircuit: true } : next(spec, ctx); }`));
+const S = await import(STUBS), box = S.box;
+
+let fail = 0;
+const check = (name, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) fail++;
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : `: ${JSON.stringify(got)}\n     want ${JSON.stringify(want)}`}`);
+};
+
+// chrome.storage.local, Web Locks and the page, as rulerun.js uses them
+let data = {};
+const listeners = [];
+globalThis.chrome = { storage: { local: {
+  async get(k) { return Object.fromEntries([k].flat().filter(x => x in data).map(x => [x, structuredClone(data[x])])); },
+  async set(o) { const changes = {}; for (const [k, v] of Object.entries(o)) { changes[k] = { oldValue: data[k], newValue: structuredClone(v) }; data[k] = structuredClone(v); } for (const l of [...listeners]) l(changes, "local"); },
+  async remove(ks) { for (const k of [ks].flat()) delete data[k]; },
+}, onChanged: { addListener: fn => listeners.push(fn) } } };
+const queues = new Map();
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks: { request(name, fn) {
+  const p = (queues.get(name) || Promise.resolve()).then(() => fn());
+  queues.set(name, p.catch(() => {}));
+  return p;
+} } } });
+globalThis.document = { hidden: false };
+
+const now = Date.now(), MIN = 60e3, HOUR = 3600e3, DAY = 86400e3;
+const msg = (id, ago, from = "x@y.com") => ({ id, headers: { date: String(Math.floor((now - ago) / 1000)), from: [{ email: from }], subject: id }, flags: { read: false } });
+const FOLDERS = [{ id: "1", name: "Inbox", types: ["INBOX"] }, { id: "2", name: "Boss", types: [] }, { id: "3", name: "Lists", types: [] }];
+const INBOX = { id: "1", path: "Inbox", type: "INBOX" }, BOSS = { id: "2", path: "Boss", type: null };
+const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(r => setTimeout(r, 3)); };
+const ids = rows => rows.map(m => m.id).sort();
+
+// A runner of its own for each case, over an empty mailbox, holding the rules' lock.
+let n = 0;
+async function fresh({ account = "me@y.com" } = {}) {
+  data = {}; listeners.length = 0; queues.clear(); S.reset();
+  const run = await import(`../ext/rulerun.js?case=${++n}`);
+  const did = { star: [], moves: [], labels: [], entries: [], sends: [], failed: [], notes: [] };
+  const done = (rows, touches = []) => ({ ok: rows.map(m => m.id), failed: [], touches, undo: async () => [], redo: async () => [] });
+  const hooks = {
+    account: () => account, signedIn: () => true, folders: () => FOLDERS, me: () => new Set(["me@y.com"]),
+    setFlagRows: async (rows, flag, value) => { if (flag === "flagged" && value) did.star.push(...rows.map(m => m.id)); return done(rows); },
+    moveRows: async (rows, dest) => { did.moves.push(...rows.map(m => [m.id, dest.id])); return done(rows, rows.map(m => `m:${m.id}:folder`)); },
+    labelRows: async (rows, label) => { did.labels.push(...rows.map(m => [m.id, label])); return done(rows, rows.map(m => `m:${m.id}:folder`)); },
+    inTurn: fn => fn(), undoable: e => did.entries.push(e), status: () => {}, statusQuietly: () => {}, notify: text => did.notes.push(text), setNewMail: () => {},
+    about: () => "", touchedSince: () => new Set(), quotable: async () => "", scheduleSend: job => did.sends.push(job), failed: e => did.failed.push(e.message),
+  };
+  run.init(hooks);
+  return { run, did, hooks, use: a => { account = a; } };
+}
+const STAR = { name: "Boss", when: { arrive: [INBOX] }, if: "from:boss@y.com", then: [{ do: "star", value: true }] };
+
+// ---------- new mail ----------
+{
+  const { run, did } = await fresh();
+  box.folders["1"] = [msg("old1", HOUR), msg("old2", 2 * HOUR)];
+  await run.start(); await settle();
+  await run.save(STAR); await settle();
+  box.folders["1"].push(msg("boss1", MIN, "boss@y.com"));
+  run.changed("1"); await run.arrived(); await settle();
+  check("the first new mail after a folder's first rule is acted on", did.star, ["boss1"]);
+  run.changed("1"); await run.arrived(); await settle();
+  check("and only once", did.star, ["boss1"]);
+}
+{
+  const { run, did } = await fresh();
+  box.folders["1"] = Array.from({ length: 120 }, (_, i) => msg(`m${i}`, MIN * (i + 1), "boss@y.com"));
+  await run.save(STAR);
+  await run.start(); await settle();
+  run.changed("1"); await run.arrived(); await settle();
+  check("a folder's first bookmark takes in the whole last day, not only its first page", did.star, []);
+}
+{
+  const { run, did } = await fresh();
+  box.folders["1"] = [msg("old1", HOUR)];
+  await run.save({ ...STAR, if: "list:*" });
+  await run.start(); await settle();
+  box.folders["1"].push(msg("news1", MIN, "news@y.com"));
+  box.hdrs.news1 = { "list-id": ["<l.y.com>"] };
+  box.lost.add("news1");
+  run.changed("1"); await run.arrived(); await settle();
+  check("mail whose headers a lost connection kept is not acted on", did.star, []);
+  box.lost.clear();
+  await run.arrived(); await settle();
+  check("and is checked at the next poll, the folder marked again by itself", did.star, ["news1"]);
+}
+{
+  const { run, did } = await fresh();
+  box.folders["1"] = [msg("old", 3 * HOUR)];
+  await run.save({ ...STAR, if: "text:invoice" });
+  await run.start(); await settle();
+  for (let i = 0; i < 130; i++) box.folders["1"].push(msg(`n${i}`, MIN + i * 1000));
+  run.changed("1"); await run.arrived(); await settle();
+  const first = box.calls.filter(c => c[0] === "body").length;
+  await run.arrived(); await settle();
+  const all = new Set(box.calls.filter(c => c[0] === "body").map(c => c[1]));
+  check("a run reads at most 100 messages whole, and the next run reads the rest", [first, all.size], [100, 130]);
+}
+{
+  const { run, did } = await fresh();
+  box.folders["1"] = [msg("old", HOUR)];
+  box.built = false;
+  await run.save({ ...STAR, if: "-sender:people", then: [{ do: "move", to: BOSS }] });
+  await run.start(); await settle();
+  box.folders["1"].push(msg("friend", MIN, "friend@y.com"));
+  run.changed("1"); await run.arrived(); await settle();
+  check("sender: waits while Contacts is being built", did.moves, []);
+  box.built = true; box.people["friend@y.com"] = { pile: "people" };
+  run.changed("1"); await run.arrived(); await settle();
+  check("and then knows a correspondent", did.moves, []);
+  box.folders["1"].push(msg("stranger", MIN / 2, "who@z.com"));
+  run.changed("1"); await run.arrived(); await settle();
+  check("and a stranger", did.moves, [["stranger", "2"]]);
+}
+{
+  const { run, did } = await fresh();
+  box.folders["1"] = [msg("old", HOUR)];
+  box.folders["2"] = [msg("oldb", HOUR)];
+  await run.save({ ...STAR, if: "from:boss@y.com", then: [{ do: "move", to: BOSS }] });
+  await run.save({ name: "Boss mail", when: { arrive: [BOSS] }, if: null, then: [{ do: "star", value: true }] });
+  await run.start(); await settle();
+  box.folders["1"].push(msg("b1", MIN, "boss@y.com"));
+  run.changed("1"); await run.arrived(); await settle();
+  box.folders["2"].push({ ...msg("b1", MIN, "boss@y.com") });
+  box.folders["2"].push(msg("byhand", MIN / 2));
+  await run.noteFiled(["byhand"]);
+  run.changed("2"); await run.arrived(); await settle();
+  check("mail a rule or the user filed is no new mail where it lands", [did.moves, did.star], [[["b1", "2"]], []]);
+  check("a run on new mail is the app's own in the undo history", did.entries.map(e => e.auto), [true]);
+}
+{
+  const { run, did } = await fresh();
+  box.folders["1"] = [msg("old", HOUR)];
+  box.folders["2"] = [msg("oldb", HOUR)];
+  await run.save({ ...STAR, if: "list:*" });
+  await run.save({ name: "Boss", when: { arrive: [BOSS] }, if: null, then: [{ do: "star", value: true }] });
+  await run.start(); await settle();
+  box.folders["1"].push(msg("bad", MIN));
+  box.hdrs = new Proxy({}, { get: (t, id) => { if (id === "bad") throw new Error("the service refused it"); return undefined; } });
+  box.folders["2"].push(msg("good", MIN));
+  run.changed("1"); run.changed("2"); await run.arrived(); await settle();
+  check("a folder whose check fails leaves the folders after it checked", did.star, ["good"]);
+}
+
+// ---------- rules that send ----------
+{
+  const { run } = await fresh();
+  const fwd = { id: "r-fwd00001", name: "Forward", on: true, when: { arrive: [INBOX] }, if: null, then: [{ do: "forward", to: ["x@outside.com"], files: true }] };
+  const file = JSON.stringify({ format: "baltazar-mail-rules", version: 1, account: "me@y.com", rules: [fwd, { ...fwd, id: "r-fwd00002", name: "Again" }] });
+  const r = await run.importText(file);
+  check("a rule from a file that forwards comes in off", [r.sends, (await run.list()).map(x => x.rule.on)], [2, [false, false]]);
+  await run.switchOn(["r-fwd00001"], true);
+  const again = await run.importText(file);
+  check("unless the same rule is on here already", [again.sends, (await run.list()).map(x => x.rule.on)], [1, [true, false]]);
+}
+{
+  const { run } = await fresh();
+  const file = JSON.stringify({ format: "baltazar-mail-rules", version: 1, account: "other@y.com", rules: [{ id: "r-move0001", name: "To Receipts", when: { arrive: [INBOX] }, if: "from:shop", then: [{ do: "move", to: { id: "2", path: "Receipts" } }] }] });
+  await run.importText(file);
+  const [x] = await run.list();
+  check("a folder id from another account is not kept", [x.rule.then[0].to.id, x.rule.on, x.problems.map(p => p.kind)], [null, false, ["folder"]]);
+}
+{
+  const { run, did, use } = await fresh();
+  await run.start(); await settle();
+  await run.save({ name: "Forward", when: { arrive: [INBOX] }, if: null, then: [{ do: "forward", to: ["x@outside.com"], files: true }] });
+  await run.switchOn([(await run.list())[0].rule.id], true);
+  use("other@y.com");
+  await run.useAccount("other@y.com");
+  check("another account signing in finds the rules that forward switched off", [(await run.list())[0].rule.on, did.notes.length], [false, 1]);
+}
+{
+  const { run, did } = await fresh();
+  box.folders["1"] = [msg("old", HOUR)];
+  await run.save({ name: "Away", when: { arrive: [INBOX] }, if: null, then: [{ do: "reply", text: "Away.", once: 4 }] });
+  await run.switchOn([(await run.list())[0].rule.id], true);
+  await run.start(); await settle();
+  box.folders["1"].push(msg("q1", MIN, "ana@z.com"));
+  run.changed("1"); await run.arrived(); await settle();
+  check("a reply is queued to the sender", did.sends.length, 1);
+  await did.sends[0].cancel();
+  const st = data.ruleState;
+  check("a cancelled reply gives its place back", [Object.keys(st.sent), st.sends, st.replied[(await run.list())[0].rule.id]], [[], [], {}]);
+  box.folders["1"].push(msg("q2", MIN / 2, "ana@z.com"));
+  run.changed("1"); await run.arrived(); await settle();
+  check("so the sender's next message is answered", did.sends.length, 2);
+  await did.sends[1].run();
+  check("to the From address", box.sent.map(d => d.to.map(a => a.email)), [["ana@z.com"]]);
+}
+
+// ---------- run when asked ----------
+{
+  const { run, did } = await fresh();
+  box.folders["1"] = [msg("a", MIN, "boss@y.com"), msg("b", 2 * MIN)];
+  const { rule } = await run.save({ name: "By hand", when: { arrive: [] }, if: "from:boss@y.com", then: [{ do: "star", value: true }] });
+  check("Run now on a rule that watches no folder asks for one", (await run.runNow({ ids: [rule.id] })).problem, `Rule "By hand" watches no folder for new mail: run it on a folder or on messages.`);
+  const t = await run.test(rule);
+  check("Test of it looks in Inbox", [t.checked, ids(t.matched)], [2, ["a"]]);
+  const r = await run.runNow({ ids: [rule.id], refs: [INBOX], trigger: "assistant", sending: false });
+  check("an assistant's run is not the app's own in the undo history", [did.star, r.entry.auto, r.result], [["a"], false, "star"]);
+}
+
+console.log(fail ? `${fail} FAIL` : "PASS");
+process.exit(fail ? 1 : 0);

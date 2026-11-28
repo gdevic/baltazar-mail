@@ -1,0 +1,949 @@
+// Mail rules: what a rule is, the language its conditions are written in, how a message is matched
+// and what a run would do with it. A rule is When (new mail arriving in folders; none: only when
+// run), If and Except if (trees of conditions), Then (actions) and Stop. Nothing here touches
+// the page, the browser or the mailbox: the runner (rulerun.js) hands in what a match needs (loaders
+// for a message's headers and text, the sender's place in Contacts, the user's own addresses), so
+// all of it is tested on its own (tools/rules-test.mjs).
+//
+// A condition tree is a group { g: "all"|"any", not?, kids } of groups and conditions
+// { f: field, op, v?, h? (a header's name), not? }. The root is a group without not. The builder
+// edits the tree; the text form is the search language with more fields and value forms (the
+// reader below), and printText and parseText turn one into the other without loss.
+import { parse as parseQuery, isoDate, clean } from "./query.js";
+import { noBidi, plural } from "./text.js";
+
+export const FORMAT = "baltazar-mail-rules";
+const VERSION = 1;
+export const MAX = { rules: 500, conds: 200, depth: 8, text: 5000, pattern: 300, items: 100, actions: 20, folders: 20, name: 100, reply: 20000, to: 20 };
+
+// ---------- vocabulary ----------
+const ADDRESS = ["has", "is", "starts", "ends", "wild", "re", "in", "domain", "exists"];
+const TEXT = ["has", "is", "starts", "ends", "wild", "re", "in", "exists"];
+// kind: how a value is written and matched; cost: what a match may need beyond the message's row
+// (local: a Contacts lookup, headers, files: what is attached, body: the message's text); group:
+// the builder's menu.
+export const FIELDS = {
+  from: { kind: "address", ops: ADDRESS, label: "From", noun: "the sender", exists: "sender", group: "People" },
+  to: { kind: "address", ops: ADDRESS, label: "To", noun: "a To address", exists: "To address", group: "People" },
+  cc: { kind: "address", ops: ADDRESS, label: "Cc", noun: "a Cc address", exists: "Cc address", group: "People" },
+  tocc: { kind: "address", ops: ADDRESS, label: "To or Cc", noun: "a To or Cc address", exists: "To or Cc address", group: "People" },
+  recipient: { kind: "address", ops: ADDRESS, label: "Any recipient", noun: "a recipient", exists: "recipient", group: "People" },
+  replyto: { kind: "address", ops: ADDRESS, label: "Reply-To", noun: "the Reply-To", exists: "Reply-To", group: "People" },
+  sender: { kind: "sender", ops: ["is"], label: "Sender in Contacts", group: "People", cost: "local" },
+  me: { kind: "me", ops: ["is"], label: "How I am addressed", group: "People" },
+  any: { kind: "text", ops: ["has", "wild", "re", "in"], label: "Anywhere", noun: "the message", group: "Content", cost: "body" },
+  subject: { kind: "text", ops: TEXT, label: "Subject", noun: "the subject", exists: "subject", group: "Content" },
+  text: { kind: "text", ops: ["has", "wild", "re", "in"], label: "Message text", noun: "the message text", group: "Content", cost: "body" },
+  header: { kind: "text", ops: TEXT, label: "Header", noun: "header", group: "Content", cost: "headers" },
+  list: { kind: "text", ops: TEXT, label: "Mailing list", noun: "the mailing list", exists: "mailing list", group: "Content", cost: "headers" },
+  attachment: { kind: "text", ops: TEXT, label: "Attachment name", noun: "an attachment's name", exists: "attachment", group: "Content", cost: "files" },
+  filetype: { kind: "text", ops: ["has", "is", "starts", "ends", "wild", "re", "in"], label: "Attachment type", noun: "an attachment's type", group: "Content", cost: "files" },
+  status: { kind: "status", ops: ["is"], label: "Status", group: "Message" },
+  size: { kind: "size", ops: ["gt", "lt"], label: "Size", group: "Message" },
+  age: { kind: "age", ops: ["older", "newer"], label: "Age", group: "Message" },
+  date: { kind: "date", ops: ["before", "after"], label: "Date", group: "Message" },
+  folder: { kind: "folder", ops: ["is"], label: "Folder", group: "Message" },
+};
+// The operators as the builder's menu says them, and their negations.
+export const OP_WORDS = { has: ["contains", "does not contain"], is: ["is", "is not"], starts: ["starts with", "does not start with"], ends: ["ends with", "does not end with"],
+  wild: ["matches pattern", "does not match pattern"], re: ["matches expression", "does not match expression"], in: ["is any of", "is none of"],
+  domain: ["is at domain", "is not at domain"], exists: ["exists", "does not exist"], gt: ["larger than", "not larger than"], lt: ["smaller than", "not smaller than"],
+  older: ["older than", "not older than"], newer: ["newer than", "not newer than"], before: ["before", "not before"], after: ["on or after", "not on or after"] };
+export const VALUES = { status: ["unread", "read", "starred"], sender: ["people", "pinned", "others", "hidden", "unknown"], me: ["only", "to", "cc", "none"] };
+export const UNITS = { h: 3600e3, d: 86400e3, w: 7 * 86400e3, m: 30 * 86400e3, y: 365 * 86400e3 };
+const UNIT_WORDS = { h: "hour", d: "day", w: "week", m: "month", y: "year" };
+// what a match may need, cheapest first
+const COSTS = ["local", "headers", "files", "body"];
+
+// moves: files the message somewhere, which only one action of a run may do
+export const ACTIONS = {
+  move: { label: "Move to", moves: true },
+  label: { label: "Add label" },
+  archive: { label: "Archive", moves: true },
+  delete: { label: "Delete (to Trash)", moves: true },
+  spam: { label: "Mark as spam", moves: true },
+  read: { label: "Mark read or unread" },
+  star: { label: "Star or unstar" },
+  forward: { label: "Forward to", mails: true },
+  reply: { label: "Reply with", mails: true },
+  notify: { label: "Notify me" },
+};
+export const mailsOut = rule => (rule?.then || []).some(a => Object.hasOwn(ACTIONS, a?.do) && ACTIONS[a.do].mails);
+
+// The folders the system gives, by the types the adapters write, and the words the text form uses.
+const TYPES = ["INBOX", "DRAFT", "SENT", "ARCHIVE", "BULK", "TRASH"];
+const TYPE_WORD = { INBOX: "inbox", DRAFT: "drafts", SENT: "sent", ARCHIVE: "archive", BULK: "spam", TRASH: "trash" };
+const WORD_TYPE = Object.fromEntries(Object.entries(TYPE_WORD).map(([t, w]) => [w, t]));
+export const typeOf = f => TYPES.find(t => f?.types?.includes(t)) || null;
+const SENDER_WORDS = { people: "someone you have written to", others: "in Others in Contacts", hidden: "hidden in Contacts", pinned: "a pinned contact", unknown: "new to Contacts" };
+const ME_WORDS = { only: ["it is addressed only to you", "it is not addressed only to you"], to: ["it is addressed to you", "it is not addressed to you"],
+  cc: ["it copies you (Cc)", "it does not copy you (Cc)"], none: ["you are not in its To or Cc", "you are in its To or Cc"] };
+
+// ---------- small helpers ----------
+const line = (s, max) => noBidi(String(s ?? "")).replace(/[\r\n\t]+/g, " ").trim().slice(0, max);
+const int = (v, lo, hi, dflt) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : dflt; };
+const and = (xs, word = "and") => xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} ${word} ${xs.at(-1)}`;
+const article = w => /^[aeiou]/i.test(w) ? `an ${w}` : `a ${w}`;
+const EMAIL = /^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]+$/;
+function newId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return "r-" + [...bytes].map(b => (b % 36).toString(36)).join("");
+}
+// A local calendar day, YYYY-MM-DD.
+const ymd = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const midnight = (day, plus = 0) => { const [y, m, d] = day.split("-").map(Number); return new Date(y, m - 1, d + plus).getTime(); };
+// When a message arrived, in ms: the row's date, which both adapters give as epoch seconds.
+export const arrivedAt = m => Number(m?.headers?.date || 0) * 1000;
+
+// ---------- the text form: reading ----------
+// The fields the language knows; status, dates, ages and has:attachment are written with words of
+// their own (is:, after:, older:, has:).
+const WORDS = new Set(["from", "to", "cc", "tocc", "recipient", "replyto", "subject", "text", "header", "list", "attachment", "filetype",
+  "has", "is", "size", "older", "newer", "after", "before", "sender", "me", "folder"]);
+
+// The index just past the closing quote of the quoted value opening at j.
+function closeQuote(s, j, errors) {
+  for (let k = j + 1; k < s.length; k++) {
+    if (s[k] === "\\") { k++; continue; }
+    if (s[k] === '"') return k + 1;
+  }
+  errors.push({ at: j, text: "a quote is not closed" });
+  return s.length;
+}
+// The value reader query.js calls for this language: a /pattern/, a {list}, a quoted value or a
+// word, with the marks = ^ @ before it and $ after it; a backslash takes the next character as it is.
+function reader(errors) {
+  return (s, i) => {
+    let j = i;
+    if (s[i] === "/") {
+      for (j = i + 1; j < s.length && s[j] !== "/"; j++) if (s[j] === "\\") j++;
+      if (j >= s.length) { errors.push({ at: i, text: "a pattern is not closed with /" }); j = s.length; }
+      else for (j++; j < s.length && /[a-z]/i.test(s[j]); j++);
+    } else if (s[i] === "{") {
+      for (j = i + 1; j < s.length && s[j] !== "}";) {
+        if (s[j] === "\\") j += 2; else if (s[j] === '"') j = closeQuote(s, j, errors); else j++;
+      }
+      if (j >= s.length) { errors.push({ at: i, text: "a list is not closed with }" }); j = s.length; } else j++;
+    } else {
+      if (/[=^@]/.test(s[j]) && s[j + 1] === '"') j++;
+      if (s[j] === '"') { j = closeQuote(s, j, errors); if (s[j] === "$") j++; }
+      else while (j < s.length && !/[\s()"]/.test(s[j])) j += s[j] === "\\" ? 2 : 1;
+    }
+    j = Math.min(j, s.length);
+    const raw = s.slice(i, j);
+    // a value of nothing but quotes and parentheses ("", "(") the search would drop, widening the rule
+    if (raw && !clean(raw)) errors.push({ at: i, text: "a value is empty" });
+    return { value: raw, quoted: /^["/{]|^[=^@]"/.test(raw), end: j, term: { raw, at: i } };
+  };
+}
+const langFor = errors => ({ fields: WORDS, dotted: new Set(["header"]), value: reader(errors) });
+
+// The characters of a written value, each with whether it was taken as it is (a backslash before
+// it): a quoted value without its quotes, or a word.
+function chars(s) {
+  const out = [];
+  const quoted = s.startsWith('"'), body = quoted ? s.slice(1, s.endsWith('"') && s.length > 1 ? -1 : s.length) : s;
+  for (let k = 0; k < body.length; k++) {
+    if (body[k] === "\\" && k + 1 < body.length) { out.push([body[++k], true]); continue; }
+    out.push([body[k], false]);
+  }
+  return out;
+}
+const textOf = cs => cs.map(c => c[0]).join("");
+// A pattern's source with \/ written as / (the same expression), as the text form writes it back.
+function canonPattern(body) {
+  let p = "";
+  for (let k = 0; k < body.length; k++) {
+    if (body[k] === "\\" && body[k + 1] === "/") { p += "/"; k++; }
+    else if (body[k] === "\\") { p += body.slice(k, k + 2); k++; }
+    else p += body[k];
+  }
+  return p;
+}
+// A glob as stored: * is any run of characters, \* a star and \\ a backslash.
+const globOf = cs => cs.map(([c, kept]) => kept && (c === "*" || c === "\\") ? "\\" + c : c).join("");
+function listItems(raw, errors, at) {
+  const inner = raw.slice(1, raw.endsWith("}") ? -1 : raw.length), out = [];
+  for (let k = 0; k < inner.length;) {
+    if (/[\s,]/.test(inner[k])) { k++; continue; }
+    let j = k;
+    if (inner[k] === '"') j = closeQuote(inner, k, errors);
+    else while (j < inner.length && !/[\s,"]/.test(inner[j])) j += inner[j] === "\\" ? 2 : 1;
+    const item = textOf(chars(inner.slice(k, j))).trim();
+    if (item) out.push(item);
+    k = Math.max(j, k + 1);
+  }
+  if (!out.length) errors.push({ at, text: "a list names nothing" });
+  return out;
+}
+// The operator and value of a text or address field's written value.
+function valueOf(raw, address, errors, at) {
+  if (raw.startsWith("/")) {
+    const end = raw.lastIndexOf("/");
+    const body = end > 0 ? raw.slice(1, end) : raw.slice(1), flags = end > 0 ? raw.slice(end + 1) : "";
+    if (/[^i]/.test(flags)) errors.push({ at, text: `/${body}/${flags}: only the flag i (any case) is known` });
+    return { op: "re", v: { p: canonPattern(body), i: flags.includes("i") } };
+  }
+  if (raw.startsWith("{")) return { op: "in", v: listItems(raw, errors, at) };
+  let s = raw, mark = "", ends = false;
+  if (/^[=^@]/.test(s)) { mark = s[0]; s = s.slice(1); }
+  if (s.length > 1 && s.endsWith("$") && !(s.endsWith('\\$') && !s.endsWith('\\\\$'))) { ends = true; s = s.slice(0, -1); }
+  const cs = chars(s), text = textOf(cs);
+  if (cs.some(([c, kept]) => c === "*" && !kept)) return text === "*" && !mark && !ends ? { op: "exists" } : { op: "wild", v: globOf(cs) };
+  if (!text.trim()) { errors.push({ at, text: "a value is empty" }); return { op: "has", v: "" }; }
+  if (mark === "@") return address ? { op: "domain", v: text.toLowerCase() } : { op: "has", v: "@" + text };
+  if (mark === "=" || (mark === "^" && ends)) return { op: "is", v: text };
+  if (mark === "^") return { op: "starts", v: text };
+  if (ends) return { op: "ends", v: text };
+  return { op: "has", v: text };
+}
+// A term of the parsed query as a condition.
+function condOf(t, errors) {
+  const raw = t.raw ?? t.value, at = t.at ?? 0, lower = raw.toLowerCase();
+  const bad = text => { errors.push({ at, text }); return null; };
+  switch (t.field) {
+    case "has": return /^attachments?$/.test(lower) ? { f: "attachment", op: "exists" } : bad(`has:${raw} is not a condition; has:attachment is`);
+    case "is": {
+      const v = lower === "flagged" ? "starred" : lower;
+      return VALUES.status.includes(v) ? { f: "status", op: "is", v } : bad(`is:${raw} is not a condition; is:unread, is:read and is:starred are`);
+    }
+    case "older": case "newer": {
+      const m = lower.match(/^(\d{1,5})([hdwmy])$/);
+      return m && Number(m[1]) > 0 ? { f: "age", op: t.field, v: { n: Number(m[1]), unit: m[2] } } : bad(`${t.field}:${raw} is not an age; write it as 30d (h, d, w, m or y)`);
+    }
+    case "after": case "before": {
+      const d = isoDate(raw);
+      return d ? { f: "date", op: t.field, v: d } : bad(`${t.field}:${raw} is not a date; write it as YYYY-MM-DD`);
+    }
+    case "size": {
+      const m = lower.match(/^([<>])(\d+(?:\.\d+)?)(b|kb|mb|gb)?$/);
+      if (!m) return bad(`size:${raw} is not a size; write it as size:>2MB or size:<100KB`);
+      const mult = { b: 1, kb: 1024, mb: 1048576, gb: 1073741824 }[m[3] || "b"];
+      return { f: "size", op: m[1] === ">" ? "gt" : "lt", v: Math.round(Number(m[2]) * mult) };
+    }
+    case "sender": case "me":
+      return VALUES[t.field].includes(lower) ? { f: t.field, op: "is", v: lower } : bad(`${t.field}:${raw} is not known; ${t.field}: takes ${and(VALUES[t.field], "or")}`);
+    case "folder": {
+      if (!raw.startsWith('"') && WORD_TYPE[lower]) return { f: "folder", op: "is", v: { type: WORD_TYPE[lower] } };
+      const path = textOf(chars(raw)).trim();
+      return path ? { f: "folder", op: "is", v: { path } } : bad("folder: names no folder");
+    }
+    case "header": if (!t.part) return bad("header: needs the header's name, as header.list-id:");
+  }
+  const f = t.field || "any", { op, v } = valueOf(raw, FIELDS[f].kind === "address", errors, at);
+  if (!FIELDS[f].ops.includes(op)) return bad(`${t.field ? `${t.field}: ` : "A word alone "}cannot take "${OP_WORDS[op][0]}"`);
+  const c = { f, op };
+  if (f === "header") c.h = t.part;
+  if (v !== undefined) c.v = v;
+  return c;
+}
+// A node with its not turned round, its keys in the order normalize writes them, so two rules that
+// say the same are stored alike.
+function negate(n) {
+  const not = !n.not;
+  if (n.g) return not ? { g: n.g, not, kids: n.kids } : { g: n.g, kids: n.kids };
+  const { f, op, not: _, ...rest } = n;
+  return not ? { f, op, not, ...rest } : { f, op, ...rest };
+}
+function treeOf(ast, errors) {
+  if (!ast) return null;
+  if (ast.t === "term") return condOf(ast, errors);
+  if (ast.t === "not") { const k = treeOf(ast.kid, errors); return k ? negate(k) : null; }
+  return { g: ast.t === "and" ? "all" : "any", kids: ast.kids.map(k => treeOf(k, errors)).filter(Boolean) };
+}
+// A group of one stands for its condition, an empty one for nothing.
+function tidy(n) {
+  if (!n?.g) return n || null;
+  const kids = n.kids.map(tidy).filter(Boolean);
+  if (!kids.length) return null;
+  if (kids.length === 1) return n.not ? negate(kids[0]) : kids[0];
+  return n.not ? { g: n.g, not: true, kids } : { g: n.g, kids };
+}
+// The root is a group without not.
+function rootOf(n) {
+  n = tidy(n);
+  if (!n) return null;
+  return n.g && !n.not ? n : { g: "all", kids: [n] };
+}
+// Text in the rule language as a tree; error: { at, text } of the first thing that did not read.
+export function parseText(text) {
+  const errors = [];
+  let ast;
+  try { ast = parseQuery(String(text ?? ""), langFor(errors)); }
+  catch (e) { return { tree: null, error: { at: 0, text: e.message } }; }
+  const tree = rootOf(treeOf(ast, errors));
+  if (!tree && !errors.length && String(text ?? "").trim()) errors.push({ at: 0, text: "it names nothing to look for" });
+  return { tree, error: errors[0] || null };
+}
+
+// ---------- the text form: writing ----------
+// A value written so it reads back as itself: as a word where it can be, else quoted; a star that
+// is a wildcard (wild) stays a star, any other is written \*.
+function encode(units) {
+  const plain = units.map(u => u.c).join("");
+  const bare = units.map(u => u.wild ? "*" : /[*\\]/.test(u.c) ? "\\" + u.c : u.c).join("");
+  if (plain && !/[\s()"{}:]/.test(plain) && !/^[=^@/<>{-]/.test(plain) && !/\$$/.test(plain) && !/^(AND|OR|NOT)$/.test(plain)) return bare;
+  return `"${units.map(u => u.wild ? "*" : /["\\*]/.test(u.c) ? "\\" + u.c : u.c).join("")}"`;
+}
+const lit = s => [...String(s)].map(c => ({ c, wild: false }));
+function globUnits(g) {
+  const out = [];
+  for (let k = 0; k < g.length; k++) {
+    if (g[k] === "\\" && k + 1 < g.length) out.push({ c: g[++k], wild: false });
+    else out.push({ c: g[k], wild: g[k] === "*" });
+  }
+  return out;
+}
+const item = s => !s || /[\s,"{}()\\]/.test(s) ? `"${s.replace(/["\\]/g, "\\$&")}"` : s;
+function slashed(p) {
+  let out = "";
+  for (let k = 0; k < p.length; k++) {
+    if (p[k] === "\\") { out += p.slice(k, k + 2); k++; }
+    else out += p[k] === "/" ? "\\/" : p[k];
+  }
+  return out;
+}
+const sizeText = v => v && v % 1048576 === 0 ? `${v / 1048576}MB` : v && v % 1024 === 0 ? `${v / 1024}KB` : `${v}B`;
+function valueText(c) {
+  switch (c.op) {
+    case "exists": return "*";
+    case "re": return `/${slashed(c.v.p)}/${c.v.i ? "i" : ""}`;
+    case "in": return `{${c.v.map(item).join(" ")}}`;
+    case "wild": return encode(globUnits(c.v));
+    case "is": return "=" + encode(lit(c.v));
+    case "starts": return "^" + encode(lit(c.v));
+    case "ends": return encode(lit(c.v)) + "$";
+    case "domain": return "@" + encode(lit(c.v));
+  }
+  return encode(lit(c.v ?? ""));
+}
+function termText(c) {
+  switch (c.f) {
+    case "status": return `is:${c.v}`;
+    case "age": return `${c.op}:${c.v.n}${c.v.unit}`;
+    case "date": return `${c.op}:${c.v}`;
+    case "size": return `size:${c.op === "gt" ? ">" : "<"}${sizeText(c.v)}`;
+    case "sender": case "me": return `${c.f}:${c.v}`;
+    case "folder": {
+      if (c.v?.type) return `folder:${TYPE_WORD[c.v.type]}`;
+      const w = encode(lit(c.v?.path || ""));
+      return `folder:${WORD_TYPE[(c.v?.path || "").toLowerCase()] && !w.startsWith('"') ? `"${w}"` : w}`;    // a folder of the user's named Spam
+    }
+    case "attachment": if (c.op === "exists") return "has:attachment"; break;
+  }
+  const name = c.f === "any" ? "" : c.f === "header" ? `header.${c.h}:` : `${c.f}:`;
+  return name + valueText(c);
+}
+export function printText(tree) {
+  if (!tree) return "";
+  const node = (n, top) => {
+    if (!n.g) return (n.not ? "-" : "") + termText(n);
+    const s = n.kids.map(k => node(k, false)).join(n.g === "all" ? " " : " OR ");
+    return top && !n.not ? s : `${n.not ? "-" : ""}(${s})`;
+  };
+  return node(tree, true);
+}
+
+// ---------- checking a rule ----------
+// The folder a reference names: within the account by its id, then its type, then its path; from
+// another account (a file made there) by type and path only, as ids do not carry across.
+export function resolve(ref, folders, { sameAccount = true } = {}) {
+  if (!ref || !folders) return null;
+  if (sameAccount && ref.id != null) { const f = folders.find(x => x.id === String(ref.id)); if (f) return f; }
+  if (ref.type) { const f = folders.find(x => x.types?.includes(ref.type)); if (f) return f; }
+  if (ref.path) { const p = ref.path.toLowerCase(); const f = folders.find(x => x.name.toLowerCase() === p); if (f) return f; }
+  return null;
+}
+// A folder reference as stored: { id, path, type }, its path brought up to date. A word of the
+// text form (inbox, spam) or a folder's full name stands for one.
+function folderRef(x, opts, say) {
+  if (typeof x === "string") x = WORD_TYPE[x.trim().toLowerCase()] ? { type: WORD_TYPE[x.trim().toLowerCase()] } : { path: x };
+  if (!x || typeof x !== "object") return null;
+  const ref = { id: x.id != null && x.id !== "" ? String(x.id).slice(0, 64) : null, path: line(x.path, 300), type: TYPES.includes(x.type) ? x.type : null };
+  if (!ref.id && !ref.path && !ref.type) return null;
+  if (!opts.folders) return ref;
+  const f = resolve(ref, opts.folders, opts);
+  // an id from another account would name another folder here, so it is not kept
+  if (!f) { say(`The folder "${ref.path || TYPE_WORD[ref.type] || ref.id}" is gone: choose another`, "folder"); return opts.sameAccount ? ref : { ...ref, id: null }; }
+  return { id: f.id, path: f.name, type: typeOf(f) };
+}
+const refKey = r => r.id ?? (r.type || r.path.toLowerCase());
+const folderRefs = (xs, opts, say) => (Array.isArray(xs) ? xs : xs ? [xs] : []).slice(0, MAX.folders).map(x => folderRef(x, opts, say)).filter(Boolean)
+  .filter((r, i, all) => all.findIndex(x => refKey(x) === refKey(r)) === i);
+// An address as a rule takes one: "name@x.com" or "Name <name@x.com>", lowercased.
+function emailOf(s) {
+  const m = String(s ?? "").match(/<([^<>]+)>\s*$/), e = (m ? m[1] : String(s ?? "")).trim().toLowerCase();
+  return EMAIL.test(e) ? e : "";
+}
+
+// A condition checked: its value made what its field takes, or the problem said.
+function cond(c, opts, say, count) {
+  if (++count.n > MAX.conds) { if (count.n === MAX.conds + 1) say(`A rule holds at most ${MAX.conds} conditions`); return null; }
+  const F = Object.hasOwn(FIELDS, c?.f) ? FIELDS[c.f] : null;
+  if (!F) { say(`"${line(c?.f, 40)}" is not something a condition looks at`); return null; }
+  // what is not known is said, not read as something else, which could widen the rule
+  if (c.op != null && !F.ops.includes(c.op)) say(`"${line(c.op, 40)}" is not a way ${F.label} is compared`);
+  const op = F.ops.includes(c.op) ? c.op : F.ops[0], out = { f: c.f, op };
+  if (c.not === true) out.not = true;
+  const give = text => say(`Give ${text} for ${F.label}`);
+  const cut = (what, max) => say(`${F.label}: ${what} holds at most ${max.toLocaleString()} characters`);
+  switch (F.kind) {
+    case "address": case "text": {
+      if (c.f === "header") {
+        const h = String(c.h ?? "").trim().toLowerCase();
+        if (!/^[a-z0-9-]{1,60}$/.test(h)) say("Give the header's name, such as List-Id");
+        out.h = h.slice(0, 60);
+      }
+      if (op === "exists") break;
+      if (op === "re") {
+        const given = String(c.v?.p ?? (typeof c.v === "string" ? c.v : "")), p = canonPattern(given.slice(0, MAX.pattern)), i = !!c.v?.i;
+        if (given.length > MAX.pattern) cut("a pattern", MAX.pattern);
+        if (!p) give("a pattern");
+        else { try { new RegExp(p, i ? "i" : ""); } catch (e) { say(`/${p}/ is not a pattern: ${e.message.replace(/^Invalid regular expression: /, "")}`); } }
+        out.v = { p, i };
+        break;
+      }
+      if (op === "in") {
+        const all = (Array.isArray(c.v) ? c.v : String(c.v ?? "").split(/[,\n]/)).map(x => line(x, 300)).filter(Boolean), items = all.slice(0, MAX.items);
+        if (!items.length) give("the values");
+        if (all.length > MAX.items) say(`${F.label}: a list holds at most ${MAX.items} values`);
+        out.v = items;
+        break;
+      }
+      if (String(c.v ?? "").length > MAX.text) cut("a value", MAX.text);
+      if (op === "wild") {
+        // a pattern as the text form writes it: \* a star, \\ a backslash; without a wildcard it is
+        // "is" where the field takes that, and stars alone are "exists"
+        const units = globUnits(line(c.v, MAX.text));
+        if (!units.some(u => u.wild)) {
+          if (F.ops.includes("is")) out.op = "is"; else say(`${F.label}: a pattern needs a * (any run of characters)`);
+          out.v = units.map(u => u.c).join("");
+        } else if (units.every(u => u.wild)) {
+          if (F.ops.includes("exists")) { out.op = "exists"; break; }
+          say(`${F.label}: a pattern of * alone matches everything; say what to look for`); out.v = "*";
+        } else out.v = units.map(u => u.wild ? "*" : /[*\\]/.test(u.c) ? "\\" + u.c : u.c).join("");
+      } else out.v = op === "domain" ? line(c.v, MAX.text).toLowerCase().replace(/^@/, "") : line(c.v, MAX.text);
+      if (!out.v.replace(/["()\s]/g, "")) give("a value");
+      break;
+    }
+    case "size": out.v = int(c.v, 0, 2 ** 40, -1); if (out.v < 0) { give("a size in bytes (up to 1 TB)"); out.v = 0; } break;
+    case "age": {
+      out.v = { n: int(c.v?.n, 1, 99999, 0), unit: Object.hasOwn(UNITS, c.v?.unit) ? c.v.unit : "" };
+      if (!out.v.n || !out.v.unit) { give("an age (a number of hours, days, weeks, months or years)"); out.v = { n: out.v.n || 30, unit: out.v.unit || "d" }; }
+      break;
+    }
+    case "date": { const d = isoDate(String(c.v ?? "")); if (!d) give("a date"); out.v = d || ymd(opts.now); break; }
+    case "folder": { out.v = folderRef(c.v, opts, say) || { id: null, path: "", type: null }; if (!out.v.id && !out.v.path && !out.v.type) give("a folder"); break; }
+    default: if (VALUES[F.kind].includes(c.v)) out.v = c.v; else { give(`one of ${and(VALUES[F.kind], "or")}`); out.v = VALUES[F.kind][0]; }
+  }
+  return out;
+}
+function conditions(x, where, opts, say, count) {
+  if (x == null || x === "") return null;
+  let tree = x;
+  if (typeof x === "string") {
+    const r = parseText(x);
+    if (r.error) say(`${where === "if" ? "The conditions" : "The exceptions"} do not read: ${r.error.text}`);
+    tree = r.tree;
+    if (!tree) return null;
+  }
+  // what does not read is said, as a part left out would widen the rule
+  const walk = (n, depth) => {
+    if (!n || typeof n !== "object" || Array.isArray(n)) { say(`${where === "if" ? "The conditions hold" : "The exceptions hold"} something that is not a condition`); return null; }
+    if (!n.g) return cond(n, opts, say, count);
+    if (depth >= MAX.depth) { say(`Groups go at most ${MAX.depth} deep`); return null; }
+    if (!Array.isArray(n.kids) || !n.kids.length) { say("A group holds no condition: add one or take the group out"); return null; }
+    const g = { g: n.g === "any" ? "any" : "all", kids: n.kids.map(k => walk(k, depth + 1)).filter(Boolean) };
+    if (n.not === true) g.not = true;
+    return g;
+  };
+  return rootOf(walk(tree, 0));
+}
+function action(a, opts, say) {
+  if (!a || typeof a !== "object" || !Object.hasOwn(ACTIONS, a.do)) { say(`"${line(a?.do, 40)}" is not an action`); return null; }
+  const out = { do: a.do };
+  switch (a.do) {
+    case "move": case "label": {
+      out.to = folderRef(a.to, opts, say);
+      if (!out.to) say(a.do === "move" ? "Choose a folder to move to" : "Choose a label to add");
+      else if (a.do === "move" && ["SENT", "DRAFT"].includes(out.to.type)) say("A rule cannot move mail into Sent or Drafts");
+      // Inbox, Spam, Trash: where Archive, Delete and Mark as spam file mail, which a label would do around them
+      else if (a.do === "label" && out.to.type) say("A label is one of your own: Inbox, Spam, Trash and the like are not labels");
+      if (a.do === "label" && !opts.labels) say(`${opts.provider} has no labels: move the message instead`);
+      break;
+    }
+    case "read": case "star": out.value = a.value !== false; break;
+    case "forward": {
+      const given = (Array.isArray(a.to) ? a.to : String(a.to ?? "").split(/[,;\n]/)).map(x => String(x).trim()).filter(Boolean).slice(0, MAX.to);
+      out.to = [];
+      for (const x of given) { const e = emailOf(x); if (e) { if (!out.to.includes(e)) out.to.push(e); } else say(`"${line(x, 60)}" is not an address`); }
+      if (!given.length) say("Give the addresses to forward to");
+      out.files = a.files !== false;
+      break;
+    }
+    case "reply": {
+      out.text = String(a.text ?? "").replace(/\r\n?/g, "\n").slice(0, MAX.reply);
+      if (!out.text.trim()) say("Write the reply's text");
+      out.once = int(a.once, 1, 365, 4);
+      break;
+    }
+  }
+  return out;
+}
+// A rule made whole and safe from whatever shape it came in (the editor, a file, an assistant):
+// unknown keys dropped, values made what they must be, folders resolved, and each thing that keeps
+// it from running said in words. opts: { folders (the account's, to resolve against; none leaves
+// references as they are), sameAccount, labels (the provider has labels), provider (its name), now }.
+export function normalize(raw, given = {}) {
+  const opts = { folders: null, sameAccount: true, labels: false, provider: "This mail service", now: Date.now(), ...given };
+  const problems = [];
+  // kind "folder": a folder a rule names is not found (an import switches such a rule off)
+  const sayIn = where => (text, kind) => { if (!problems.some(p => p.text === text)) problems.push(kind ? { where, text, kind } : { where, text }); };
+  raw = raw && typeof raw === "object" ? raw : {};
+  const w = raw.when && typeof raw.when === "object" ? raw.when : {};
+  const rule = {
+    v: VERSION,
+    id: typeof raw.id === "string" && /^r-[a-z0-9]{4,24}$/.test(raw.id) ? raw.id : newId(),
+    name: line(raw.name, MAX.name) || "New rule",
+    on: raw.on !== false,
+    when: { arrive: folderRefs(w.arrive, opts, sayIn("when")) },
+    if: null, unless: null, then: [],
+    stop: raw.stop === true,
+    made: Number(raw.made) || opts.now,
+    changed: Number(raw.changed) || opts.now,
+  };
+  const count = { n: 0 };
+  rule.if = conditions(raw.if, "if", opts, sayIn("if"), count);
+  rule.unless = conditions(raw.unless, "unless", opts, sayIn("unless"), count);
+  for (const a of (Array.isArray(raw.then) ? raw.then : []).slice(0, MAX.actions)) { const n = action(a, opts, sayIn("then")); if (n) rule.then.push(n); }
+  const then = sayIn("then");
+  if (!rule.then.length) then("Say what the rule does: add an action");
+  if (rule.then.filter(a => ACTIONS[a.do].moves).length > 1) then("Two actions file the message (move, archive, delete, spam): keep one");
+  if (mailsOut(rule) && rule.when.arrive.some(r => r.type === "SENT")) sayIn("when")("A rule on Sent cannot forward or reply: all its mail is yours");
+  return { rule, problems };
+}
+
+// ---------- matching ----------
+const fold = s => noBidi(s).normalize("NFC").toLowerCase();
+const patterns = new Map();
+function pattern(source, flags) {
+  const key = flags + "/" + source;
+  if (!patterns.has(key)) {
+    let re = null;
+    try { re = new RegExp(source, flags); } catch { /* checked by normalize: such a rule never runs */ }
+    if (patterns.size > 500) patterns.clear();
+    patterns.set(key, re);
+  }
+  return patterns.get(key);
+}
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+const globRe = g => pattern("^" + globUnits(g).map(u => u.wild ? ".*" : escapeRe(u.c)).join("") + "$", "is");
+// Whether a value (a string) passes a text condition's operator, before its not.
+const TEXT_MAX = 200 * 1024;
+function textTest(c, s) {
+  s = String(s).slice(0, TEXT_MAX);
+  const t = fold(s);
+  switch (c.op) {
+    case "has": return t.includes(fold(c.v));
+    case "is": return t.trim() === fold(c.v).trim();
+    case "starts": return t.startsWith(fold(c.v));
+    case "ends": return t.trimEnd().endsWith(fold(c.v));
+    case "wild": return !!globRe(c.v)?.test(noBidi(s));
+    case "re": return !!pattern(c.v.p, c.v.i ? "i" : "")?.test(noBidi(s));
+    case "in": return c.v.some(x => t.includes(fold(x)));
+    case "exists": return !!t.trim();
+  }
+  return false;
+}
+const domainOf = email => fold(email).split("@").pop();
+function addressTest(c, a) {
+  const email = fold(a.email || ""), name = a.name || "";
+  switch (c.op) {
+    case "domain": { const d = domainOf(email), v = fold(c.v); return d === v || d.endsWith("." + v); }
+    case "is": return email === fold(c.v).trim() || fold(name).trim() === fold(c.v).trim();
+    case "re": return textTest(c, name ? `${name} <${a.email}>` : a.email || "");
+    case "in": return c.v.some(x => {
+      const v = fold(x).trim();
+      if (v.startsWith("@")) { const d = domainOf(email), w = v.slice(1); return d === w || d.endsWith("." + w); }
+      return v.includes("@") ? email === v : email.includes(v) || fold(name).includes(v);
+    });
+  }
+  return textTest(c, a.email || "") || (!!name && textTest(c, name));
+}
+function addresses(f, h) {
+  switch (f) {
+    case "from": return h.from || [];
+    case "to": return h.to || [];
+    case "cc": return h.cc || [];
+    case "tocc": return [...(h.to || []), ...(h.cc || [])];
+    case "recipient": return [...(h.to || []), ...(h.cc || []), ...(h.bcc || [])];
+    case "replyto": return h.replyTo || [];
+  }
+  return [];
+}
+const headerValues = (headers, name) => [].concat(headers?.[name] ?? []).map(String);
+const files = m => (m.attachments || []).filter(a => a.disposition !== "inline");
+// A message's files: its row's, or, for a row that does not list them (Gmail's, read with its
+// headers alone), those read for it (have.files); null while they are still to be read.
+const filesOf = (m, have, need) => Array.isArray(m.attachments) ? files(m) : need("files") ? null : (have.files || []).filter(a => a.disposition !== "inline");
+// What the row holds of a message's words, for a condition on Anywhere: the text is read only when
+// none of this has them.
+function rowWords(m) {
+  const h = m.headers || {}, out = [h.subject || "", m.snippet || ""];
+  for (const a of [...(h.from || []), ...(h.to || []), ...(h.cc || [])]) out.push(a.name || "", a.email || "");
+  for (const a of m.attachments || []) if (a.filename) out.push(a.filename);
+  return out;
+}
+const anyOf = (c, values) => values.some(v => textTest(c, v));
+// A condition's verdict before its not: true, false, or null when it needs what is not had yet
+// (then the cost is added to pending). have: { local, headers, files, body }, each undefined until loaded.
+function condVerdict(c, m, have, ctx, pending) {
+  const need = k => { if (have[k] === undefined) { pending.add(k); return true; } return false; };
+  const h = m.headers || {};
+  switch (FIELDS[c.f].kind) {
+    case "address": {
+      const list = addresses(c.f, h);
+      return c.op === "exists" ? list.length > 0 : list.some(a => addressTest(c, a));
+    }
+    case "size": return c.op === "gt" ? Number(m.size || 0) > c.v : Number(m.size || 0) < c.v;
+    case "age": { const age = (ctx.now ?? Date.now()) - arrivedAt(m), span = c.v.n * UNITS[c.v.unit]; return c.op === "older" ? age > span : age < span; }
+    case "date": { const t = arrivedAt(m), day = midnight(c.v); return c.op === "before" ? t < day : t >= day; }
+    case "status": return c.v === "starred" ? !!m.flags?.flagged : c.v === "read" ? !!m.flags?.read : !m.flags?.read;
+    case "sender": {
+      if (need("local")) return null;
+      const who = have.local?.sender;
+      if (c.v === "unknown") return !who;
+      if (c.v === "pinned") return !!who?.pinned;
+      return who?.pile === c.v;
+    }
+    case "me": {
+      const mine = a => ctx.me?.has(fold(a.email || "")), to = h.to || [], cc = h.cc || [];
+      if (c.v === "to") return to.some(mine);
+      if (c.v === "cc") return cc.some(mine);
+      if (c.v === "none") return ![...to, ...cc].some(mine);
+      const all = [...to, ...cc];
+      return all.length > 0 && all.every(mine);
+    }
+    case "folder": return !!c.v?.id && (m.folder?.id === c.v.id || !!m.labelIds?.includes(c.v.id));
+  }
+  switch (c.f) {
+    case "subject": return c.op === "exists" ? !!(h.subject || "").trim() : textTest(c, h.subject || "");
+    case "attachment": { const fl = filesOf(m, have, need); if (!fl) return null; return c.op === "exists" ? fl.length > 0 : anyOf(c, fl.map(a => a.filename || "")); }
+    case "filetype": { const fl = filesOf(m, have, need); if (!fl) return null; return anyOf(c, fl.flatMap(a => [`${a.type || ""}/${a.subtype || ""}`, (a.filename || "").split(".").slice(1).pop() || ""]).filter(x => x && x !== "/")); }
+    case "header": { if (need("headers")) return null; const vs = headerValues(have.headers, c.h); return c.op === "exists" ? vs.length > 0 : anyOf(c, vs); }
+    case "list": {
+      if (need("headers")) return null;
+      const vs = headerValues(have.headers, "list-id");
+      return c.op === "exists" ? vs.length > 0 || headerValues(have.headers, "list-unsubscribe").length > 0 : anyOf(c, vs);
+    }
+    case "text": if (need("body")) return null; return textTest(c, have.body || "");
+    case "any": {
+      if (anyOf(c, rowWords(m))) return true;
+      if (need("body")) return null;
+      return textTest(c, have.body || "");
+    }
+  }
+  return false;
+}
+// A tree's verdict: true, false, or null while it depends on what is not had yet.
+export function evaluate(n, m, have, ctx, pending = new Set()) {
+  let r;
+  if (n.g) {
+    let unknown = false;
+    r = n.g === "all";
+    for (const k of n.kids) {
+      const v = evaluate(k, m, have, ctx, pending);
+      if (v === null) { unknown = true; continue; }
+      if (n.g === "all" && !v) { r = false; unknown = false; break; }
+      if (n.g === "any" && v) { r = true; unknown = false; break; }
+    }
+    if (unknown) r = null;
+  } else r = condVerdict(n, m, have, ctx, pending);
+  return r === null ? null : (n.not ? !r : r);
+}
+// If and not Except if, as one tree; null for a rule that takes every message.
+function whole(rule) {
+  const kids = [];
+  if (rule.if) kids.push(rule.if);
+  if (rule.unless) kids.push({ ...rule.unless, not: !rule.unless.not });
+  return kids.length ? { g: "all", kids } : null;
+}
+// What a match costs beyond the row: the editor says so, and the runner caps it.
+export function needs(rule) {
+  const out = new Set();
+  const walk = n => { if (!n) return; if (n.g) { n.kids.forEach(walk); return; } const c = FIELDS[n.f]?.cost; if (c) out.add(c); };
+  walk(rule.if); walk(rule.unless);
+  return out;
+}
+// The headers a row brings (Gmail's rows carry them all), as the headers a match reads.
+const rowHeaders = m => m.headers?.all || undefined;
+// Whether a message matches a rule. ctx: { now, me (the user's addresses, lowercased), load(cost, m) }:
+// load answers what a cost class names (local: { sender: { pile, pinned } | null }, headers: a map
+// of lowercased names to values, body: the text) and throws when it cannot, which leaves the
+// message unchecked. Only what the verdict depends on is loaded, cheapest first.
+export async function match(rule, m, ctx) {
+  const tree = whole(rule);
+  if (!tree) return true;
+  const have = { headers: rowHeaders(m) };
+  for (let i = 0; i <= COSTS.length; i++) {
+    const pending = new Set(), r = evaluate(tree, m, have, ctx, pending);
+    if (r !== null) return r;
+    const cost = COSTS.find(k => pending.has(k));
+    if (!cost) return false;
+    have[cost] = (await ctx.load(cost, m)) ?? null;
+  }
+  return false;
+}
+
+// What a run does to each message, rules taken in order: the first action that files the message
+// (move, archive, delete, spam) decides where it goes, and a later one is noted as left; read and
+// star go by the last rule that sets them; labels add up; forwards and replies are gathered; stop
+// ends the message's run. A message whose match could not be made (a loader threw) is skipped
+// whole, so no rule acts on it in part. Answers { items, skipped }, items for the messages some
+// rule matched: { m, hits (rules), dest: { rule, a }, read, star: { rule, value }, labels, mails,
+// notify, left }.
+export async function plan(rules, msgs, ctx) {
+  const items = [], skipped = [];
+  for (const m of msgs) {
+    if (ctx.stopped?.()) break;
+    const it = { m, hits: [], dest: null, read: null, star: null, labels: [], mails: [], notify: [], left: [] };
+    let failed = null;
+    for (const rule of rules) {
+      let hit;
+      try { hit = await match(rule, m, ctx); } catch (e) { failed = { m, rule, why: e?.message || String(e), error: e }; break; }
+      if (!hit) continue;
+      it.hits.push(rule);
+      for (const a of rule.then) {
+        if (ACTIONS[a.do].moves) { if (it.dest) it.left.push({ rule, a, why: `already filed by "${it.dest.rule.name}"` }); else it.dest = { rule, a }; }
+        else if (a.do === "read") it.read = { rule, value: a.value };
+        else if (a.do === "star") it.star = { rule, value: a.value };
+        else if (a.do === "label") it.labels.push({ rule, a });
+        else if (ACTIONS[a.do].mails) it.mails.push({ rule, a });
+        else if (a.do === "notify") it.notify.push(rule);
+      }
+      if (rule.stop) break;
+    }
+    if (failed) skipped.push(failed);
+    else if (it.hits.length) items.push(it);
+  }
+  return { items, skipped };
+}
+
+// The part of a rule a provider's search can narrow a scan with: its root's own conditions on the
+// date and the flags, which every message that matches also meets (dates widened by two days, as
+// the providers count days in a time zone of their own). Null when nothing can narrow it.
+export function prefilter(rule, now = Date.now()) {
+  const root = rule.if;
+  if (!root || (root.g === "any" && root.kids.length > 1)) return null;
+  const terms = [], term = (field, value) => terms.push({ t: "term", field, value, phrase: false });
+  for (const c of root.kids) {
+    if (c.g || c.not) continue;
+    const wider = c.op === "older" || c.op === "before" ? 2 : -2;
+    if (c.f === "age") term(c.op === "older" ? "before" : "after", ymd(midnight(ymd(now - c.v.n * UNITS[c.v.unit]), wider)));
+    else if (c.f === "date") term(c.op, ymd(midnight(c.v, wider)));
+    else if (c.f === "status") term("is", c.v);
+  }
+  return !terms.length ? null : terms.length === 1 ? terms[0] : { t: "and", kids: terms };
+}
+
+// ---------- what a rule may answer, and forward ----------
+const NO_REPLY = /^(no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer-daemon|postmaster|bounces?|notifications?|alerts?|news(letter)?)([+._-]|$)/i;
+const senderOf = m => fold(m.headers?.from?.[0]?.email || "");
+// A delivery notice (multipart/report), by the row's type or, for a row without one, the header.
+const report = (m, headers) => [m.headers?.mimeType || "", ...headerValues(headers, "content-type")].some(v => /^\s*multipart\/report/i.test(v));
+// Why a rule does not reply to a message ("" when it may): not to mail of the user's own, nor to
+// mail no person sent (lists, bulk, automatic replies, addresses that take no answer, delivery
+// notices), which would answer a machine or start a loop. headers: the message's.
+export function automated(m, headers, me) {
+  const from = senderOf(m), h = name => headerValues(headers, name);
+  if (!from) return "it names no sender";
+  if (me?.has(from)) return "it is your own mail";
+  if (h("list-id").length || h("list-unsubscribe").length) return "it came from a mailing list";
+  if (h("precedence").some(v => /bulk|list|junk/i.test(v))) return "it is bulk mail";
+  if (h("auto-submitted").some(v => !/^\s*no\b/i.test(v)) || h("x-autoreply").length || h("x-autorespond").length) return "it was sent automatically";
+  if (report(m, headers)) return "it is a delivery notice";
+  if (NO_REPLY.test(from.split("@")[0])) return "its sender takes no replies";
+  return "";
+}
+// Why a rule does not forward a message ("" when it may). Lists and notifications may go on to an
+// address of the user's choosing; what could loop may not: the user's own mail, mail from the
+// address it would go to, mail sent by itself (Auto-Submitted, which a rule's own forwards and
+// replies carry, so that two accounts forwarding to each other stop at once) and delivery notices.
+export function forwardBlocked(m, headers, me, to) {
+  const from = senderOf(m), h = name => headerValues(headers, name);
+  if (from && me?.has(from)) return "it is your own mail";
+  if (from && to.includes(from)) return "it came from the address it would go to";
+  if (h("auto-submitted").some(v => !/^\s*no\b/i.test(v)) || h("x-autoreply").length || h("x-autorespond").length) return "it was sent automatically";
+  if (/^(mailer-daemon|postmaster)$/i.test(from.split("@")[0]) || report(m, headers)) return "it is a delivery notice";
+  return "";
+}
+
+// ---------- in words ----------
+// name(ref): what the user calls a folder reference.
+const refName = ref => ref ? (ref.path || (ref.type ? TYPE_WORD[ref.type].replace(/^./, c => c.toUpperCase()) : "a folder")) : "a folder you choose";
+const sizeWords = v => v >= 1048576 ? `${+(v / 1048576).toFixed(1)} MB` : v >= 1024 ? `${+(v / 1024).toFixed(1)} KB` : plural(v, "byte");
+const quoted = v => `"${v}"`;
+function condWords(c, name) {
+  const not = !!c.not, F = FIELDS[c.f];
+  switch (F.kind) {
+    case "status": return `it is ${not ? "not " : ""}${c.v}`;
+    case "size": return `it is ${not ? "not " : ""}${c.op === "gt" ? "larger" : "smaller"} than ${sizeWords(c.v)}`;
+    case "age": return `it is ${not ? "not " : ""}${c.op === "older" ? "older" : "newer"} than ${plural(c.v.n, UNIT_WORDS[c.v.unit])}`;
+    case "date": return `it arrived ${not ? "not " : ""}${c.op === "before" ? "before" : "on or after"} ${c.v}`;
+    case "sender": return `the sender is ${not ? "not " : ""}${SENDER_WORDS[c.v]}`;
+    case "me": return ME_WORDS[c.v][not ? 1 : 0];
+    case "folder": return `it is ${not ? "not " : ""}in ${name(c.v)}`;
+  }
+  const noun = c.f === "header" ? `the ${c.h || "named"} header` : F.noun;
+  if (c.op === "exists") {
+    if (c.f === "attachment") return not ? "it has no attachment" : "it has an attachment";
+    if (c.f === "list") return `it is ${not ? "not " : ""}from a mailing list`;
+    const what = c.f === "header" ? `${c.h} header` : F.exists;
+    return not ? `there is no ${what}` : `there is ${article(what)}`;
+  }
+  if (c.f === "from" && ["is", "domain", "in"].includes(c.op)) {
+    const who = c.op === "is" ? c.v : c.op === "domain" ? `anyone at ${c.v}` : `any of ${and(c.v, "or")}`;
+    return `it is ${not ? "not " : ""}from ${who}`;
+  }
+  if (c.f === "any" && c.op === "has") return not ? `it does not mention ${quoted(c.v)}` : `it mentions ${quoted(c.v)}`;
+  const verb = {
+    has: [`has ${quoted(c.v)}`, `does not have ${quoted(c.v)}`],
+    is: [`is ${quoted(c.v)}`, `is not ${quoted(c.v)}`],
+    starts: [`starts with ${quoted(c.v)}`, `does not start with ${quoted(c.v)}`],
+    ends: [`ends with ${quoted(c.v)}`, `does not end with ${quoted(c.v)}`],
+    wild: [`matches ${quoted(c.v)}`, `does not match ${quoted(c.v)}`],
+    re: () => [`matches /${c.v.p}/${c.v.i ? "i" : ""}`, `does not match /${c.v.p}/${c.v.i ? "i" : ""}`],
+    in: () => [`has any of ${and(c.v.map(quoted), "or")}`, `has none of ${and(c.v.map(quoted), "or")}`],
+    domain: [`is at ${c.v}`, `is not at ${c.v}`],
+  }[c.op];
+  return `${noun} ${(typeof verb === "function" ? verb() : verb)[not ? 1 : 0]}`;
+}
+function treeWords(n, name, top = true) {
+  if (!n.g) return condWords(n, name);
+  const s = n.kids.map(k => treeWords(k, name, false)).join(n.g === "all" ? " and " : " or ");
+  if (n.not) return `not (${s})`;
+  return top ? s : `(${s})`;
+}
+function actWords(a, name) {
+  switch (a.do) {
+    case "move": return `move it to ${name(a.to)}`;
+    case "label": return `label it ${name(a.to)}`;
+    case "archive": return "archive it";
+    case "delete": return "delete it (to Trash)";
+    case "spam": return "mark it as spam";
+    case "read": return a.value ? "mark it read" : "mark it unread";
+    case "star": return a.value ? "star it" : "unstar it";
+    case "forward": return `forward it to ${and(a.to) || "addresses you give"}${a.files ? "" : " without its attachments"}`;
+    case "reply": return `reply with your text, at most once every ${plural(a.once, "day")} to each sender`;
+    case "notify": return "notify you";
+  }
+  return "";
+}
+const whenWords = (rule, name) => rule.when.arrive.length ? `When new mail arrives in ${and(rule.when.arrive.map(name))}` : "When you run it";
+// The rule in a sentence, as the editor shows it above the rule: "When new mail arrives in Inbox,
+// if it is from anyone at github.com, move it to GitHub and mark it read." opts.name(ref) names a
+// folder (the folder pane's name); plain text, which the page escapes.
+export function sentence(rule, { name = refName } = {}) {
+  const acts = rule.then.map(a => actWords(a, name));
+  const s = `${whenWords(rule, name)}, ${rule.if ? `if ${treeWords(rule.if, name)}` : "for every message"}${rule.unless ? `, unless ${treeWords(rule.unless, name)}` : ""}, ${acts.length ? and(acts) : "do nothing yet"}.`;
+  return rule.stop ? `${s} The rules below do not run on it.` : s;
+}
+// One line for the rule's row in the list: its conditions as written and what it does.
+const SHORT = { archive: "archive", delete: "delete", spam: "spam", notify: "notify me" };
+export function summary(rule, { name = refName } = {}) {
+  const acts = rule.then.map(a => SHORT[a.do] || (a.do === "move" ? `move to ${name(a.to)}` : a.do === "label" ? `label ${name(a.to)}` : a.do === "read" ? (a.value ? "mark read" : "mark unread")
+    : a.do === "star" ? (a.value ? "star" : "unstar") : a.do === "forward" ? `forward to ${a.to.join(", ") || "..."}` : "reply"));
+  const ifs = printText(rule.if) || "every message", unless = rule.unless ? ` except ${printText(rule.unless)}` : "";
+  return `${ifs}${unless} → ${acts.join(", ") || "nothing yet"}`;
+}
+
+// ---------- rules made for the user ----------
+const INBOX = { type: "INBOX" };
+const one = c => ({ g: "all", kids: [c] });
+// Starting points for New rule: each makes a rule that is complete but for what only the user can
+// say (a folder, an address), so its problems say what to fill in. One that sends starts off.
+export const TEMPLATES = [
+  { key: "from", label: "Move mail from someone to a folder", make: (who = "") => ({ name: who ? `From ${who}` : "From someone", when: { arrive: [INBOX] }, if: one({ f: "from", op: who.includes("@") ? "is" : "has", v: who }), then: [{ do: "move", to: null }] }) },
+  { key: "list", label: "Move mailing lists and newsletters to a folder", make: () => ({ name: "Mailing lists", when: { arrive: [INBOX] }, if: one({ f: "list", op: "exists" }), then: [{ do: "move", to: null }] }) },
+  { key: "notes", label: "Mark notifications read and archive them", make: () => ({ name: "Notifications", when: { arrive: [INBOX] }, if: { g: "any", kids: [{ f: "from", op: "wild", v: "*noreply*" }, { f: "from", op: "wild", v: "*notification*" }] }, then: [{ do: "read", value: true }, { do: "archive" }] }) },
+  { key: "people", label: "Star mail from people I have written to", make: () => ({ name: "People I write to", when: { arrive: [INBOX] }, if: one({ f: "sender", op: "is", v: "people" }), then: [{ do: "star", value: true }] }) },
+  { key: "pinned", label: "Notify me of mail from pinned contacts", make: () => ({ name: "Pinned contacts", when: { arrive: [INBOX] }, if: one({ f: "sender", op: "is", v: "pinned" }), then: [{ do: "notify" }] }) },
+  { key: "screen", label: "Screen senders I have never written to", make: () => ({ name: "Screen new senders", when: { arrive: [INBOX] }, if: one({ f: "sender", op: "is", v: "people", not: true }), then: [{ do: "move", to: null }] }) },
+  { key: "forward", label: "Forward mail to another address", make: () => ({ name: "Forward", on: false, when: { arrive: [INBOX] }, if: null, then: [{ do: "forward", to: [], files: true }] }) },
+  { key: "away", label: "Reply while I am away", make: () => ({ name: "Away", on: false, when: { arrive: [INBOX] }, if: one({ f: "me", op: "is", v: "to" }), then: [{ do: "reply", text: "", once: 4 }] }) },
+  { key: "blank", label: "Blank rule", make: () => ({ name: "New rule", when: { arrive: [INBOX] }, if: null, then: [] }) },
+];
+// The list a List-Id names: "Name <id>", or the id alone.
+const listIdOf = v => { const s = String(v || ""), m = s.match(/<([^<>]+)>/); return (m ? m[1] : s).trim(); };
+const listNameOf = v => String(v || "").replace(/<[^<>]*>/, "").replace(/^"|"$/g, "").trim();
+// A rule for mail like a message: its mailing list where it came from one, else its sender (the
+// recipient of the user's own mail), moved to a folder the user then chooses.
+export function fromMessage(m, headers = null, { outgoing = false } = {}) {
+  const list = headerValues(headers || m.headers?.all, "list-id")[0], id = list ? listIdOf(list) : "";
+  const who = (outgoing ? m.headers?.to?.[0] : m.headers?.from?.[0]) || {};
+  const c = id ? { f: "list", op: "has", v: id } : who.email ? { f: outgoing ? "to" : "from", op: "is", v: String(who.email).toLowerCase() } : null;
+  const name = id ? listNameOf(list) || id : noBidi(who.name || who.email || "") || "New rule";
+  return { name, when: { arrive: [outgoing ? { type: "SENT" } : INBOX] }, if: c ? one(c) : null, then: [{ do: "move", to: null }] };
+}
+// A rule for the mail of people chosen in Contacts (people: { email, name }, MAX.items at most):
+// new mail in Inbox from them, to be moved to a folder the editor asks for; of several, mail from
+// any of them. It is named after them.
+export function fromPeople(people) {
+  const list = (people || []).filter(p => p?.email).slice(0, MAX.items), shown = p => noBidi(p.name || p.email), email = p => String(p.email).toLowerCase();
+  if (!list.length) return TEMPLATES[0].make();
+  const c = list.length === 1 ? { f: "from", op: "is", v: email(list[0]) } : { f: "from", op: "in", v: list.map(email) };
+  const name = list.length === 1 ? shown(list[0]) : list.length === 2 ? `${shown(list[0])} and ${shown(list[1])}` : `${shown(list[0])} and ${list.length - 1} more`;
+  return { name: line(name, MAX.name), when: { arrive: [INBOX] }, if: one(c), then: [{ do: "move", to: null }] };
+}
+// A rule for what a search finds: its words as the rule's conditions (as text where they do not
+// read as a rule's, which then says why), for new mail in the folder it was made in (folder: a
+// reference), else Inbox.
+export function fromSearch(term, folder = null) {
+  const { tree, error } = parseText(term);
+  return { name: line(`Search: ${term}`, MAX.name), when: { arrive: [folder || INBOX] }, if: error ? String(term) : tree, then: [] };
+}
+
+// ---------- the file ----------
+export function fileText(list, { account = "", provider = "", now = Date.now() } = {}) {
+  return JSON.stringify({ format: FORMAT, version: VERSION, exported: new Date(now).toISOString(), account, provider, rules: list }, null, 2) + "\n";
+}
+// A rules file read: { rules (as written, each still to be normalized), account, provider } or
+// { fatal } with the reason it is not one. errors: entries that are not rules at all.
+export function parseFile(text) {
+  let data;
+  try { data = JSON.parse(String(text ?? "").replace(/^\uFEFF/, "")); } catch { return { fatal: "it is not a rules file (it does not read as JSON)" }; }
+  if (!data || typeof data !== "object" || data.format !== FORMAT) return { fatal: "it is not a Baltazar Mail rules file" };
+  const version = Number(data.version);
+  if (!Number.isInteger(version) || version < 1) return { fatal: "it does not say which version of the rules file it is" };
+  if (version > VERSION) return { fatal: "it was made by a newer Baltazar Mail" };
+  if (!Array.isArray(data.rules)) return { fatal: "it holds no rules" };
+  const rules = [], errors = [];
+  data.rules.slice(0, MAX.rules).forEach((r, i) => { if (r && typeof r === "object" && !Array.isArray(r)) rules.push(r); else errors.push({ at: i + 1, text: `entry ${i + 1} is not a rule` }); });
+  if (data.rules.length > MAX.rules) errors.push({ at: MAX.rules + 1, text: `only the first ${MAX.rules} rules are read` });
+  return { rules, errors, account: String(data.account || ""), provider: String(data.provider || "") };
+}
+// A rule's stored form, apart from when it was last changed, for telling a rule a file or an edit
+// gives from the one kept.
+export const sameRule = (a, b) => !!a && !!b && JSON.stringify({ ...a, changed: 0 }) === JSON.stringify({ ...b, changed: 0 });
+// The list after an import: merge keeps every rule and puts the file's in place of those with the
+// same id (where they stand), adding the rest at the end; replace makes the list the file's, in its
+// order. counts: { added, changed, same, removed }; touched: the ids that changed; reordered: the
+// order changed (replace).
+export function merge(list, incoming, { replace = false } = {}) {
+  const seen = new Map();
+  for (const r of incoming) seen.set(r.id, r);       // a file naming an id twice: the last stands
+  const fresh = [...seen.values()], counts = { added: 0, changed: 0, same: 0, removed: 0 }, touched = new Set();
+  const old = new Map(list.map(r => [r.id, r]));
+  for (const r of fresh) {
+    const was = old.get(r.id);
+    if (!was) { counts.added++; touched.add(r.id); } else if (sameRule(was, r)) counts.same++; else { counts.changed++; touched.add(r.id); }
+  }
+  if (replace) {
+    for (const r of list) if (!seen.has(r.id)) { counts.removed++; touched.add(r.id); }
+    return { list: fresh, counts, touched: [...touched], reordered: fresh.map(r => r.id).join() !== list.map(r => r.id).join() };
+  }
+  const out = list.map(r => seen.get(r.id) || r);
+  for (const r of fresh) if (!old.has(r.id)) out.push(r);
+  return { list: out, counts, touched: [...touched], reordered: false };
+}
+

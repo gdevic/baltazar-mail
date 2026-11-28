@@ -16,13 +16,19 @@
 // answer in one request go out unchanged and page.
 
 const FIELDS = new Set(["from", "to", "subject", "has", "is", "after", "before"]);
+// The language parsed: the search box's (SEARCH), or another built on the same grammar (the rules'
+// conditions, ext/rules.js). fields: the field names; dotted: the fields that take a part after a
+// dot (header.x-mailer:); value(s, i): reads a term's value from s[i] on, answering { value, end,
+// quoted, term } (term: what the term node carries besides, such as the value as written), or
+// null to read it as the search does.
+export const SEARCH = { fields: FIELDS, dotted: new Set(), value: null };
 export const CAP = 500;          // messages fetched per native query of a compound search
 const MAX_CONJ = 16;
 const MAX_DEPTH = 64;            // nesting of parentheses and NOT
 const PARALLEL = 4;              // native queries in flight at once
 
 // ---------- parsing ----------
-function tokenize(s) {
+function tokenize(s, lang = SEARCH) {
   const out = [];
   let i = 0;
   while (i < s.length) {
@@ -31,16 +37,20 @@ function tokenize(s) {
     if (c === "(" || c === ")") { out.push({ k: c }); i++; continue; }
     let neg = false;
     if (c === "-" && i + 1 < s.length && !/\s/.test(s[i + 1])) { neg = true; i++; }
-    let field = null, value = "", phrase = false, quoted = false;
-    const m = s.slice(i).match(/^([a-z]+):(?=\S)/i);
-    if (m && FIELDS.has(m[1].toLowerCase())) { field = m[1].toLowerCase(); i += m[0].length; }
+    let field = null, part = null, value = "", phrase = false, quoted = false, read = null;
+    const m = s.slice(i).match(/^([a-z]+)(?:\.([a-z0-9-]+))?:(?=\S)/i), base = m?.[1].toLowerCase();
+    if (m && lang.fields.has(base) && (m[2] === undefined || lang.dotted.has(base))) { field = base; part = m[2]?.toLowerCase() ?? null; i += m[0].length; }
     if (s[i] === "(") {          // -( ... ) negates a group, field:( ... ) applies to its terms
       if (neg) out.push({ k: "NOT" });
-      out.push({ k: "(", field });
+      out.push(part ? { k: "(", field, part } : { k: "(", field });
       i++;
       continue;
     }
-    if (s[i] === '"') {
+    if (lang.value && (read = lang.value(s, i))) {
+      ({ value, quoted } = read);
+      i = read.end;
+      phrase = quoted && /\s/.test(value.trim());
+    } else if (s[i] === '"') {
       quoted = true;
       const end = s.indexOf('"', i + 1);
       value = s.slice(i + 1, end < 0 ? s.length : end);
@@ -55,21 +65,23 @@ function tokenize(s) {
     if (!field && !neg && !quoted && /^(AND|OR|NOT)$/.test(value)) { out.push({ k: value }); continue; }
     if (!clean(value)) continue;     // nothing searchable: "" or "()"
     const term = { t: "term", field, value, phrase };
+    if (part) term.part = part;
+    if (read?.term) Object.assign(term, read.term);
     out.push({ k: "term", node: neg ? { t: "not", kid: term } : term });
   }
   return out;
 }
 
-// Gives every term without its own field the group's field.
-function withField(n, field) {
+// Gives every term without its own field the group's field (and its part, header.x-mailer:).
+function withField(n, field, part) {
   if (!n) return;
-  if (n.t === "term") { if (!n.field) n.field = field; return; }
-  if (n.t === "not") return withField(n.kid, field);
-  for (const k of n.kids) withField(k, field);
+  if (n.t === "term") { if (!n.field) { n.field = field; if (part) n.part = part; } return; }
+  if (n.t === "not") return withField(n.kid, field, part);
+  for (const k of n.kids) withField(k, field, part);
 }
 
-export function parse(input) {
-  const toks = tokenize(String(input || ""));
+export function parse(input, lang = SEARCH) {
+  const toks = tokenize(String(input || ""), lang);
   let p = 0, depth = 0;
   const peek = () => toks[p]?.k;
   const deeper = () => { if (++depth > MAX_DEPTH) throw new Error("search is nested too deeply"); };
@@ -92,12 +104,12 @@ export function parse(input) {
   function unary() {
     if (peek() === "NOT") { p++; deeper(); const u = unary(); depth--; return u ? { t: "not", kid: u } : null; }
     if (peek() === "(") {
-      const field = toks[p++].field;
+      const { field, part } = toks[p++];
       deeper();
       const e = orExpr();
       depth--;
       if (peek() === ")") p++;
-      if (field) withField(e, field);
+      if (field) withField(e, field, part);
       return e;
     }
     if (peek() === "term") return toks[p++].node;

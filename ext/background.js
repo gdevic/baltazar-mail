@@ -1,6 +1,6 @@
 // Toolbar button opens the client in its own tab, reusing an existing one if present.
-// rules.js holds what the provider's API needs from the service worker besides this.
-import "./rules.js";
+// worker.js holds what the edition needs from the service worker besides this.
+import "./worker.js";
 
 const PAGE = chrome.runtime.getURL("mail.html");
 

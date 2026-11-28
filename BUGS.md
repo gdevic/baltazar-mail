@@ -23,8 +23,8 @@ Left as it is: `ext/viewer.js` shows an HTML attachment in a frame with an empty
 ### ADPT-5. Gmail: the Starred count includes starred mail in Trash
 `gmail/api.js` (`starredCount`) reads the count Gmail keeps for its STARRED label, which takes in starred mail moved to Trash, so the count is higher than the Starred view. Fix: count with `messages.list`, which leaves Spam and Trash out, at five units a time instead of one. Likely.
 
-### CONT-5. Mail filed out of Inbox during the first build, before Contacts reads it, is never learned
-Left as it is: catching it would take a pass over all mail after the first build, which costs requests. The refresh after a poll reads Sent and Inbox down to its bookmark (`ext/contacts.js`, `sync`), and the build's last pass skips Inbox rows, so a new correspondent's message that arrives after the Inbox pass and is archived or filed before the build ends stays out of Contacts until a Rebuild. Reproduced.
+### CONT-5. Mail the user files out of Inbox during the first build, before Contacts reads it, is never learned
+Left as it is: catching it would take a pass over all mail after the first build, which costs requests. Mail a rule files out of Inbox or Sent is handed to Contacts as it is moved (`ext/rulerun.js`, `apply`), so this is mail the user moves by hand. The refresh after a poll reads Sent and Inbox down to its bookmark (`ext/contacts.js`, `sync`), and the build's last pass skips Inbox rows, so a new correspondent's message that arrives after the Inbox pass and is archived or filed before the build ends stays out of Contacts until a Rebuild. Reproduced.
 
 ### ADPT-10. Yahoo: a save answered 206 still sends, without the forwarded attachments it dropped
 `yahoo/api.js:604-610`, `637`: SendMessage is chained under SaveMessage and `partial` is ignored. Fix: report the attachments left out, or send only after a whole save. Likely.

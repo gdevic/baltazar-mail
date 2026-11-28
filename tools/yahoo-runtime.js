@@ -637,7 +637,7 @@ const { launch, watchdog, viewerKey } = require("./harness");
     await page.locator("#p-rows .prow").first().click(); await page.keyboard.press("Control+a");
     ab.selected = await text("#person .p-name");
     ab.groupButtons = (await page.locator("#person .p-actions button").allTextContents()).join("|");
-    await page.locator('#person button[data-p="hide"]').click(); await count("others", 0);
+    await page.locator("#list").focus(); await page.keyboard.press("h"); await count("others", 0);
     ab.hid = { tabs: await tabs(), undo: await page.locator('#st-acts [data-act="undo"]').getAttribute("title"), empty: await page.locator("#p-rows .list-empty").count() };
     await page.screenshot({ path: path.join(__dirname, "..", "out", "contacts.png") }).catch(() => {});
     await page.locator("#list").focus(); await page.keyboard.press("z"); await count("others", was.others);
@@ -657,7 +657,10 @@ const { launch, watchdog, viewerKey } = require("./harness");
     await tab("people");
     ab.pin = { heads: (await page.locator("#p-rows .day").allTextContents()).join(), first: await page.locator("#p-rows .prow").first().getAttribute("data-email"), who, noEye: await rowOf().locator(".pe.none").count() };
     await rowOf().click();
-    ab.pin.hide = await page.locator('#person button[data-p="hide"]').isDisabled(); ab.pin.why = await page.locator('#person button[data-p="hide"]').getAttribute("title"); ab.pin.button = await text('#person button[data-p="unpin"]');
+    await rowOf().click({ button: "right" });
+    const hideItem = page.locator('#ctx [data-act="hide"]');
+    ab.pin.hide = await hideItem.evaluate(e => e.classList.contains("off")); ab.pin.why = await hideItem.getAttribute("title"); ab.pin.button = await text('#ctx [data-act="unpin"] span');
+    await page.keyboard.press("Escape");
     await rowOf().locator(".pk").click(); await count("people", was.people);
     ab.pin.after = await tabs();
     // Esc leaves Contacts for what was shown before
@@ -927,7 +930,7 @@ const { launch, watchdog, viewerKey } = require("./harness");
     expect(ab.cursor.row === ab.cursor.someone && ab.cursor.page === ab.cursor.someone && ab.cursor.focus === "p-filter" && ab.recent.rows >= 1 && ab.recent.arrows === ab.recent.rows && ab.recent.head === "Recent messages",
       "the arrows move the cursor from the filter box and the person's page follows, with their mail: " + JSON.stringify([ab.cursor, ab.recent]));
     expect(ab.kept.on === "others" && ab.kept.filter === ab.cursor.someone && ab.kept.row === ab.cursor.someone && ab.kept.page === ab.cursor.someone && ab.kept.focus === "p-filter", "Contacts is come back to as it was left: " + JSON.stringify(ab.kept));
-    expect(ab.filterCleared === "" && ab.stillOpen === 1 && ab.selected === `${n.others} contacts selected` && ab.groupButtons === "Write to all|Mail from any|Mail to any|Copy addresses|Pin|Hide|Delete|Clear selection" &&
+    expect(ab.filterCleared === "" && ab.stillOpen === 1 && ab.selected === `${n.others} contacts selected` && ab.groupButtons === "Write to all|Mail from any|Mail to any|Clear selection" &&
       ab.hid.tabs.others === 0 && ab.hid.tabs.hidden === n.hidden + n.others && ab.hid.empty === 1 && ab.hid.undo.startsWith(`Undo: hide ${n.others} contacts: `) && ab.hid.undo.endsWith(" (z)") && same(ab.undone, n),
       "Ctrl+A selects the whole tab, Hide moves it to Hidden, and z takes that back: " + JSON.stringify(ab));
     expect(ab.eye.tabs.hidden === n.hidden + 1 && ab.eye.listed === 1 && ab.eye.noPin === 1 && same(ab.eye.back, n), "the eye on a row hides it, and unhides it under Hidden, where it has no pin: " + JSON.stringify(ab.eye));

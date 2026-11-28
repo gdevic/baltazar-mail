@@ -1,6 +1,6 @@
-// The /c/ edge proxy rejects batch calls whose Origin is not mail.yahoo.com (error EP-4010).
-// Rewrite Origin and Referer on this extension's own requests so they match the web client's.
-// The Gmail extension's rules.js is an empty module: its API needs no such rule.
+// The Yahoo extension's part of the service worker. The /c/ edge proxy rejects batch calls whose
+// Origin is not mail.yahoo.com (error EP-4010), so Origin and Referer are rewritten on this
+// extension's own requests to match the web client's. The Gmail API needs no such rule.
 const RULES = [{
   id: 1, priority: 1,
   action: {

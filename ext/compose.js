@@ -295,31 +295,15 @@ async function openNow(opts) {
   draft = { csid: String(Date.now()), mode: "new", inReplyTo: null, files: [], refs: [], savedId: null, quoteHtml: "", quoteText: "", html: true, images: opts.images !== false };
   let to = [], cc = [], bcc = [], subject = "", bodyHtml = "", bodyText = null, html = hooks.settings().composeHtml !== false;
   const mine = new Set(accounts.map(a => a.email.toLowerCase()).concat([me.toLowerCase()]));
-  // A message without a usable date is quoted without one, not as "Invalid Date".
-  const sent = new Date(Number(h.date) * 1000), when = h.date && !isNaN(sent) ? sent.toLocaleString() : "";
-  const quoteHeaderText = () => `${when ? `On ${when}, ` : ""}${fmt((h.from || [])[0])} wrote:`;
-  const quoteHeader = () => esc(quoteHeaderText());
   switch (opts.mode) {
     case "reply":
-    case "replyAll": {
+    case "replyAll":
       ({ to, cc } = replyRecipients(opts.mode, h, mine));
-      subject = /^re:/i.test(h.subject || "") ? h.subject : `Re: ${h.subject || ""}`;
-      draft.inReplyTo = { id: m.id, replied: true };
-      draft.quoteHtml = `<div class="ymq"><div>${quoteHeader()}</div><blockquote style="border-left:1px solid #ccc;margin:0 0 0 .8em;padding-left:1em">${original}</blockquote></div>`;
-      draft.quoteText = `${quoteHeaderText()}\n` + toText(opts.body.html).split("\n").map(l => "> " + l).join("\n");
+      ({ subject, inReplyTo: draft.inReplyTo, quoteHtml: draft.quoteHtml, quoteText: draft.quoteText } = answerParts("reply", m, opts.body, original));
       break;
-    }
-    case "forward": {
-      subject = /^fwd?:/i.test(h.subject || "") ? h.subject : `Fwd: ${h.subject || ""}`;
-      draft.inReplyTo = { id: m.id, forwarded: true };
-      const hdr = `---------- Forwarded message ----------<br>From: ${esc(fmtList(h.from))}${when ? `<br>Date: ${when}` : ""}<br>Subject: ${esc(h.subject || "")}<br>To: ${esc(fmtList(h.to))}${h.cc?.length ? `<br>Cc: ${esc(fmtList(h.cc))}` : ""}<br><br>`;
-      draft.quoteHtml = `<div class="ymq">${hdr}${original}</div>`;
-      const hdrText = `---------- Forwarded message ----------\nFrom: ${fmtList(h.from)}${when ? `\nDate: ${when}` : ""}\nSubject: ${h.subject || ""}\nTo: ${fmtList(h.to)}${h.cc?.length ? `\nCc: ${fmtList(h.cc)}` : ""}\n\n`;
-      draft.quoteText = hdrText + toText(opts.body.html);
-      draft.refs = (opts.body.attachments || []).filter(a => a.disposition !== "inline" && a.partId)
-        .map(a => ({ messageId: m.id, partId: a.partId, contentId: a.contentId, filename: a.filename || "Untitled", size: a.size || 0 }));
+    case "forward":
+      ({ subject, inReplyTo: draft.inReplyTo, quoteHtml: draft.quoteHtml, quoteText: draft.quoteText, refs: draft.refs } = answerParts("forward", m, opts.body, original));
       break;
-    }
     case "draft": {
       draft.csid = m.csid || draft.csid;
       draft.savedId = m.id;
@@ -361,6 +345,57 @@ async function openNow(opts) {
   startAutosave();
   if (opts.mode === "new") fields.to.focus(); else focusEditor();
   return true;
+}
+
+// The subject, the quoted original and the threading of a reply or a forward of m, whose body is
+// body (api.body) and whose HTML, without the sender's style sheets, is original: the composer's,
+// and a rule's that sends by itself (ruleMessage). A forward carries the original's attachments by
+// reference (refs). A message without a usable date is quoted without one, not as "Invalid Date".
+function answerParts(mode, m, body, original) {
+  const h = m?.headers || {};
+  const sent = new Date(Number(h.date) * 1000), when = h.date && !isNaN(sent) ? sent.toLocaleString() : "";
+  if (mode === "forward") {
+    const hdr = `---------- Forwarded message ----------<br>From: ${esc(fmtList(h.from))}${when ? `<br>Date: ${when}` : ""}<br>Subject: ${esc(h.subject || "")}<br>To: ${esc(fmtList(h.to))}${h.cc?.length ? `<br>Cc: ${esc(fmtList(h.cc))}` : ""}<br><br>`;
+    const hdrText = `---------- Forwarded message ----------\nFrom: ${fmtList(h.from)}${when ? `\nDate: ${when}` : ""}\nSubject: ${h.subject || ""}\nTo: ${fmtList(h.to)}${h.cc?.length ? `\nCc: ${fmtList(h.cc)}` : ""}\n\n`;
+    return {
+      subject: /^fwd?:/i.test(h.subject || "") ? h.subject : `Fwd: ${h.subject || ""}`, inReplyTo: { id: m.id, forwarded: true },
+      quoteHtml: `<div class="ymq">${hdr}${original}</div>`, quoteText: hdrText + toText(body.html),
+      refs: (body.attachments || []).filter(a => a.disposition !== "inline" && a.partId)
+        .map(a => ({ messageId: m.id, partId: a.partId, contentId: a.contentId, filename: a.filename || "Untitled", size: a.size || 0 })),
+    };
+  }
+  const quoteHeaderText = `${when ? `On ${when}, ` : ""}${fmt((h.from || [])[0])} wrote:`;
+  return {
+    subject: /^re:/i.test(h.subject || "") ? h.subject : `Re: ${h.subject || ""}`, inReplyTo: { id: m.id, replied: true },
+    quoteHtml: `<div class="ymq"><div>${esc(quoteHeaderText)}</div><blockquote style="border-left:1px solid #ccc;margin:0 0 0 .8em;padding-left:1em">${original}</blockquote></div>`,
+    quoteText: `${quoteHeaderText}\n` + toText(body.html).split("\n").map(l => "> " + l).join("\n"), refs: [],
+  };
+}
+
+// A message a rule sends by itself, with no composer: a forward of m to the rule's addresses, or a
+// reply to its sender with the rule's text (to the From address alone, the one the rule's checks
+// looked at, never to a Reply-To, which could name anyone), from the primary account, under its signature, the
+// original quoted as a reply or forward of the user's would quote it (quoted: the reader's HTML of
+// it, its pictures inlined). A forward carries the original's attachments unless files is false.
+// The message says it was sent by itself (auto, RFC 3834). Answers what api.send takes.
+export async function ruleMessage({ mode, message, body, quoted, to = [], text = "", files = true }) {
+  await loadAccounts();
+  const acct = accounts.find(a => a.isPrimary) || accounts[0];
+  if (!acct) throw new Error("no address to send from");
+  const from = { name: acct.sendingName || "", email: acct.email };
+  const parts = answerParts(mode, message, body, await inlineStyles(quoted || ""));
+  const sig = acct.signatureActive && acct.signature ? `<div><br></div><div class="ymsig">${acct.signature}</div>` : "";
+  const own = mode === "reply" ? `<div>${textToHtml(text)}</div>` : "";
+  const f = defaultFont();
+  const { html, inline } = extractInline(`<div style="font-family:${f.family};font-size:${f.size}px">${editorSafe(`${own}${sig}<div><br></div>${parts.quoteHtml}`)}</div>`, new Set());
+  const sender = message.headers?.from?.[0];
+  if (mode === "reply" && !sender?.email) throw new Error("it names no sender");
+  return {
+    csid: `rule-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, from, replyTo: acct.replyToAddress ? { email: acct.replyToAddress } : from,
+    to: mode === "reply" ? [{ name: sender.name || "", email: sender.email }] : to.map(email => ({ email })), cc: [], bcc: [],
+    subject: parts.subject, inReplyTo: parts.inReplyTo, files: [], refs: mode === "forward" && files ? parts.refs : [], ownRefs: false,
+    draftFolderId: hooks.folderByType("DRAFT")?.id, html, inline, auto: mode === "reply" ? "auto-replied" : "auto-generated",
+  };
 }
 
 // Caret at the top of the editor (top-posting), never inside the signature.

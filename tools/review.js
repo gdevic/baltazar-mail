@@ -675,6 +675,13 @@ const contactsOpen = async page => {
 const inContacts = (page, on = true) => page.waitForFunction(want => document.getElementById("app").classList.contains("contacts-view") === want, on, { timeout: 5000 }).catch(() => {});
 const contactsTab = async (page, pile) => { await page.locator(`#p-show button[data-pile="${pile}"]`).click(); await page.waitForTimeout(250); };
 const contactRow = (page, email) => page.locator(`#p-rows .prow[data-email="${email}"]`);
+// An item of a row's right-click menu, the menu left open: { item, off, why }.
+const menuItem = async (page, row, act) => {
+  await row.click({ button: "right" });
+  const item = page.locator(`#ctx [data-act="${act}"]`);
+  await item.waitFor({ timeout: 5000 }).catch(() => {});
+  return { item, off: await item.evaluate(e => e.classList.contains("off")).catch(() => null), why: await item.getAttribute("title").catch(() => null) };
+};
 const inBook = (page, email) => page.evaluate(async e => !!(await (await import("./contacts.js")).lookup(e)), email);
 
 // An address holding a bidi control is shown without it, and acted on as itself: the reader's
@@ -952,10 +959,10 @@ scenario("Rename gives a contact a name of the user's own, which undo and an emp
   r.nameless = { value: await page.inputValue("#person input.p-name"), hint: await page.locator("#person input.p-name").getAttribute("placeholder") };
   await page.keyboard.press("Enter"); await page.waitForTimeout(200);
   r.nameless.book = await book("don.violi2@y.example");
-  // the page's button turns the name into a box; Enter keeps what is typed
+  // the page's name, clicked, turns into a box; Enter keeps what is typed
   await contactRow(page, "s4@x.com").click();
   await page.waitForSelector("#person .p-msg", { timeout: 5000 }).catch(() => {});
-  await page.locator('#person button[data-p="rename"]').click();
+  await page.locator("#person div.p-name").click();
   r.box = { value: await page.inputValue("#person input.p-name"), focused: await page.evaluate(() => document.activeElement?.className) };
   await page.keyboard.type("Sam Four"); await page.keyboard.press("Enter");
   await named("s4@x.com", "Sam Four");
@@ -1068,10 +1075,11 @@ scenario("the trash bin on a row deletes contacts, in any pile but not a pinned 
   await page.waitForFunction(() => /^Contacts:/.test(document.getElementById("st-msg").textContent), null, { timeout: 15000 }).catch(() => {});   // the build has finished
   await page.evaluate(async () => { const c = await import("./contacts.js"); await c.hide("s6@x.com"); await c.pinMany(["s5@x.com"]); });
   await contactsOpen(page);
-  // a pinned contact has no bin, its page's Delete is greyed out, and Del says why
+  // a pinned contact has no bin, its menu's Delete is greyed out, and Del says why
   await contactRow(page, "s5@x.com").click();
-  await page.waitForSelector('#person button[data-p="delete"]', { timeout: 5000 }).catch(() => {});
-  r.pinned = { bin: await contactRow(page, "s5@x.com").locator(".tr").count(), off: await page.locator('#person button[data-p="delete"]').isDisabled(), why: await page.locator('#person button[data-p="delete"]').getAttribute("title") };
+  const del = await menuItem(page, contactRow(page, "s5@x.com"), "delete");
+  r.pinned = { bin: await contactRow(page, "s5@x.com").locator(".tr").count(), off: del.off, why: del.why };
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Delete");
   r.pinned.said = await text("#st-msg"); r.pinned.still = await contactRow(page, "s5@x.com").count();
   await contactsTab(page, "others");
@@ -1094,8 +1102,7 @@ scenario("the trash bin on a row deletes contacts, in any pile but not a pinned 
   await page.waitForFunction(() => !document.querySelector('#p-rows .prow[data-email="s4@x.com"]'), null, { timeout: 5000 }).catch(() => {});
   r.key = await text("#st-msg");
   await contactRow(page, "s3@x.com").click();
-  await page.waitForSelector('#person button[data-p="delete"]', { timeout: 5000 }).catch(() => {});
-  await page.locator('#person button[data-p="delete"]').click();
+  await (await menuItem(page, contactRow(page, "s3@x.com"), "delete")).item.click();
   await page.waitForFunction(() => !document.querySelector('#p-rows .prow[data-email="s3@x.com"]'), null, { timeout: 5000 }).catch(() => {});
   r.page = { status: await text("#st-msg"), book: await book() };
   // mail that names a deleted address again, and a full build that keeps the user's choices (an
@@ -1124,7 +1131,7 @@ scenario("the trash bin on a row deletes contacts, in any pile but not a pinned 
   expect(r.tip === "Delete the 2 selected contacts (Del)" && r.others.left === n - 2 && r.others.status === "deleted 2 contacts" && ["Undo: delete 2 contacts: Sender 1, Sender 2 (z)", "Undo: delete 2 contacts: Sender 2, Sender 1 (z)"].includes(r.others.undo) && !r.others.book.s1 && !r.others.book.s2 && r.others.book.n === had - 2 && !/s[12]@/.test(r.others.book.suggested),
     "the bin of a selected row deletes everyone selected, out of the list, the count and the suggestions: " + JSON.stringify([n, had, r.tip, r.others]));
   expect(r.hidden.left === hid - 1 && r.hidden.others === n - 2 && r.hidden.status === "deleted Sender 6" && !r.hidden.book.s6, "in Hidden it deletes too: " + JSON.stringify([hid, r.hidden]));
-  expect(r.key === "deleted Sender 4" && r.page.status === "deleted Sender 3" && !r.page.book.s3 && r.page.book.n === had - 5, "Del and Delete on a person's page delete them: " + JSON.stringify([r.key, r.page]));
+  expect(r.key === "deleted Sender 4" && r.page.status === "deleted Sender 3" && !r.page.book.s3 && r.page.book.n === had - 5, "Del and Delete in a person's menu delete them: " + JSON.stringify([r.key, r.page]));
   expect(!r.later.s1 && !r.later.s6 && r.later.n === had - 5 && r.undone.s3 && !r.undone.s1, "a deleted address stays out when mail names it again and through an update's build, and undo brings the last one back: " + JSON.stringify([r.later, r.undone]));
 }, { settings: { pollSec: 600 } });
 
@@ -1133,21 +1140,24 @@ scenario("a pinned address cannot be hidden, nor a hidden one pinned", async (h,
   const text = sel => page.locator(sel).first().textContent().catch(() => "");
   await contactsOpen(page);
   await contactsTab(page, "others");
-  // pinned by its pin: the row has no eye, the page's Hide is greyed out, and h says why
+  // pinned by its pin: the row has no eye, its menu's Hide is greyed out, and h says why
   await contactRow(page, "s2@x.com").hover(); await contactRow(page, "s2@x.com").locator(".pk").click();
   await contactsTab(page, "people");
   await contactRow(page, "s2@x.com").click();
-  r.pinned = { eye: await contactRow(page, "s2@x.com").locator(".pe:not(.none)").count(), hideOff: await page.locator('#person button[data-p="hide"]').isDisabled() };
+  r.pinned = { eye: await contactRow(page, "s2@x.com").locator(".pe:not(.none)").count(), hideOff: (await menuItem(page, contactRow(page, "s2@x.com"), "hide")).off };
+  await page.keyboard.press("Escape");
   await page.keyboard.press("h");
   r.pinned.said = await text("#st-msg"); r.pinned.still = await contactRow(page, "s2@x.com").count();
   // the composer's × leaves a pinned address alone too
   r.pinned.store = await page.evaluate(async () => { const c = await import("./contacts.js"); await c.hide("s2@x.com"); const e = await c.lookup("s2@x.com"); return { hidden: e.hidden, pinned: !!e.pinned }; });
-  // hidden by its eye: the row has no pin, the page's Pin is greyed out, and the store refuses a pin
+  // hidden by its eye: the row has no pin, its menu's Pin is greyed out, and the store refuses a pin
   await contactsTab(page, "others");
   await contactRow(page, "s6@x.com").hover(); await contactRow(page, "s6@x.com").locator(".pe").click();
   await contactsTab(page, "hidden");
   await contactRow(page, "s6@x.com").click();
-  r.hidden = { pin: await contactRow(page, "s6@x.com").locator(".pk:not(.none)").count(), pinOff: await page.locator('#person button[data-p="pin"]').isDisabled(), why: await page.locator('#person button[data-p="pin"]').getAttribute("title") };
+  const pin = await menuItem(page, contactRow(page, "s6@x.com"), "pin");
+  await page.keyboard.press("Escape");
+  r.hidden = { pin: await contactRow(page, "s6@x.com").locator(".pk:not(.none)").count(), pinOff: pin.off, why: pin.why };
   r.hidden.store = await page.evaluate(async () => { const c = await import("./contacts.js"); await c.pinMany(["s6@x.com"]); const e = await c.lookup("s6@x.com"); return { hidden: e.hidden, pinned: !!e.pinned }; });
   expect(r.pinned.eye === 0 && r.pinned.hideOff && /a pinned address cannot be hidden/.test(r.pinned.said) && r.pinned.still === 1 && r.pinned.store.pinned && !r.pinned.store.hidden, "a pinned address is not hidden by the eye, the button, h or the composer's ×: " + JSON.stringify(r.pinned));
   expect(r.hidden.pin === 0 && r.hidden.pinOff && /^Unhide it first/.test(r.hidden.why) && r.hidden.store.hidden && !r.hidden.store.pinned, "a hidden address is not pinned: " + JSON.stringify(r.hidden));
@@ -1202,9 +1212,9 @@ scenario("folder menus offer what fits each folder", async ({ page }, expect) =>
     return off && open;
   };
   menus.greyed = { trash: await greyed("Trash"), inbox: await greyed("Inbox") };
-  expect(menus.user.join("|") === "Show attachments|---|Mark all read|---|Move...|Rename...|Create subfolder...|---|Delete", "a user folder's menu: " + menus.user.join("|"));
-  expect(menus.inbox.join("|") === "Show attachments|---|Mark all read|---|Create subfolder..." && menus.starred.join("|") === "Mark all read" && menus.draft.join("|") === "Show attachments", "system folders: " + JSON.stringify([menus.inbox, menus.starred, menus.draft]));
-  expect(menus.trash.join("|") === "Show attachments|---|Mark all read|---|Empty Trash..." && menus.spam.join("|") === "Show attachments|---|Mark all read|---|Empty Spam...", "Trash and Spam: " + JSON.stringify([menus.trash, menus.spam]));
+  expect(menus.user.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Move...|Rename...|Create subfolder...|---|Delete", "a user folder's menu: " + menus.user.join("|"));
+  expect(menus.inbox.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Create subfolder..." && menus.starred.join("|") === "Mark all read" && menus.draft.join("|") === "Show attachments", "system folders: " + JSON.stringify([menus.inbox, menus.starred, menus.draft]));
+  expect(menus.trash.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Empty Trash..." && menus.spam.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Empty Spam...", "Trash and Spam: " + JSON.stringify([menus.trash, menus.spam]));
   expect(JSON.stringify(menus.greyed) === JSON.stringify({ trash: true, inbox: false }), "Mark all read is greyed out, and does nothing, in a folder with nothing unread: " + JSON.stringify(menus.greyed));
   expect(menus.pane.join("|") === "New folder...|---|Expand all|Collapse all", "the Folders heading: " + menus.pane.join("|"));
   expect(!menus.draggable, "folders cannot be dragged");
@@ -2791,6 +2801,287 @@ scenario("saving again does not upload attachments again", async ({ page, calls,
 });
 
 // ---------- runner ----------
+// ---------- rules ----------
+// What the Rules view and the runner keep, and what the page says, read alike by the rule scenarios.
+const rulesStored = page => page.evaluate(() => chrome.storage.local.get(["rules", "ruleState", "ruleActivity"]));
+const ruleRows = page => page.locator("#ru-rows .rrow").evaluateAll(rs => rs.map(r => [r.querySelector(".rn").textContent, r.classList.contains("off"), r.querySelector(".rw")?.title || ""]));
+const sentence = page => page.locator("#rule .ru-sentence").textContent().catch(() => "");
+// Until what the page answers is true (fn may answer a promise, as chrome.storage does), or timeout ms.
+async function until(page, fn, timeout = 10000) {
+  for (const t0 = Date.now(); Date.now() - t0 < timeout; await page.waitForTimeout(250)) if (await page.evaluate(fn).catch(() => false)) return true;
+  return false;
+}
+// A poll asked for until what it should bring about has come (a poll is passed over while an action runs).
+async function pollUntil(page, fn, tries = 20) {
+  for (let i = 0; i < tries; i++) {
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.waitForTimeout(500);
+    if (await page.evaluate(fn).catch(() => false)) return true;
+  }
+  return false;
+}
+const statusSays = (page, re, timeout = 6000) => page.waitForFunction(s => new RegExp(s).test(document.getElementById("st-msg").textContent), re.source, { timeout }).catch(() => {});
+// A rule made in storage directly, as an earlier session left it, and the page loaded again to show it.
+async function plantRules(h, rules, state = null) {
+  await h.page.evaluate(([list, st]) => chrome.storage.local.set({ rules: { v: 1, account: "me@yahoo.com", list }, ...(st ? { ruleState: st } : {}) }), [rules, state]);
+  await h.page.reload();
+  await h.page.waitForSelector("#rows .row", { timeout: 15000 });
+}
+const RULE = (id, over = {}) => ({ v: 1, id, name: "Rule " + id, on: true, when: { arrive: [{ id: "1", path: "Inbox", type: "INBOX" }] },
+  if: null, unless: null, then: [{ do: "move", to: { id: "31", path: "Projects", type: null } }], stop: false, made: 1, changed: 1, ...over });
+
+scenario("a rule made from a message waits for its folder, is tested without a change, and runs as one undo entry that Activity strikes out when undone", async (h, expect) => {
+  const { page, calls } = h, r = {};
+  // right-click a message › Create rule from message: the sender, and a folder still to choose
+  await page.locator("#rows .row").first().click({ button: "right" });
+  r.menu = await page.locator("#ctx").evaluate(c => [...c.children].map(e => e.textContent));
+  await pickMenu(page, "Create rule from message");
+  await page.waitForSelector("#rule .ru-card");
+  r.made = { sentence: await sentence(page), rows: await ruleRows(page), undo: await undoTip(page), problems: await page.locator("#rule .ru-problems").textContent(), focus: await page.evaluate(() => document.activeElement?.dataset?.pick || "") };
+  // no run for a rule that cannot run yet
+  const unexpected = d => { r.unexpected = d.message(); d.dismiss(); };
+  page.once("dialog", unexpected);
+  await page.locator('#rule .p-actions [data-r="run"]').click();
+  await statusSays(page, /cannot run yet/);
+  r.refused = await page.locator("#st-msg").textContent();
+  page.off("dialog", unexpected);
+  // the folder chosen, the rule is ready
+  await page.locator('#rule button[data-pick="act"]').click();
+  await page.locator("#move-list div", { hasText: "Projects" }).first().click();
+  await page.waitForFunction(() => /move it to Projects/.test(document.querySelector("#rule .ru-sentence")?.textContent || ""), null, { timeout: 5000 }).catch(() => {});
+  r.ready = { sentence: await sentence(page), rows: await ruleRows(page), undo: await undoTip(page) };
+  // Test lists what it would move, and moves nothing
+  const moves = () => calls.filter(c => c.name === "messages.move").length, before = moves();
+  await page.locator('#rule .p-actions [data-r="test"]').click();
+  await page.waitForFunction(() => /match/.test(document.querySelector("#rule .ru-found")?.textContent || ""), null, { timeout: 8000 }).catch(() => {});
+  r.tested = { said: await page.locator("#rule .ru-found .ru-said").textContent().catch(() => ""), rows: await page.locator("#rule .ru-found .p-msg").count(), moved: moves() - before };
+  // Run now says what it would do first, then does it, as one undo entry
+  let asked = "";
+  page.once("dialog", d => { asked = d.message(); d.accept(); });
+  await page.locator('#rule .p-actions [data-r="run"]').click();
+  await statusSays(page, /move 1 message to Projects/);
+  r.ran = { asked, status: await page.locator("#st-msg").textContent(), undo: await undoTip(page), moved: moves() - before, call: JSON.stringify(calls.filter(c => c.name === "messages.move").at(-1)?.envelope || "") };
+  await page.locator('#ru-show [data-tab="activity"]').click();
+  r.activity = await page.locator("#ru-rows .arow").evaluateAll(rs => rs.map(x => [x.querySelector(".aw").textContent, x.querySelector(".sb").textContent, x.classList.contains("undone")]));
+  await page.locator("#list").focus(); await page.keyboard.press("z");
+  await statusSays(page, /^undone: rule/);
+  await page.waitForTimeout(400);
+  r.undone = { activity: await page.locator("#ru-rows .arow").evaluateAll(rs => rs.map(x => x.classList.contains("undone"))), back: calls.filter(c => c.name === "messages.move").length - before };
+  expect(r.menu.includes("Create rule from message...") && r.menu.some(t => /^Run rules/.test(t)), "a message's menu makes a rule and runs the rules: " + JSON.stringify(r.menu));
+  expect(r.made.sentence === "When new mail arrives in Inbox, if it is from s1@x.com, move it to a folder you choose." && r.made.rows.length === 1 && r.made.rows[0][1] && /Choose a folder/.test(r.made.rows[0][2]) &&
+    /^Undo: make rule "Sender 1" \(z\)$/.test(r.made.undo) && /Choose a folder to move to/.test(r.made.problems) && r.made.focus === "act", "the rule is made from the sender, and says what it still needs, with the keyboard on it: " + JSON.stringify(r.made));
+  expect(/cannot run yet: choose a folder to move to/i.test(r.refused) && !r.unexpected, "a rule that cannot run is not run: " + JSON.stringify([r.refused, r.unexpected]));
+  expect(r.ready.sentence === "When new mail arrives in Inbox, if it is from s1@x.com, move it to Projects." && !r.ready.rows[0][1] && /^Undo: change rule "Sender 1" \(z\)$/.test(r.ready.undo), "with its folder it is ready: " + JSON.stringify(r.ready));
+  expect(/^1 message of the 8 messages in Inbox matches\.$/i.test(r.tested.said) && r.tested.rows === 1 && r.tested.moved === 0, "Test lists the match and changes nothing: " + JSON.stringify(r.tested));
+  expect(/^Run "Sender 1" on Inbox now\?\n\nIt would move 1 message to Projects\.$/.test(r.ran.asked) && r.ran.moved === 1 && /MSG1_1/.test(r.ran.call) && /^Undo: rule "Sender 1": "Subject 1-1" from Sender 1: move to Projects \(z\)$/.test(r.ran.undo),
+    "Run now asks with what it would do, and is one undo entry: " + JSON.stringify(r.ran));
+  expect(JSON.stringify(r.activity) === JSON.stringify([["moved to Projects", "Subject 1-1", false]]) && JSON.stringify(r.undone.activity) === "[true]" && r.undone.back === 2, "Activity lists the move, and strikes it out once undone: " + JSON.stringify([r.activity, r.undone]));
+}, { settings: { pollSec: 600 } });
+
+scenario("conditions written as text and in the builder say the same; a search reads as conditions, and text that does not read is said and not kept", async (h, expect) => {
+  const { page } = h, r = {};
+  await page.locator("#list").focus(); await page.keyboard.press("g"); await page.keyboard.press("r");
+  await page.waitForSelector("#rules-pane");
+  await page.keyboard.press("n");
+  await pickMenu(page, "Blank rule");
+  await page.waitForSelector("#rule .ru-card");
+  await page.locator('#rule .p-actions [data-r="text"]').click();
+  const box = page.locator('#rule [data-sec="if"] textarea');
+  // the rule is on: what is typed is kept once the box is left
+  await box.fill('from:(alex OR @github.com) -subject:"weekly report" has:attachment size:>2MB');
+  await box.blur();
+  await page.waitForTimeout(500);
+  r.text = { sentence: await sentence(page), stored: (await rulesStored(page)).rules.list[0].if };
+  // what does not read is said under the box, and the rule keeps what it had
+  await box.fill("subject:/unclosed");
+  await page.waitForTimeout(1300);
+  r.bad = { err: await page.locator('#rule [data-sec="if"] .ru-err').textContent(), same: JSON.stringify((await rulesStored(page)).rules.list[0].if) === JSON.stringify(r.text.stored) };
+  // the builder shows the same conditions, one row each, the group of two senders as a group
+  await page.locator('#rule .p-actions [data-r="text"]').click();
+  r.builder = await page.locator('#rule [data-sec="if"]').evaluate(s => ({ groups: s.querySelectorAll(".ru-group:not(.root)").length, conds: [...s.querySelectorAll(".ru-cond")].map(c => [c.querySelector('[data-k="f"]').value, c.querySelector('[data-k="op"]').value]) }));
+  // a choice in the builder shows in the text
+  await page.locator('#rule [data-sec="if"] .ru-cond').last().locator('[data-k="unit"]').selectOption("KB");
+  await page.waitForTimeout(500);
+  await page.locator('#rule .p-actions [data-r="text"]').click();
+  r.back = await page.locator('#rule [data-sec="if"] textarea').inputValue();
+  expect(r.text.sentence === 'When new mail arrives in Inbox, if (the sender has "alex" or it is from anyone at github.com) and the subject does not have "weekly report" and it has an attachment and it is larger than 2 MB, do nothing yet.', "the text reads as conditions: " + JSON.stringify(r.text));
+  expect(/^At 9: a pattern is not closed with \//.test(r.bad.err) && r.bad.same, "text that does not read is said, and not kept: " + JSON.stringify(r.bad));
+  expect(r.builder.groups === 1 && JSON.stringify(r.builder.conds) === JSON.stringify([["from", "has"], ["from", "domain"], ["subject", "!has"], ["attachment", "exists"], ["size", "gt"]]), "the builder has a row for each: " + JSON.stringify(r.builder));
+  expect(r.back === '(from:alex OR from:@github.com) -subject:"weekly report" has:attachment size:>2KB', "a change in the builder shows in the text: " + JSON.stringify(r.back));
+}, { settings: { pollSec: 600 } });
+
+scenario("new mail is filed by the rule watching its folder before the list shows it, Contacts learns its sender, and the user's redo is kept", async (h, expect) => {
+  const { page, calls } = h, r = {};
+  await plantRules(h, [RULE("r-new1", { name: "Newcomers", if: { g: "all", kids: [{ f: "from", op: "domain", v: "z.example" }] } })]);
+  await until(page, () => chrome.storage.local.get("ruleState").then(s => !!s.ruleState?.watch?.["1"]), 8000);
+  r.marked = !!(await rulesStored(page)).ruleState?.watch?.["1"];
+  // an action of the user's undone, whose redo must survive what the rule does by itself
+  await page.locator("#rows .row").nth(2).click(); await page.keyboard.press("s"); await page.waitForTimeout(500);
+  await page.keyboard.press("z"); await statusSays(page, /^undone/);
+  const fresh = { ...msg(50, "1"), id: "MSG1_50", headers: { ...msg(50, "1").headers, subject: "Fresh one", from: [{ name: "New Person", email: "new@z.example" }], date: String(Math.floor(Date.now() / 1000)) } };
+  h.mock.handler = ({ name, uri }) => {
+    if (name !== "messageGroups.getList" || !/folderId:1\b/.test(decodeURIComponent(uri))) return;
+    return { responses: [{ id: "GetMessageGroupList", httpCode: 200, response: { result: { messages: [fresh, ...Array.from({ length: 8 }, (_, i) => msg(i + 1, "1"))], query: {} } } }] };
+  };
+  h.folders.find(f => f.id === "1").highestModSeq++;
+  const moves = () => calls.filter(c => c.name === "messages.move");
+  await pollUntil(page, () => chrome.storage.local.get("ruleActivity").then(s => (s.ruleActivity || []).length > 0));
+  r.moved = moves().map(c => JSON.stringify(c.envelope)).filter(e => e.includes("MSG1_50")).length;
+  r.redo = await page.locator('#st-acts [data-act="redo"]').getAttribute("title");
+  r.history = await page.evaluate(() => { document.getElementById("st-hist").click(); return [...document.querySelectorAll("#history .h-row, #history [data-k]")].map(e => e.textContent).slice(0, 4); });
+  await page.keyboard.press("Escape");
+  r.activity = ((await rulesStored(page)).ruleActivity || []).map(a => [a.name, a.did, a.to, a.subject, a.trigger, a.was]);
+  r.contact = await page.evaluate(async () => { const c = await import("./contacts.js"); return !!(await c.lookup("new@z.example")); });
+  // a second poll does not take the same message again, nor the one the rule filed where it went
+  h.folders.find(f => f.id === "1").highestModSeq++;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForTimeout(2500);
+  r.again = moves().map(c => JSON.stringify(c.envelope)).filter(e => e.includes("MSG1_50")).length;
+  expect(r.marked, "a folder watched for the first time takes its bookmark: " + JSON.stringify(r.marked));
+  expect(r.moved === 1 && JSON.stringify(r.activity) === JSON.stringify([["Newcomers", "move", "Projects", "Fresh one", "arrive", "1"]]), "the new message is filed by the rule: " + JSON.stringify(r));
+  expect(/^Redo: star/.test(r.redo || ""), "the user's redo is kept: " + JSON.stringify(r.redo));
+  expect(r.contact, "Contacts learned the sender of mail filed out of Inbox: " + JSON.stringify(r.contact));
+  expect(r.again === 1, "the message is not taken again: " + JSON.stringify(r.again));
+}, { settings: { pollSec: 600 } });
+
+scenario("rules are exported to a file, merged into the list and put in its place from one, each an undo; a rule whose folder is not here comes in off", async (h, expect) => {
+  const { page } = h, r = {};
+  await plantRules(h, [RULE("r-aaaa", { name: "Alpha" }), RULE("r-bbbb", { name: "Beta", on: false })]);
+  await page.click("#rules-link");
+  await page.waitForSelector("#ru-rows .rrow");
+  r.items = (await page.locator("#rules-link").click({ button: "right" }), await page.locator("#ctx [data-act]").allTextContents());
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.locator('#ctx [data-act="export"]').click()]);
+  const file = JSON.parse(require("fs").readFileSync(await dl.path(), "utf8"));
+  r.exported = { name: dl.suggestedFilename(), format: file.format, version: file.version, names: file.rules.map(x => x.name), status: await page.locator("#st-msg").textContent() };
+  const pick = async (act, body) => { await page.locator("#rules-link").click({ button: "right" }); const [fc] = await Promise.all([page.waitForEvent("filechooser"), page.locator(`#ctx [data-act="${act}"]`).click()]); await fc.setFiles({ name: "rules.json", mimeType: "application/json", buffer: Buffer.from(body, "utf8") }); };
+  const incoming = { ...file, rules: [{ ...file.rules[1], name: "Beta changed" }, RULE("r-cccc", { name: "Gamma", then: [{ do: "move", to: { id: "999", path: "Nowhere/Else" } }] })] };
+  await pick("merge", JSON.stringify(incoming));
+  await page.waitForFunction(() => /merged rules\.json/i.test(document.getElementById("notice-text").textContent + document.getElementById("st-msg").textContent), null, { timeout: 6000 }).catch(() => {});
+  r.merged = { said: await notice(page) || await page.locator("#st-msg").textContent(), rows: await ruleRows(page), undo: await undoTip(page) };
+  await page.locator("#list").focus(); await page.keyboard.press("z");
+  await statusSays(page, /^undone: merge/);
+  await page.waitForTimeout(300);
+  r.unmerged = await ruleRows(page);
+  let asked = "";
+  page.once("dialog", d => { asked = d.message(); d.accept(); });
+  await pick("replace", JSON.stringify({ ...file, rules: [file.rules[0]] }));
+  await statusSays(page, /^replaced the rules/);
+  await page.waitForTimeout(300);
+  r.replaced = { asked, rows: await ruleRows(page) };
+  await page.locator("#list").focus(); await page.keyboard.press("z");
+  await statusSays(page, /^undone: replace/);
+  await page.waitForTimeout(300);
+  r.unreplaced = await ruleRows(page);
+  await pick("merge", '{"format":"something else"}');
+  await page.waitForTimeout(800);
+  r.refused = await notice(page);
+  expect(r.items.join("|") === "Export...|Import and merge...|Import and replace..." && /^baltazar-rules-\d{4}-\d\d-\d\d\.json$/.test(r.exported.name) && r.exported.format === "baltazar-mail-rules" && r.exported.version === 1 &&
+    r.exported.names.join() === "Alpha,Beta" && r.exported.status === `exported 2 rules to ${r.exported.name}`, "the Rules row's menu exports every rule: " + JSON.stringify([r.items, r.exported]));
+  expect(/merged rules\.json: 1 added, 1 changed/i.test(r.merged.said) && /1 rule came in switched off/.test(r.merged.said) && JSON.stringify(r.merged.rows.map(x => x.slice(0, 2))) === JSON.stringify([["Alpha", false], ["Beta changed", true], ["Gamma", true]]) &&
+    r.merged.undo === "Undo: merge rules.json (z)" && JSON.stringify(r.unmerged.map(x => x[0])) === JSON.stringify(["Alpha", "Beta"]), "merging changes and adds, a rule whose folder is not here comes in off, and undo takes it back: " + JSON.stringify([r.merged, r.unmerged]));
+  expect(/^Replace your 2 rules with the 1 rule in rules\.json\?/.test(r.replaced.asked) && JSON.stringify(r.replaced.rows.map(x => x[0])) === '["Alpha"]' && JSON.stringify(r.unreplaced.map(x => x[0])) === JSON.stringify(["Alpha", "Beta"]), "replacing asks first, and is one undo: " + JSON.stringify([r.replaced, r.unreplaced]));
+  expect(/rules\.json was not imported: it is not a Baltazar Mail rules file/.test(r.refused), "a file that is not a rules file is said: " + JSON.stringify(r.refused));
+}, { settings: { pollSec: 600 } });
+
+scenario("an away reply goes once to each sender, never to a mailing list, and waits like the user's own sends", async (h, expect) => {
+  const { page, calls } = h, r = {};
+  await plantRules(h, [RULE("r-away", { name: "Away", if: null, then: [{ do: "reply", text: "I am away until Monday.", once: 4 }] })]);
+  await until(page, () => chrome.storage.local.get("ruleState").then(s => !!s.ruleState?.watch?.["1"]), 8000);
+  const now = Math.floor(Date.now() / 1000);
+  const mk = (i, from, subject) => ({ ...msg(i, "1"), id: `MSG1_${i}`, headers: { ...msg(i, "1").headers, subject, from: [{ name: from, email: from }], date: String(now - (60 - i)) } });
+  let inbox = [mk(51, "ana@y.example", "Question"), mk(52, "news@list.example", "Weekly digest")];
+  h.mock.patchRaw = (raw, url) => /MSG1_52/.test(url || "") ? `List-Id: Digest <digest.list.example>\r\n${raw}` : raw;
+  h.mock.handler = ({ name, uri }) => {
+    if (name !== "messageGroups.getList" || !/folderId:1\b/.test(decodeURIComponent(uri))) return;
+    return { responses: [{ id: "GetMessageGroupList", httpCode: 200, response: { result: { messages: [...inbox, ...Array.from({ length: 8 }, (_, i) => msg(i + 1, "1"))], query: {} } } }] };
+  };
+  h.folders.find(f => f.id === "1").highestModSeq++;
+  await pollUntil(page, () => /rule "Away": reply to ana@y\.example/.test(document.getElementById("st-undo").textContent));
+  r.waiting = await page.locator("#st-undo").textContent();
+  await until(page, () => chrome.storage.local.get("ruleActivity").then(s => (s.ruleActivity || []).some(a => a.state === "sent")), 20000);
+  const sends = calls.filter(c => c.name === "messages.saveAndSend").map(c => msgOf(c)?.message);
+  r.sent = sends.map(m => [m?.headers?.subject, (m?.headers?.to || []).map(a => a.email).join()]);
+  r.activity = (await rulesStored(page)).ruleActivity.map(a => [a.did, a.subject, a.state || "", a.why]);
+  // the same sender again within the days the rule says: no second reply
+  inbox = [mk(53, "ana@y.example", "Another question"), ...inbox];
+  h.folders.find(f => f.id === "1").highestModSeq++;
+  await pollUntil(page, () => chrome.storage.local.get("ruleActivity").then(s => (s.ruleActivity || []).some(a => a.subject === "Another question")));
+  r.second = (await rulesStored(page)).ruleActivity.filter(a => a.subject === "Another question").map(a => [a.did, a.why]);
+  r.sends = calls.filter(c => c.name === "messages.saveAndSend").length;
+  expect(/^Sending in \d+ s: rule "Away": reply to ana@y\.example/.test(r.waiting), "the reply waits like a send of the user's: " + JSON.stringify(r.waiting));
+  expect(JSON.stringify(r.sent) === JSON.stringify([["Re: Question", "ana@y.example"]]), "one reply, to the person: " + JSON.stringify(r.sent));
+  expect(r.activity.some(a => a[0] === "reply" && a[1] === "Question" && a[2] === "sent") && r.activity.some(a => a[0] === "reply" && a[1] === "Weekly digest" && /mailing list/.test(a[3])), "Activity says the list was left alone: " + JSON.stringify(r.activity));
+  expect(r.second.length === 1 && /less than 4 days ago/.test(r.second[0][1]) && r.sends === 1, "a second message from the same sender gets no reply: " + JSON.stringify([r.second, r.sends]));
+}, { settings: { pollSec: 600, undoSendSec: 0 } });
+
+scenario("a search becomes a rule: Make a rule beside its title makes one from its words, and a contact's page makes one for the address", async (h, expect) => {
+  const { page } = h, r = {};
+  await page.locator("#search").fill("from:s2@x.com subject:Subject");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => !document.getElementById("list-rule").classList.contains("hidden"), null, { timeout: 8000 }).catch(() => {});
+  r.title = await page.locator("#list-title").textContent();
+  await page.locator("#list-rule").click();
+  await page.waitForSelector("#rule .ru-card");
+  r.search = { sentence: await sentence(page), rows: (await ruleRows(page)).map(x => x[0]) };
+  await page.locator("#folder-list .folder", { hasText: "Inbox" }).first().click();
+  await page.waitForTimeout(400);
+  r.hidden = await page.locator("#list-rule").isHidden();
+  await page.click("#contacts-link");
+  await page.waitForSelector("#p-rows .prow");
+  await page.locator("#p-rows .prow").first().click();
+  await (await menuItem(page, page.locator("#p-rows .prow").first(), "rule")).item.click();
+  await page.waitForSelector("#rule .ru-card");
+  r.contact = await sentence(page);
+  expect(!/Make a rule/.test(r.title) && /^Search: from:s2@x\.com subject:Subject$/.test(r.search.rows.at(-1) || "") && /^When new mail arrives in Inbox, if the sender has "s2@x\.com" and the subject has "Subject", do nothing yet\.$/.test(r.search.sentence), "a search's words become the rule's conditions: " + JSON.stringify(r));
+  expect(r.hidden, "a folder's list has no Make a rule: " + JSON.stringify(r.hidden));
+  expect(/^When new mail arrives in Inbox, if it is from \S+@\S+, move it to a folder you choose\.$/.test(r.contact), "a contact's page makes a rule for the address: " + JSON.stringify(r.contact));
+}, { settings: { pollSec: 600 } });
+
+scenario("keys in Rules: n makes a rule, Space switches it, Alt+arrows order the list, Del deletes and z brings it back", async (h, expect) => {
+  const { page } = h, r = {};
+  await plantRules(h, [RULE("r-aaaa", { name: "Alpha" }), RULE("r-bbbb", { name: "Beta" })]);
+  await page.locator("#list").focus(); await page.keyboard.press("g"); await page.keyboard.press("r");
+  await page.waitForSelector("#ru-rows .rrow");
+  await page.locator("#list").focus();
+  r.first = await ruleRows(page);
+  await page.keyboard.press("j");
+  r.cursor = await page.locator("#ru-rows .rrow.sel .rn").textContent();
+  await page.keyboard.press(" "); await page.waitForTimeout(400);
+  r.off = { rows: await ruleRows(page), undo: await undoTip(page) };
+  await page.keyboard.press("Alt+ArrowUp"); await page.waitForTimeout(400);
+  r.moved = { rows: (await ruleRows(page)).map(x => x[0]), undo: await undoTip(page) };
+  await page.keyboard.press("Delete"); await page.waitForTimeout(400);
+  r.deleted = (await ruleRows(page)).map(x => x[0]);
+  await page.keyboard.press("z"); await statusSays(page, /^undone: delete rule/); await page.waitForTimeout(300);
+  r.back = (await ruleRows(page)).map(x => x[0]);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+  r.left = await page.evaluate(() => !document.getElementById("app").classList.contains("rules-view"));
+  expect(JSON.stringify(r.first.map(x => x[0])) === '["Alpha","Beta"]' && r.cursor === "Beta", "the list in its order, j moves: " + JSON.stringify([r.first, r.cursor]));
+  expect(r.off.rows[1][1] && r.off.undo === 'Undo: switch off rule "Beta" (z)', "Space switches the rule off: " + JSON.stringify(r.off));
+  expect(JSON.stringify(r.moved.rows) === '["Beta","Alpha"]' && r.moved.undo === 'Undo: move rule "Beta" up (z)', "Alt+↑ moves it up: " + JSON.stringify(r.moved));
+  expect(JSON.stringify(r.deleted) === '["Alpha"]' && JSON.stringify(r.back) === '["Beta","Alpha"]', "Del deletes and z brings it back in its place: " + JSON.stringify([r.deleted, r.back]));
+  expect(r.left, "Esc leaves Rules: " + JSON.stringify(r.left));
+}, { settings: { pollSec: 600 } });
+
+scenario("a rule whose folder is gone does not run, and says why; deleting a folder names the rules that use it", async (h, expect) => {
+  const { page } = h, r = {};
+  h.folders.push({ id: "77", name: "Empty", types: ["USER"], unread: 0, total: 0, highestModSeq: 1 });
+  await plantRules(h, [RULE("r-gone", { name: "To Empty", then: [{ do: "move", to: { id: "77", path: "Empty", type: null } }] })]);
+  page.once("dialog", d => { r.asked = d.message(); d.accept(); });
+  h.mock.handler = ({ name }) => name === "folders.delete" || /DELETE/.test(name || "") ? undefined : undefined;
+  await menuOf(page, folderRow(page, "Empty")); await pickMenu(page, "Delete");
+  await page.waitForTimeout(800);
+  h.folders.splice(h.folders.findIndex(f => f.id === "77"), 1);
+  await page.click("#rules-link");
+  await page.waitForSelector("#ru-rows .rrow");
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForTimeout(1200);
+  r.rows = await ruleRows(page);
+  expect(/The rule "To Empty" uses it, and stops until you choose another folder\./.test(r.asked || ""), "the delete names the rule: " + JSON.stringify(r.asked));
+  expect(r.rows[0][1] && /The folder "Empty" is gone: choose another/.test(r.rows[0][2]), "the rule says its folder is gone: " + JSON.stringify(r.rows));
+}, { settings: { pollSec: 600 } });
+
 (async () => {
   const args = process.argv.slice(2);
   const only = args.find(a => !a.startsWith("--"));

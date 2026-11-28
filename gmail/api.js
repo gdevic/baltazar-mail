@@ -43,8 +43,9 @@ export const imageOrigin = src => src;
 // messageBytes: Gmail's send limit for attachments. The address book's first build reads every row
 // at a quota cost, so it is kept out of the user's way: scanMax rows per folder, scanPage rows a
 // step, the first step no sooner than scanAfter (ms) from when the mailbox was first opened, and
-// each step only once the user has left the app alone for scanIdle (ms).
-export const LIMITS = { messageBytes: 25 * 1048576, scanMax: 2000, scanPage: 20, scanAfter: 2 * 60e3, scanIdle: 60e3 };
+// each step only once the user has left the app alone for scanIdle (ms). filesPage: the messages a
+// folder's list of attachments reads at a time, each read whole (see rows).
+export const LIMITS = { messageBytes: 25 * 1048576, scanMax: 2000, scanPage: 20, scanAfter: 2 * 60e3, scanIdle: 60e3, filesPage: 30, rules: { scan: 200, bodies: 30 } };
 
 // An image still addressed as cid: (a part that could not be inlined) could not load for anyone.
 export const isStrayImage = src => /^cid:/i.test(String(src || "").trim());
@@ -184,20 +185,25 @@ async function pause(ms, says = null) {
   try { await sleep(ms); } finally { done?.(); }
 }
 
-// Quota: a Google Cloud project gives each user 6,000 units a minute by default (Gmail's documents
-// say 15,000; a project gets what its quota page shows), and Gmail also refuses a user's requests
-// that come too fast or too many at once. Every call is paced under a sliding minute: what the user
-// does, and all calls together, may use up to FOREGROUND, or the same share of a lower limit once
-// a refusal of Gmail's has named one (allowance), so the same refusal does not come every minute.
-// Background work (the address-book build) keeps far below that and out of the way: at most
-// BACKGROUND a minute of its own, BACKGROUND_BATCH rows to a batch, one request every
-// BACKGROUND_GAP, and none while a request of the user's runs or for YIELD after one, so it never
-// comes in bursts and nothing the user does waits behind it. A call of the user's that has to
-// wait, for the pace or for the minute of a refusal to end, is a wait the client tells of.
-const FOREGROUND = 5500, BACKGROUND = 750, GRANTED = 6000;
+// Quota: Gmail gives each user of a project 6,000 units a minute (its quota page; a project gets
+// what its own quota page shows), and also refuses a user's requests that come too fast or too
+// many at once. Each call counts what the quota page says it costs (UNITS), and every call is
+// paced under a sliding minute: what the user does, and all calls together, may use up to
+// FOREGROUND, or the same share of a lower limit once a refusal of Gmail's has named one
+// (allowance), so the same refusal does not come every minute. Background work (the address-book
+// build) keeps far below that and out of the way: at most BACKGROUND a minute of its own,
+// BACKGROUND_BATCH rows to a batch, one request every BACKGROUND_GAP, and none while a request of
+// the user's runs or for YIELD after one, so it never comes in bursts and nothing the user does
+// waits behind it. A call of the user's that has to wait, for the pace or for the minute of a
+// refusal to end, is a wait the client tells of.
+const FOREGROUND = 5500, BACKGROUND = 2000, GRANTED = 6000;
+// What each method costs, as Gmail's quota page says: a message read whole (format full or raw)
+// costs three times one read without its body (metadata or minimal).
+const UNITS = { list: 5, head: 20, whole: 60, thread: 40, history: 2, label: 1, labelChange: 5, modify: 5, batch: 50, part: 20, draftCreate: 10, draftUpdate: 15, draftDelete: 10, draftList: 5, send: 100 };
 const BACKGROUND_BATCH = 10, BACKGROUND_GAP = 4000, YIELD = 2000;
 const spent = [];            // [time, units, background] of the calls of the last minute, oldest first
 let allowance = FOREGROUND;  // what all calls together may use a minute
+let granted = GRANTED;       // what Gmail allows a user a minute: GRANTED, or the limit a refusal named
 let blockedUntil = 0;        // Gmail refused one of the user's calls for quota: nothing goes before its minute is over
 let backgroundUntil = 0;     // Gmail refused background work for quota: only background work waits
 let foregroundBusy = 0, lastForeground = 0, lastBackground = 0;
@@ -229,8 +235,16 @@ function quotaWait(doc) {
   const info = (doc?.error?.details || []).find(d => d?.metadata?.window_start_time);
   if (!info) return 0;
   const limit = Number(info.metadata.quota_limit_value);
+  if (limit > 0) granted = limit;
   if (limit > 0 && limit < GRANTED) allowance = Math.min(allowance, Math.max(1, Math.floor(limit * FOREGROUND / GRANTED)));
   return Math.min(61000, Math.max(1000, (Number(info.metadata.window_start_time) + 60) * 1000 - Date.now() + 500));
+}
+// What the client's status bar says of the quota: the units the calls of the last minute cost
+// (used), what Gmail allows a user a minute (limit), the pace the app keeps under it (pace), and
+// whether Gmail refuses the user's calls until its minute is over (refused).
+export function usage() {
+  const now = Date.now(), used = spent.reduce((n, s) => n + ((now - s[0] < 60000) ? s[1] : 0), 0);
+  return { used, limit: granted, pace: allowance, refused: now < blockedUntil };
 }
 // The pause before asking again after a refusal. A quota refusal of background work holds
 // background work alone until Gmail's minute is over, and one of the user's calls holds every
@@ -486,7 +500,7 @@ const isSpamOrTrash = id => id === "SPAM" || id === "TRASH";
 
 export async function createFolder(name) {
   const t0 = performance.now();
-  const result = await call("POST", "/labels", { json: { name, labelListVisibility: "labelShow", messageListVisibility: "show" } });
+  const result = await call("POST", "/labels", { json: { name, labelListVisibility: "labelShow", messageListVisibility: "show" }, units: UNITS.labelChange });
   return { result, ms: Math.round(performance.now() - t0) };
 }
 // A rename sets the folder's whole path, so it also moves it. Gmail does not rename the labels
@@ -495,14 +509,14 @@ export async function renameFolder(id, name) {
   checkLabel(id);
   const t0 = performance.now();
   const old = labelName.get(id) || labelList.find(l => l.id === id)?.name || "";
-  const result = await call("PATCH", `/labels/${id}`, { json: { name } });
-  if (old) for (const l of labelList) if (l.type !== "system" && l.name.startsWith(old + "/")) await call("PATCH", `/labels/${l.id}`, { json: { name: name + l.name.slice(old.length) } });
+  const result = await call("PATCH", `/labels/${id}`, { json: { name }, units: UNITS.labelChange });
+  if (old) for (const l of labelList) if (l.type !== "system" && l.name.startsWith(old + "/")) await call("PATCH", `/labels/${l.id}`, { json: { name: name + l.name.slice(old.length) }, units: UNITS.labelChange });
   return { result, ms: Math.round(performance.now() - t0) };
 }
 export async function deleteFolder(id) {
   checkLabel(id);
   const t0 = performance.now();
-  await call("DELETE", `/labels/${id}`);
+  await call("DELETE", `/labels/${id}`, { units: UNITS.labelChange });
   return { result: null, ms: Math.round(performance.now() - t0) };
 }
 // Every id a list names, a page of 500 at a time; fn takes the messages out of the list (it deletes
@@ -579,27 +593,39 @@ function folderOf(labelIds = [], listed = null) {
   return { id, name: labelName.get(id) || id };
 }
 
+// A row is read with the message's headers alone (format metadata, HEAD_FIELDS), a third of what
+// reading it whole costs, so it does not list the message's files: until body() has read the
+// message, whose files are kept (filesKnown) and named by its row from then on, attachmentCount
+// guesses from its Content-Type (multipart/mixed is how mail with attachments is sent, and a
+// message that is a file alone has the file's type). A folder's list of attachments asks for
+// whole rows (ROW_FIELDS, marked whole), which list them.
 const ROW_FIELDS = "id,threadId,labelIds,snippet,internalDate,sizeEstimate,payload(partId,mimeType,filename,headers,body/size,parts(partId,mimeType,filename,headers,body/size,parts(partId,mimeType,filename,headers,body/size,parts(partId,mimeType,filename,headers,body/size))))";
+const HEAD_FIELDS = "id,threadId,labelIds,snippet,internalDate,sizeEstimate,payload(mimeType,headers)";
+const filesKnown = new Map();      // message id -> its files, as body() read them
+const likelyFiles = type => (/^multipart\/mixed$/i.test(type) || /^(application|image|audio|video)\//i.test(type)) ? 1 : 0;
 function toRow(m, listed = null) {
   const h = headerMap(m.payload?.headers);
   const labels = m.labelIds || [];
   labelsOf.set(m.id, labels);
-  const files = rowFiles(m.payload);
+  const files = m.whole ? rowFiles(m.payload) : filesKnown.get(m.id) || null;
   return {
     id: m.id, immutableid: m.id, threadId: m.threadId, size: m.sizeEstimate || 0, labelIds: labels, snippet: m.snippet || "",
     flags: { read: !labels.includes("UNREAD"), flagged: labels.includes("STARRED") },
-    attachments: files, attachmentCount: files.filter(a => a.disposition !== "inline").length,
+    attachments: files ?? undefined, attachmentCount: files ? files.filter(a => a.disposition !== "inline").length : likelyFiles(m.payload?.mimeType || ""),
     folder: folderOf(labels, listed),
     headers: {
       subject: h.subject || "", from: parseAddresses(h.from), to: parseAddresses(h.to), cc: parseAddresses(h.cc), bcc: parseAddresses(h.bcc), replyTo: parseAddresses(h["reply-to"]),
       date: String(Math.floor(Number(m.internalDate || 0) / 1000)), mimeType: m.payload?.mimeType || "",
       messageId: messageIdOf(h["message-id"]), inReplyTo: messageIdOf(h["in-reply-to"]), references: h.references || "",
+      all: h,     // every header the row came with, which a rule's conditions read (rulerun.js)
     },
   };
 }
 
 // Rows for ids, in the order given; a message gone meanwhile (404) is left out. Any other failure
-// fails the list, since a row left out would end the paging early.
+// fails the list, since a row left out would end the paging early; the rows that did come are kept
+// all the same, so asking again fetches only the rest. whole: rows that list the message's files
+// (read whole, at three times the cost), for a folder's list of attachments.
 // A message's headers and parts never change (a draft saved again is a new message), so each row
 // is fetched once and kept; its labels, which do change, come from labelsOf, which every change
 // made here and every change Gmail's history reports keeps current. A refresh, or a folder opened
@@ -609,14 +635,15 @@ function toRow(m, listed = null) {
 // labels and is left out.
 const rowCache = new Map();        // message id -> the message as Gmail answered it for a row
 const ROW_CACHE = 5000;
-async function rows(ids, listed = null, cap = FOREGROUND) {
+async function rows(ids, listed = null, cap = FOREGROUND, whole = false) {
   const found = new Map();
-  for (const id of ids) if (rowCache.has(id)) { const m = rowCache.get(id); found.set(id, m); remember(rowCache, id, m, ROW_CACHE); }
+  for (const id of ids) if (rowCache.has(id) && (!whole || rowCache.get(id).whole)) { const m = rowCache.get(id); found.set(id, m); remember(rowCache, id, m, ROW_CACHE); }
   const need = ids.filter(id => !found.has(id));
-  const got = need.length ? await batch(need.map(id => ({ method: "GET", path: `/messages/${id}`, query: { format: "full", fields: ROW_FIELDS } })), 5, cap) : [];
+  const query = whole ? { format: "full", fields: ROW_FIELDS } : { format: "metadata", fields: HEAD_FIELDS };
+  const got = need.length ? await batch(need.map(id => ({ method: "GET", path: `/messages/${id}`, query })), whole ? UNITS.whole : UNITS.head, cap) : [];
+  got.forEach((r, i) => { if (r.status === 200 && r.json) { const m = whole ? { ...r.json, whole: true } : r.json; found.set(need[i], m); remember(rowCache, need[i], m, ROW_CACHE); labelsOf.set(need[i], r.json.labelIds || []); } });
   const bad = got.findIndex(r => r.status !== 404 && !(r.status === 200 && r.json));
   if (bad >= 0) throw new ApiError(`GET /messages/${need[bad]}: HTTP ${got[bad].status} ${String(got[bad].json?.error?.message || "").slice(0, 160)}`, { status: got[bad].status, error: got[bad].json?.error || null });
-  got.forEach((r, i) => { if (r.status === 200) { found.set(need[i], r.json); remember(rowCache, need[i], r.json, ROW_CACHE); labelsOf.set(need[i], r.json.labelIds || []); } });
   const out = ids.filter(id => found.has(id) && labelsOf.has(id)).map(id => toRow({ ...found.get(id), labelIds: labelsOf.get(id) }, listed));
   if (out.some(m => m.labelIds.includes("DRAFT"))) { await loadDrafts(false); for (const m of out) if (m.labelIds.includes("DRAFT")) m.csid = draftOf.get(m.id) || undefined; }
   return out;
@@ -656,10 +683,10 @@ async function listIds(params, count, offset, cap = FOREGROUND) {
 }
 const listParams = ({ labelIds = [], q = "", includeSpamTrash = false }) => ({ ...(labelIds.length ? { labelIds } : {}), ...(q ? { q } : {}), ...(includeSpamTrash || labelIds.some(isSpamOrTrash) ? { includeSpamTrash: true } : {}) });
 
-async function listRows(spec, count, offset, listed = null, cap = FOREGROUND) {
+async function listRows(spec, count, offset, listed = null, cap = FOREGROUND, whole = false) {
   const t0 = performance.now();
   const { ids } = await listIds(listParams(spec), count, offset, cap);
-  const messages = await rows(ids, listed, cap);
+  const messages = await rows(ids, listed, cap, whole);
   return { messages, ms: Math.round(performance.now() - t0) };
 }
 
@@ -680,14 +707,14 @@ export const countAll = folders => folders.find(f => f.id === ALL)?.total || 0;
 export const search = (qs, count = 100, offset = 0) => listRows({ labelIds: [], q: qs }, count, offset, null);
 
 // The conversation of a message: its thread, whose messages threads.get names with their labels
-// (10 units), those in Spam or Trash left out; the rest come as a list's rows do, each in the
+// (40 units), those in Spam or Trash left out; the rest come as a list's rows do, each in the
 // folder its labels place it in. A message without a thread names no conversation.
 export async function conversation(m) {
   const id = m?.threadId;
   if (id == null || id === "") return { messages: [], ms: 0, complete: true };
   if (!isMessageId(id)) throw new ApiError(`refusing malformed thread id ${JSON.stringify(String(id).slice(0, 40))}`);
   const t0 = performance.now();
-  const t = await call("GET", `/threads/${id}`, { query: { format: "minimal", fields: "messages(id,labelIds)" }, units: 10 });
+  const t = await call("GET", `/threads/${id}`, { query: { format: "minimal", fields: "messages(id,labelIds)" }, units: UNITS.thread });
   const kept = (t.messages || []).filter(x => isMessageId(x?.id) && !(x.labelIds || []).some(isSpamOrTrash));
   for (const x of kept) if (Array.isArray(x.labelIds)) labelsOf.set(x.id, x.labelIds);
   const messages = await rows(kept.map(x => x.id));
@@ -699,22 +726,23 @@ export const refsOf = m => refsFrom(m?.headers?.messageId, m?.headers?.inReplyTo
 // A label named in a query, as Gmail's search writes it: in quotes, spaces as hyphens.
 const labelTerm = id => `label:"${(labelName.get(id) || id).replace(/"/g, "").replace(/ /g, "-")}"`;
 // A query as for search(), within a scope or outside it: include or exclude, each { ids:
-// [folderId...] } for a folder and its subfolders, or { starred: true }.
-export async function searchScoped(qs, { include = null, exclude = null } = {}, count = 100, offset = 0) {
+// [folderId...] } for a folder and its subfolders, or { starred: true }. whole: rows that list
+// each message's files (see rows), for a folder's list of attachments.
+export async function searchScoped(qs, { include = null, exclude = null } = {}, count = 100, offset = 0, { whole = false } = {}) {
   let q = qs;
-  if (include?.starred) return listRows({ q: `is:starred ${q}` }, count, offset);
+  if (include?.starred) return listRows({ q: `is:starred ${q}` }, count, offset, null, FOREGROUND, whole);
   if (include?.ids?.length) {
     const ids = include.ids.map(String);
-    if (ids.length === 1) return listRows({ labelIds: ids[0] === ALL ? [] : ids, q }, count, offset, ids[0]);
+    if (ids.length === 1) return listRows({ labelIds: ids[0] === ALL ? [] : ids, q }, count, offset, ids[0], FOREGROUND, whole);
     // a folder with its subfolders: any of their labels, through the search itself
-    return listRows({ q: `(${ids.map(labelTerm).join(" OR ")}) ${q}`, includeSpamTrash: ids.some(isSpamOrTrash) }, count, offset);
+    return listRows({ q: `(${ids.map(labelTerm).join(" OR ")}) ${q}`, includeSpamTrash: ids.some(isSpamOrTrash) }, count, offset, null, FOREGROUND, whole);
   }
   // nothing is outside All Mail, so a search there has no matches elsewhere
   if (exclude?.ids?.map(String).includes(ALL)) return { messages: [], ms: 0 };
   if (exclude?.starred) q = `-is:starred ${q}`;
   const ids = (exclude?.ids || []).map(String);
   if (ids.length) q = `${ids.map(id => `-${labelTerm(id)}`).join(" ")} ${q}`;
-  const r = await listRows({ q }, count, offset);
+  const r = await listRows({ q }, count, offset, null, FOREGROUND, whole);
   // what the search still answered with one of those labels stays out
   r.messages = r.messages.filter(m => !ids.some(id => m.labelIds.includes(id)));
   return r;
@@ -724,6 +752,15 @@ export async function searchScoped(qs, { include = null, exclude = null } = {}, 
 export function query(qs, count = 100, offset = 0) {
   if (String(qs).startsWith(OPAQUE)) { const o = JSON.parse(qs.slice(1)); return listRows({ labelIds: o.labelIds || [], q: o.q || "" }, count, offset, o.labelIds?.[0] || null); }
   return listRows({ q: qs }, count, offset);
+}
+
+// The headers of a message, which its row brings (headers.all), or else asked for alone: each
+// lowercased name with its first value.
+export async function headers(m) {
+  if (m?.headers?.all) return m.headers.all;
+  checkIds([m.id]);
+  const r = await call("GET", `/messages/${m.id}`, { query: { format: "metadata", fields: "payload/headers" }, units: UNITS.head });
+  return headerMap(r.payload?.headers);
 }
 
 // ---------- body, parts ----------
@@ -764,13 +801,13 @@ function textParts(node, html) {
 async function partData(msgId, p) {
   if (p.body?.data != null) return fromB64url(p.body.data);
   if (!p.body?.attachmentId) return new Uint8Array(0);
-  return fromB64url((await call("GET", `/messages/${msgId}/attachments/${p.body.attachmentId}`, { timeout: TIMEOUTS.raw, units: 5 })).data);
+  return fromB64url((await call("GET", `/messages/${msgId}/attachments/${p.body.attachmentId}`, { timeout: TIMEOUTS.raw, units: UNITS.part })).data);
 }
 
 export async function body(msgId) {
   checkIds([msgId]);
   const t0 = performance.now();
-  const m = await call("GET", `/messages/${msgId}`, { query: { format: "full", fields: BODY_FIELDS }, units: 5 });
+  const m = await call("GET", `/messages/${msgId}`, { query: { format: "full", fields: BODY_FIELDS }, units: UNITS.whole });
   const parts = leaves(m.payload);
   for (const p of parts) if (p.partId != null) notePart(msgId, p, !!p.filename && p.body?.size <= 1 << 20);
   const forHtml = textParts(m.payload, true), forText = textParts(m.payload, false);
@@ -782,7 +819,8 @@ export async function body(msgId) {
     const [type, subtype] = String(p.mimeType || "application/octet-stream").split("/");
     return { partId: String(p.partId), filename: p.filename || "", size: p.body?.size || 0, type, subtype: subtype || "", contentId: contentIdOf(p) || undefined, disposition: dispositionOf(p, html) };
   });
-  const message = toRow({ ...m, payload: { ...m.payload } });
+  remember(filesKnown, msgId, attachments, ROW_CACHE);
+  const message = toRow({ ...m, whole: true, payload: { ...m.payload } });
   message.attachments = attachments.map(a => ({ disposition: a.disposition, filename: a.filename }));
   if (message.labelIds.includes("DRAFT")) {
     await loadDrafts(!draftOf.has(msgId));
@@ -812,7 +850,7 @@ export async function partBytes(msgId, a) {
   if (bytesCache.has(key)) return bytesCache.get(key);
   let ref = partRefs.get(key);
   if (!ref || (ref.data == null && !ref.attachmentId)) {
-    const m = await call("GET", `/messages/${msgId}`, { query: { format: "full", fields: "payload" }, units: 5 });
+    const m = await call("GET", `/messages/${msgId}`, { query: { format: "full", fields: "payload" }, units: UNITS.whole });
     for (const p of leaves(m.payload)) if (p.partId != null) notePart(msgId, p, true);
     ref = partRefs.get(key) || [...partRefs.entries()].find(([k, v]) => k.startsWith(msgId + "/") && a.filename && v.filename === a.filename)?.[1];
     if (!ref) throw new ApiError("attachment not found in the message");
@@ -889,6 +927,15 @@ async function modify(ids, add, remove) {
 }
 export function setRead(ids, read) { return modify(ids, read ? [] : ["UNREAD"], read ? ["UNREAD"] : []); }
 export function setStarred(ids, flagged) { return modify(ids, flagged ? ["STARRED"] : [], flagged ? [] : ["STARRED"]); }
+// A user label added or taken off while the message stays where it is (a rule's Add label). The
+// client offers that where the adapter has it. A system label (Inbox, Spam, Trash) is where a move
+// files mail, which a label must not do around it.
+export async function label(ids, labelId, on) {
+  const l = String(labelId);
+  checkLabel(l);
+  if (SYSTEM[l] || !labelName.has(l)) throw new ApiError(`refusing to label with ${JSON.stringify(l.slice(0, 20))}, which is not a label of the user's`);
+  return modify(ids, on ? [l] : [], on ? [] : [l]);
+}
 
 // Label changes for ids, grouped so ids with the same change share one call. changes: id ->
 // { add, remove }. Returns the ids changed and the ids that failed.
@@ -921,7 +968,7 @@ export async function move(ids, folderId, { from = {} } = {}) {
   const t0 = performance.now();
   const missing = ids.filter(id => !labelsOf.has(id));
   if (missing.length) {
-    const got = await batch(missing.map(id => ({ method: "GET", path: `/messages/${id}`, query: { format: "minimal", fields: "id,labelIds" } })));
+    const got = await batch(missing.map(id => ({ method: "GET", path: `/messages/${id}`, query: { format: "minimal", fields: "id,labelIds" } })), UNITS.head);
     got.forEach((r, i) => { if (r.status === 200 && r.json) labelsOf.set(missing[i], r.json.labelIds || []); });
   }
   const isUser = l => labelName.has(l) && !SYSTEM[l] && l !== ALL;
@@ -1005,7 +1052,7 @@ async function loadDrafts(force) {
 const originals = new Map();
 async function original(id) {
   if (originals.has(id)) return originals.get(id);
-  const m = await call("GET", `/messages/${id}`, { query: { format: "metadata", metadataHeaders: ["Message-ID", "References", "Subject"], fields: "id,threadId,payload/headers" }, units: 5 });
+  const m = await call("GET", `/messages/${id}`, { query: { format: "metadata", metadataHeaders: ["Message-ID", "References", "Subject"], fields: "id,threadId,payload/headers" }, units: UNITS.head });
   const h = headerMap(m.payload?.headers);
   const o = { threadId: m.threadId, messageId: messageIdOf(h["message-id"]), references: h.references || "", subject: h.subject || "" };
   originals.set(id, o);
@@ -1020,7 +1067,7 @@ async function rawFor(d) {
   const orig = d.inReplyTo ? await original(d.inReplyTo.id) : null;
   const extra = await Promise.all((d.refs || []).map(async r => { const b = await partBytes(r.messageId, { partId: r.partId, filename: r.filename }); return { name: r.filename || b.filename || "attachment", type: b.type, bytes: b.bytes }; }));
   const raw = await build({
-    from: d.from, replyTo: d.replyTo, to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, html: d.html, text: d.text, inline: d.inline, files: d.files, extra,
+    from: d.from, replyTo: d.replyTo, to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, html: d.html, text: d.text, inline: d.inline, files: d.files, extra, auto: d.auto,
     ...(orig ? replyHeaders(orig.messageId, orig.references) : {}),
   });
   const threadId = orig && bareSubject(orig.subject) === bareSubject(d.subject) ? orig.threadId : null;
@@ -1040,7 +1087,7 @@ async function upload(method, path, meta, raw, what) {
   const body = new Blob([head, raw, `\r\n--${boundary}--\r\n`]);
   const timeout = TIMEOUTS.batch + Math.ceil(raw.length / 1048576) * TIMEOUTS.perMB;
   try {
-    return await call(method, path, { query: { uploadType: "multipart" }, body, type: `multipart/related; boundary=${boundary}`, base: UPLOAD, timeout, units: 10, once: what === "send" });
+    return await call(method, path, { query: { uploadType: "multipart" }, body, type: `multipart/related; boundary=${boundary}`, base: UPLOAD, timeout, units: what === "send" ? UNITS.send : method === "PUT" ? UNITS.draftUpdate : UNITS.draftCreate, once: what === "send" });
   } catch (e) {
     if (e instanceof ApiError && e.detail?.status === 400 && threadOf(meta)) return upload(method, path, withoutThread(meta), raw, what);
     if (what === "send" && (e instanceof Timeout || e.detail?.status >= 500)) { e.mayHaveSent = true; e.message += "; it may still have been sent, so check Sent before sending it again"; }

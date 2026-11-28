@@ -1,7 +1,8 @@
 // Contacts ("people" in the code): the address book in one list, shown in the message list's
 // place (the sidebar's Contacts row, or g c) until another view is opened, with the reader's
-// place taken by the page of whoever is selected: what can be done with the person, and the last
-// messages exchanged with them.
+// place taken by the page of whoever is selected: what is most often done with the person (the
+// right-click menu has all of it, and the row its pin, eye and bin), and the last messages
+// exchanged with them.
 // Every address the book holds (contacts.js) is in exactly one of three piles, a tab each: People
 // (written to, or pinned), Others (never written to) and Hidden (never suggested: what the user
 // hid, and automated senders). The text typed above the list filters all three, and each tab
@@ -10,7 +11,7 @@
 // first in People, in the order they were pinned, under a heading of their own. The pin and the
 // eye on a row pin and hide it, or everyone selected when the row is one of them; a pinned address
 // cannot be hidden, nor a hidden one pinned. The trash bin that floats before a row's date, as on
-// a message row, deletes, in any pile (as do Delete on a page, and Del): the contact
+// a message row, deletes, in any pile (as do Delete in the right-click menu, and Del): the contact
 // leaves every list and stays out whatever mail names it later. A pinned contact has no bin and
 // cannot be deleted.
 // Contacts mirrors the mail that is kept: a person whose page finds no mail left is forgotten
@@ -25,14 +26,15 @@
 // (Ctrl+wheel over them, or + - 0); the heading above them does not zoom.
 // What is selected is the marked people (Ctrl-click, Shift-click, x, Ctrl+A), or the row under the
 // cursor when none is marked. Marks are kept by address, so they stay while the filter changes.
-// Rename (F2) changes the name a person is shown under: it is typed in place of the one on their
-// page, and is shown before any name the mail gives. Nothing else about a contact can be edited,
-// the address being what the contact is.
+// Rename (F2, or a click on the name) changes the name a person is shown under: it is typed in
+// place of the one on their page, and is shown before any name the mail gives. Nothing else about
+// a contact can be edited, the address being what the contact is.
 // Hiding, unhiding, pinning, unpinning, renaming and deleting can be undone (hooks.undoable).
 // The view is left and come back to as it was: its tab, filter, cursor, selection and place in
 // the list last for the session.
 
 import * as contacts from "./contacts.js";
+import { MAX } from "./rules.js";
 import { attr, esc, noBidi, plural } from "./text.js";
 
 const $ = id => document.getElementById(id);
@@ -40,6 +42,9 @@ const CHUNK = 300;               // rows listed at first, and added by Show more
 const RECENT = 10;               // messages on a person's page
 const FIND_MAX = 20;             // addresses one search can name
 const WRITE_MAX = 100;           // people one message can be started to
+const RULE_MAX = MAX.items;      // addresses one rule can name
+const RULE_TIP = "A rule for mail from this address as it arrives: where it goes, what is done with it";
+const RULES_TIP = "One rule for mail from any of these addresses as it arrives: where it goes, what is done with it";
 const FRESH = 3600;              // seconds a contact's last mail must be old before a search finding none is believed
 
 const PIN = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.6 1.8 14.2 6.4 12.9 7.1 10.6 6.9 8.3 9.2 8.5 12 7.4 13.1 2.9 8.6 4 7.5 6.8 7.7 9.1 5.4 8.9 3.1z M5.1 10.9 2 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -77,7 +82,8 @@ const NO_PIN = "Unhide it first: a hidden address cannot be pinned";
 //   opened from, undoable({ label, count, touches, auto, undo(), redo() }) -> a change the app's
 //   undo can take back (touches: the keys of the contacts it changed; auto: made by the app
 //   itself, not the user, so it leaves what could be redone but for changes to the same
-//   contacts; see history.js), note() -> what to say above the list while the book is still being built, or "" }
+//   contacts; see history.js), note() -> what to say above the list while the book is still being built, or "",
+//   rule(people) -> a new rule for mail from them ({ email, name }), in Rules }
 let hooks = null;
 // match: the pile shown, filtered and in order, the pinned people first (band: how many of them);
 // rows: as much of it as is listed; counts: what each pile has of the filter's matches; cur: the
@@ -133,7 +139,7 @@ export function init(h) {
     if (un) mark(un.dataset.unmark, false);
     else if (also) { e.preventDefault(); reveal(also.dataset.also); }
     else if (msg) hooks.mailWith(msg.dataset.email, msg.dataset.id);
-    else if (b && !b.disabled) { e.preventDefault(); act(b.dataset.p, b); }
+    else if (b && !b.disabled) { e.preventDefault(); act(b.dataset.p); }
   };
 }
 
@@ -334,7 +340,7 @@ const showName = r => r.name || r.email;
 // an undo restores all of its choices together.
 const about = t => t.length === 1 ? noBidi(showName(t[0])) : `${plural(t.length, "contact")}: ${t.slice(0, 2).map(r => noBidi(showName(r))).join(", ")}${t.length > 2 ? ", ..." : ""}`;
 const touches = emails => emails.map(e => `c:${e}`);
-async function act(what, button) {
+async function act(what) {
   const t = targets(); if (!t.length) return;
   const emails = t.map(r => r.email), n = t.length;
   switch (what) {
@@ -346,13 +352,14 @@ async function act(what, button) {
       break;
     case "copy": {
       const text = n === 1 ? emails[0] : t.map(r => r.name ? `${noBidi(r.name).replace(/[",;<>]/g, " ").trim()} <${r.email}>` : r.email).join(", ");
-      try { await navigator.clipboard.writeText(text); hooks.status(n === 1 ? `copied ${emails[0]}` : `copied ${plural(n, "address")}`); if (button?.tagName === "BUTTON") button.textContent = "Copied"; }
+      try { await navigator.clipboard.writeText(text); hooks.status(n === 1 ? `copied ${emails[0]}` : `copied ${plural(n, "address")}`); }
       catch { hooks.status("could not copy"); }
       break;
     }
     case "pin": case "unpin": case "hide": case "unhide": await change(what, t, st.cursor); break;
     case "delete": await remove(t, st.cursor); break;
     case "rename": if (n === 1) startRename(t[0]); else hooks.status("one contact is renamed at a time"); break;
+    case "rule": if (n <= RULE_MAX) hooks.rule(t.map(named)); else hooks.status(`a rule can name ${RULE_MAX} addresses at most`); break;
     case "clear": clearMarks(); break;
   }
 }
@@ -454,11 +461,12 @@ function rowMenu(x, y) {
     ["write", one ? "Write" : `Write to all${k}`, "c", n > WRITE_MAX ? `A message can be started to ${WRITE_MAX} people at most` : "", n > WRITE_MAX],
     ...(one ? [["mail", "All mail", "Enter", none("mail"), !!none("mail")]] : []),
     ["from", one ? "Mail from" : `Mail from any${k}`, "", tooMany || none("from"), !!(tooMany || none("from"))], ["to", one ? "Mail to" : `Mail to any${k}`, "", tooMany || none("to"), !!(tooMany || none("to"))], null,
-    ["copy", one ? "Copy address" : `Copy addresses${k}`], null,
     ...(one ? [["rename", "Rename", "F2", RENAME_TIP]] : []),
     ["delete", `Delete${k}`, "Del", t.some(r => !r.pinned) ? DELETE_TIP : NO_DELETE, t.every(r => r.pinned)],
     ...(anyPinned && !canPin ? [] : [["pin", `Pin${k}`, "s", canPin ? PIN_TIP : NO_PIN, !canPin]]), ...(anyPinned ? [["unpin", `Unpin${k}`, canPin ? "" : "s", UNPIN_TIP]] : []),
-    ...(anyHidden && !canHide ? [] : [["hide", `Hide${k}`, "h", canHide ? HIDE_TIP : NO_HIDE, !canHide]]), ...(anyHidden ? [["unhide", `Unhide${k}`, canHide ? "" : "h", UNHIDE_TIP]] : []),
+    ...(anyHidden && !canHide ? [] : [["hide", `Hide${k}`, "h", canHide ? HIDE_TIP : NO_HIDE, !canHide]]), ...(anyHidden ? [["unhide", `Unhide${k}`, canHide ? "" : "h", UNHIDE_TIP]] : []), null,
+    ["copy", one ? "Copy address" : `Copy addresses${k}`],
+    ["rule", "Create rule...", "", n > RULE_MAX ? `A rule can name ${RULE_MAX} addresses at most` : one ? RULE_TIP : RULES_TIP, n > RULE_MAX],
   ], a => act(a));
 }
 
@@ -481,10 +489,10 @@ function page() {
   pageFor = r.email;
   const also = r.name ? st.all.filter(x => x.email !== r.email && x.name.toLowerCase() === r.name.toLowerCase()).slice(0, 6) : [];
   const who = esc(showName(r));
-  box.innerHTML = `<div class="p-card"><div class="p-name">${who}</div>
+  box.innerHTML = `<div class="p-card"><div class="p-name" tabindex="0" data-p="rename" title="${RENAME_TIP} (F2)">${who}</div>
     <div class="p-mail">${esc(r.email)}</div>
     <div class="p-stats">${r.last ? `Last mail ${fullDate(r.last)}` : "No mail yet"} · ${r.lastSent ? `you last wrote ${fullDate(r.lastSent)}` : "you have not written to this address"}</div>
-    <div class="p-actions"><button data-p="write" title="New message to ${who} (c)">Write</button><button data-p="mail">All mail</button><button data-p="from">Mail from</button><button data-p="to">Mail to</button><button data-p="copy">Copy address</button><span class="sep"></span><button data-p="rename" title="${RENAME_TIP} (F2)">Rename</button><button data-p="${r.pinned ? "unpin" : "pin"}"${r.hidden ? ` disabled title="${NO_PIN}"` : ` title="${r.pinned ? UNPIN_TIP : PIN_TIP} (s)"`}>${r.pinned ? "Unpin" : "Pin"}</button><button data-p="${r.hidden ? "unhide" : "hide"}"${r.pinned ? ` disabled title="${NO_HIDE}"` : ` title="${r.hidden ? UNHIDE_TIP : HIDE_TIP} (h)"`}>${r.hidden ? "Unhide" : "Hide"}</button><button data-p="delete"${r.pinned ? ` disabled title="${NO_DELETE}"` : ` title="${DELETE_TIP} (Del)"`}>Delete</button></div>
+    <div class="p-actions"><button data-p="write" title="New message to ${who} (c)">Write</button><button data-p="mail">All mail</button><button data-p="from">Mail from</button><button data-p="to">Mail to</button></div>
     ${also.length ? `<div class="p-also">Same name: ${also.map(x => `<a href="#" data-also="${attr(x.email)}">${esc(x.email)}</a>`).join(", ")}</div>` : ""}</div>
     <div class="p-recent"><i>loading recent messages...</i></div>`;
   const got = recent.get(r.email);
@@ -597,12 +605,10 @@ function recentHtml(email, messages) {
 const SHOWN_MAX = 60;            // names listed on the page of a large selection
 function groupHtml(t) {
   const n = t.length;
-  const anyShown = t.some(r => !r.hidden && !r.pinned), anyHidden = t.some(r => r.hidden), anyLoose = t.some(r => !r.pinned && !r.hidden), anyPinned = t.some(r => r.pinned);
   const off = (max, why) => n > max ? ` disabled title="${why}"` : "";
   const find = off(FIND_MAX, `A search can name ${FIND_MAX} addresses at most`);
   return `<div class="p-card"><div class="p-name">${plural(n, "contact")} selected</div>
-    <div class="p-actions"><button data-p="write"${off(WRITE_MAX, `A message can be started to ${WRITE_MAX} people at most`) || ' title="New message to all of them (c)"'}>Write to all</button><button data-p="from"${find || ' title="Mail any of these addresses sent (Enter)"'}>Mail from any</button><button data-p="to"${find || ' title="Mail sent to any of these addresses"'}>Mail to any</button><button data-p="copy">Copy addresses</button></div>
-    <div class="p-actions">${anyLoose ? `<button data-p="pin" title="List these addresses first in People (s)">Pin</button>` : ""}${anyPinned ? `<button data-p="unpin" title="Stop listing these addresses first in People">Unpin</button>` : ""}${anyShown ? `<button data-p="hide" title="${HIDE_TIP.replace("this address", "these addresses").replace("it is", "they are")} (h)">Hide</button>` : ""}${anyHidden ? `<button data-p="unhide" title="${UNHIDE_TIP.replace("this address", "these addresses").replace("suggest it", "suggest them")}">Unhide</button>` : ""}${t.some(r => !r.pinned) ? `<button data-p="delete" title="${DELETE_TIP.replace("this address", "these addresses").replace("keep it", "keep them")} (Del)">Delete</button>` : ""}<span class="sep"></span><button data-p="clear" title="Select nobody (Esc)">Clear selection</button></div>
+    <div class="p-actions"><button data-p="write"${off(WRITE_MAX, `A message can be started to ${WRITE_MAX} people at most`) || ' title="New message to all of them (c)"'}>Write to all</button><button data-p="from"${find || ' title="Mail any of these addresses sent (Enter)"'}>Mail from any</button><button data-p="to"${find || ' title="Mail sent to any of these addresses"'}>Mail to any</button><span class="sep"></span><button data-p="clear" title="Select nobody (Esc)">Clear selection</button></div>
     <div class="p-chips">${t.slice(0, SHOWN_MAX).map(r => `<span class="chip" title="${esc(r.name ? `${r.name} <${r.email}>` : r.email)}"><span>${r.name ? `<b>${esc(r.name)}</b>` : esc(r.email)}</span><a data-unmark="${attr(r.email)}" title="Take out of the selection">×</a></span>`).join("")}${n > SHOWN_MAX ? `<span class="p-rest">and ${(n - SHOWN_MAX).toLocaleString()} more</span>` : ""}</div></div>`;
 }
 

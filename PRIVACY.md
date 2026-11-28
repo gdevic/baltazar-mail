@@ -36,6 +36,8 @@ The extension's Content Security Policy (in its `manifest.json`) makes the brows
 
 Both extensions take tracking pictures out of every message before it is shown, printed or quoted, whatever the image setting.
 
+A rule that forwards or replies sends that mail through your mail service, as you would: a forward to the addresses you put in the rule, a reply to the sender of the message it answers (its From address alone, never a Reply-To address). It does so only once you have switched the rule on (a rule that comes from a rules file, or from another account in the same browser, comes in switched off), and at most 10 times an hour and 50 a day; a reply never goes to a mailing list, an automated sender or your own mail, and a forward never to the address the message came from. Every other rule only files and marks your mail where it is, at your mail service.
+
 ## What is stored on your computer
 
 | Data | Where | Why |
@@ -53,6 +55,10 @@ Both extensions take tracking pictures out of every message before it is shown, 
 | Gmail: when the first build of Contacts may start, two minutes after the mailbox first opened | the extension's local storage, removed by Sign out | so the build waits while you try the app, also across reloads |
 | Gmail: the Client ID of the Google client you set up and, while the setup is under way, the step its guide is at | the extension's local storage; the Client ID is kept through Sign out until you use a different one, and the step is removed by the first sign-in | so the sign-in goes through your own client, and a tab closed during the setup carries on at the same step |
 | A message being printed | session storage, removed as soon as the print page reads it | to hand it to the print page |
+| Rules: their names, conditions and actions, which can hold words to look for, addresses to forward to and the text of a reply, and the folders they name, with the address of the account they belong to | the extension's local storage, and a file only when you export them | so your rules run in every session |
+| What the rules did, the newest 1,000 actions: when, which rule, what it did and where to, and the message's id, sender's name and subject | the extension's local storage, removed by Sign out (Gmail) | so Rules › Activity can say where a message went, and its undo can strike it out |
+| The messages a rule's Notify me caught, the newest 100: when, which rule, the message's id and folder, and its sender's name and address and subject | the extension's local storage, until you close the green bar that lists them, and removed by Sign out (Gmail) | so the bar can list them in every mail tab, and after a reload |
+| What the rules keep between sessions: for each folder they watch, the newest time and the ids of the messages already looked at; when each rule last ran and what it did; for 2 days, the ids of the messages moved or labelled, by you or by a rule; for 90 days, the ids of the messages a rule forwarded or replied to; for a year, the addresses a rule replied to and when; the times of the last day's rule sends | the extension's local storage, removed by Sign out (Gmail) | so a rule never takes the same message twice, never answers one twice, and keeps to its limits |
 
 Message contents are not stored; they are fetched from the mail service when you open a message. Removing an extension from the browser deletes all of the above for it.
 

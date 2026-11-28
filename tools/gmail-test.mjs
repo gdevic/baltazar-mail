@@ -293,10 +293,15 @@ const lastMod = () => modsOf().at(-1);
   const r = await api.list("INBOX", 3, 0);
   const m = r.messages[0];
   ok(r.messages.map(x => x.id).join() === "m1,m2,m3" && m.headers.subject === "Subject m-1" && m.headers.from[0].name === "Sender 1" && m.headers.from[0].email === "s1@x.com" && Number(m.headers.date) === Math.floor(Number(mock.messages.get("m1").internalDate) / 1000) && m.flags.read === false && m.flags.flagged === false, "rows: " + JSON.stringify({ ids: r.messages.map(x => x.id), m }));
-  ok(m.folder.id === "INBOX" && m.folder.name === "Inbox" && m.attachments.length === 1 && m.attachments[0].disposition === "inline" && m.attachmentCount === 0 && r.messages[2].attachmentCount === 7, "folder and attachments from the parts: " + JSON.stringify([m.folder, m.attachments, r.messages[2].attachmentCount]));
+  // a row is read with its headers alone: its files are not listed, and whether it has any is told by its type
+  ok(m.folder.id === "INBOX" && m.folder.name === "Inbox" && m.attachments === undefined && m.attachmentCount === 0 && r.messages[2].attachmentCount === 1 && lastCall("GET", /^\/messages\/m3$/)?.q.format === "metadata", "folder, and attachments guessed from the type: " + JSON.stringify([m.folder, m.attachments, m.attachmentCount, r.messages[2].attachmentCount, lastCall("GET", /^\/messages\/m3$/)?.q]));
   ok(r.messages[1].flags.read === true && r.messages[1].flags.flagged === true && r.messages[1].folder.id === "INBOX", "a read, starred message listed in Inbox stays in Inbox");
-  // a row names each file as body() does, so a folder's list of attachments can fetch it from the row alone
-  const pdfRow = r.messages[2].attachments.find(a => a.filename === "report.pdf");
+  // once body() has read a message, its row names each file as body() does, so a folder's list of
+  // attachments can fetch it from the row alone
+  await api.body("m3");
+  const read = (await api.list("INBOX", 3, 0)).messages[2];
+  ok(read.attachmentCount === 7, "a message read whole counts its files: " + read.attachmentCount);
+  const pdfRow = read.attachments.find(a => a.filename === "report.pdf");
   ok(JSON.stringify(pdfRow) === JSON.stringify({ partId: "1", filename: "report.pdf", size: mock.attachments.get("att-m3-1").length, type: "application", subtype: "pdf", disposition: "attachment" }), "a row's file has its part, size and type: " + JSON.stringify(pdfRow));
   const fromRow = await api.partBytes("m3", pdfRow);
   ok(fromRow.bytes.length === pdfRow.size && fromRow.filename === "report.pdf", "a file named by a row is fetched without the body: " + JSON.stringify([fromRow.bytes.length, fromRow.filename]));
@@ -562,6 +567,30 @@ const lastMod = () => modsOf().at(-1);
     "a quota refusal of background work holds it alone; the user's call goes at once: " + JSON.stringify({ rows: r.value?.messages.length, e: r.e?.message || fg.e?.message, fgMs, retryAfter: retryAt - refusedAt }));
   ok(sizes.length >= 3 && sizes.every(n => n <= 10) && sizes.reduce((a, b) => a + b, 0) === 16 && gaps.every(g => g >= 3900),
     "background work goes in batches of at most 10, one request every 4 seconds: " + JSON.stringify({ sizes, gaps }));
+}
+// what rules ask of the adapter: every header a row came with, a message's headers alone, a label
+// added and taken off where the message stays, the pace of work nobody waits for, and the
+// Auto-Submitted header of a message a rule sends
+{
+  mock.addMessage({ id: "h1", labels: ["INBOX"], subject: "List mail", from: "L <l@x.com>", extra: [{ name: "List-Id", value: "Dev <dev.example.org>" }, { name: "Precedence", value: "bulk" }] });
+  const r = (await api.list("INBOX", 100, 0)).messages.find(m => m.id === "h1");
+  ok(r?.headers.all["list-id"] === "Dev <dev.example.org>" && r.headers.all.precedence === "bulk" && r.headers.all.subject === "List mail", "a row carries every header: " + JSON.stringify(r?.headers.all));
+  const asked = mock.calls.length, own = await api.headers(r);
+  ok(own === r.headers.all && mock.calls.length === asked, "a row's own headers need no request");
+  const alone = await api.headers({ id: "h1" });
+  ok(alone["list-id"] === "Dev <dev.example.org>" && lastCall("GET", /^\/messages\/h1$/)?.q?.format === "metadata", "a message's headers asked for alone: " + JSON.stringify(lastCall("GET", /^\/messages\/h1$/)?.q));
+  const on = await api.label(["h1"], "Label_4", true);
+  ok(on.ok.join() === "h1" && labelsOf("h1").includes("Label_4") && labelsOf("h1").includes("INBOX"), "a label added, the message staying in Inbox: " + labelsOf("h1"));
+  await api.label(["h1"], "Label_4", false);
+  ok(!labelsOf("h1").includes("Label_4") && labelsOf("h1").includes("INBOX"), "and taken off: " + labelsOf("h1"));
+  ok((await outcome(api.label(["h1"], "ALL", true))).e && (await outcome(api.label(["h1"], "x) OR y", true))).e, "no label but a real one");
+  mock.uploads.length = 0;
+  await api.send({ csid: "rule1", from: { email: "me@gmail.com" }, replyTo: { email: "me@gmail.com" }, to: [{ email: "l@x.com" }], cc: [], bcc: [], subject: "Re: List mail", inReplyTo: null, refs: [], files: [], text: "Away", auto: "auto-replied" }, "SENT");
+  const ah = headersOf(new TextEncoder().encode(mock.uploads.at(-1).raw));
+  ok(ah["auto-submitted"] === "auto-replied", "a rule's reply says it was sent by itself: " + JSON.stringify(ah));
+  await api.send({ csid: "rule2", from: { email: "me@gmail.com" }, replyTo: { email: "me@gmail.com" }, to: [{ email: "l@x.com" }], cc: [], bcc: [], subject: "x", inReplyTo: null, refs: [], files: [], text: "x", auto: "yes" }, "SENT");
+  ok(!("auto-submitted" in headersOf(new TextEncoder().encode(mock.uploads.at(-1).raw))), "and nothing else may be written there");
+  mock.messages.delete("h1");
 }
 // tokens: a 401 renews once silently; a second one means signed out; rate limits are retried
 {
@@ -848,11 +877,12 @@ const lastMod = () => modsOf().at(-1);
   mock.messages.delete("knew");
   // A refusal that names a lower limit than the pace was set for lowers the pace to it: what went
   // without a wait before then takes its minute. (The timers every request sets would move this
-  // clock on by themselves, so they are set to nothing.)
+  // clock on by themselves, so they are set to nothing.) 80 messages read whole cost 4,800 units,
+  // within a minute's 5,500.
   const { slow, first } = api.TIMEOUTS;
   api.TIMEOUTS.slow = 0; api.TIMEOUTS.first = 0;
   const any = [...mock.messages.keys()].find(id => !mock.messages.get(id).labelIds.includes("DRAFT"));
-  const spend = async () => { const t = now; for (let i = 0; i < 130; i++) await api.body(any); return now - t; };
+  const spend = async () => { const t = now; for (let i = 0; i < 80; i++) await api.body(any); return now - t; };
   now += 61e3;
   const free = await spend();
   mock.fail = { status: 429, times: 1, body: { error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Quota exceeded", errors: [{ reason: "rateLimitExceeded" }],

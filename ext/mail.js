@@ -5,6 +5,9 @@ import * as contacts from "./contacts.js";
 import * as viewer from "./viewer.js";
 import * as files from "./files.js";
 import * as people from "./people.js";
+import * as rules from "./rules.js";
+import * as rulerun from "./rulerun.js";
+import * as ruleview from "./ruleview.js";
 import * as contactsFile from "./contactsfile.js";
 import { parse, check, nativeQuery, evaluate, describe, CAP } from "./query.js";
 import * as update from "./update.js";
@@ -27,7 +30,7 @@ const PAGE = 100;
 const DRAG_TYPE = "application/x-baltazar-mail-ids";
 
 // ---------- settings ----------
-const DEFAULTS = { layout: "vertical", theme: "light", darkTheme: "dark", lightTheme: "light", contrast: 0, pollSec: 20, awake: true, markReadSec: 2, undoSendSec: 10, composeHtml: true, composeFont: compose.DEFAULT_FONT, composeSize: 13, scaledImages: "full", images: "safe", links: "asis", readerOriginal: false, messageZoom: 100, contactZoom: 100, textPct: 100, rowPct: 100, folderW: 230, listW: 460, listH: 40, expanded: [] };
+const DEFAULTS = { layout: "vertical", theme: "light", darkTheme: "dark", lightTheme: "light", contrast: 0, pollSec: 20, awake: true, markReadSec: 2, undoSendSec: 10, composeHtml: true, composeFont: compose.DEFAULT_FONT, composeSize: 13, scaledImages: "full", images: "safe", links: "asis", readerOriginal: false, messageZoom: 100, contactZoom: 100, textPct: 100, rowPct: 100, folderW: 230, listW: 460, listH: 40, expanded: [], rulesText: false };
 let settings = { ...DEFAULTS };
 
 async function loadSettings() {
@@ -138,6 +141,23 @@ api.activity?.watch(showWait);
 // The time at the right of the status bar is the last request's. A click copies what the adapter
 // kept of this session's requests and waits (when, how long, how each ended, what it was, with no
 // message, address or subject in it), under the version and the browser, to tell what was slow.
+// The quota of a provider that has one (Gmail's units a minute): what the last minute's calls cost,
+// of what the provider allows, refreshed every second since the minute slides; amber as the app
+// nears the pace it keeps under the limit, red while the provider refuses until its minute is over.
+if (api.usage) {
+  const el = $("st-quota");
+  el.classList.remove("hidden");
+  const paint = () => {
+    const u = api.usage(), used = u.refused ? Math.max(u.used, u.limit) : u.used;
+    el.textContent = `${used.toLocaleString()} / ${u.limit.toLocaleString()}`;
+    el.classList.toggle("near", !u.refused && u.used >= u.pace * 0.9);
+    el.classList.toggle("over", u.refused);
+    el.title = u.refused ? `${api.PROVIDER.name} refuses requests until its minute is over: the ${u.limit.toLocaleString()} quota units it allows a minute are used up`
+      : `${api.PROVIDER.name} quota units used in the last minute, of the ${u.limit.toLocaleString()} it allows each user a minute, counted at its published prices`;
+  };
+  paint();
+  setInterval(paint, 1000);
+}
 $("st-lat").onclick = async () => {
   if (!api.activity) return;
   const report = [`${APP} ${chrome.runtime.getManifest().version}`, navigator.userAgent, `Requests and waits up to ${new Date().toTimeString().slice(0, 8)}: ${api.activity.report()}`].join("\n");
@@ -226,6 +246,7 @@ const FAILED = {
   create: "Could not create the folder.", rename: "Could not rename the folder.", "move folder": "Could not move the folder.",
   "delete folder": "Could not delete the folder.", empty: "Could not empty the folder.", "mark all read": "Could not mark the folder read.",
   "sign out": "Could not sign out.", files: "Could not list the folder's attachments.",
+  rules: "Could not run the rules.", "rule send": "A message a rule was to send was not sent.", export: "Could not write the file.", import: "Could not read the file.",
 };
 // A lost connection (api.Offline) in words: no network at all, or one the provider does not answer
 // over. A request the browser could not make while others got through is not the connection's.
@@ -397,6 +418,7 @@ function renderFolders() {
   list.innerHTML = "";
   list.appendChild(frag);
   $("contacts-link").classList.toggle("active", state.view.kind === "contacts");
+  $("rules-link").classList.toggle("active", state.view.kind === "rules");
   updateFolderCounts();
   const items = list.querySelectorAll(".folder");
   if (state.kbFolder >= 0 && items[state.kbFolder]) items[state.kbFolder].classList.add("kb");
@@ -449,8 +471,11 @@ function showFolderMenu(f, x, y) {
     : t === "DRAFT" ? [showFiles]
     : t === "INBOX" && f.id === folderByType("INBOX")?.id ? [showFiles, null, markRead, null, ["sub", "Create subfolder..."]]
     : [showFiles, null, markRead];
+  // the rules can be run over any folder that holds mail they act on
+  if (real && t !== "DRAFT") items.splice(1, 0, ["rules", "Run rules...", "", "Run the rules that are on over the newest mail here; they say what they would do first"]);
   openMenu(x, y, items, act => {
     if (act === "files") openFiles(f.id);
+    else if (act === "rules") runRules({ refs: [refOf(f)], where: `"${folderName(f)}"` });
     else if (act === "new") createFolderIn(null);
     else if (act === "expand") setExpandedAll(true);
     else if (act === "collapse") setExpandedAll(false);
@@ -533,8 +558,9 @@ async function deleteFolderAsk(f) {
     notify(`"${folderName(f)}" is not empty: ${full.length > 1 || full[0] !== f ? `it and its subfolders hold` : "it holds"} ${plural(n, "message")}. Move or delete them first.`);
     return;
   }
-  const subs = tree.length - 1;
-  if (!confirm(`Delete the folder "${folderName(f)}"${subs ? ` and its ${plural(subs, "empty subfolder")}` : ""}?`)) return;
+  const subs = tree.length - 1, using = await rulerun.using(tree.map(x => x.id)).catch(() => []);
+  const ruled = using.length ? `\n\n${using.length === 1 ? `The rule "${noBidi(using[0])}" uses it, and stops` : `The rules ${using.map(n => `"${noBidi(n)}"`).join(", ")} use it, and stop`} until you choose another folder.` : "";
+  if (!confirm(`Delete the folder "${folderName(f)}"${subs ? ` and its ${plural(subs, "empty subfolder")}` : ""}?${ruled}`)) return;
   const order = tree.sort((a, b) => b.name.split("/").length - a.name.split("/").length);
   await folderOp("delete folder", async () => { for (const x of order) await deleteOne(x.id); }, `deleted folder "${leafName(f)}"`, () => {
     const shown = state.view.kind === "files" ? state.view.of : state.view.kind === "folder" ? state.view.folderId : null;
@@ -694,7 +720,7 @@ async function actOnChanges() {
   if (contactsDirty.has(inboxId()) || contactsDirty.has(folderByType("SENT")?.id)) { contactsDirty.clear(); syncContacts(); }
 }
 
-let lastFoldersShown = "", lastStarredCount = 0;
+let lastFoldersShown = "", lastTree = "", lastStarredCount = 0;
 async function loadFolders(silent = false) {
   const r = await api.folders();
   // the counts on screen: the last answer's, or what an action has made them since (bumpFolder)
@@ -704,7 +730,7 @@ async function loadFolders(silent = false) {
   const changed = [];
   for (const f of r.folders) {
     const prev = state.modseq.get(f.id);
-    if (prev !== undefined && prev !== f.highestModSeq) { changed.push(f.id); listDirty.add(f.id); contactsDirty.add(f.id); }
+    if (prev !== undefined && prev !== f.highestModSeq) { changed.push(f.id); listDirty.add(f.id); contactsDirty.add(f.id); rulerun.changed(f.id); }
     state.modseq.set(f.id, f.highestModSeq);
   }
   // A poll sees a change in some folder nearly every time; the tree is redrawn only when what it
@@ -712,6 +738,8 @@ async function loadFolders(silent = false) {
   // is redone at most once a minute, or at once while Starred is open.
   const shown = JSON.stringify(r.folders.map(f => [f.id, f.name, f.unread, f.total, f.types]));
   if (shown !== lastFoldersShown) { lastFoldersShown = shown; renderFolders(); }
+  const tree = JSON.stringify(r.folders.map(f => [f.id, f.name, f.types]));
+  if (tree !== lastTree) { lastTree = tree; rulerun.foldersChanged().catch(() => {}); }
   // An action shows its counts at once, and undone before the next poll it leaves the answer the
   // same as the one last drawn: the counts are then written in place, with no new tree.
   else if (r.folders.some(f => onScreen.get(f.id) !== `${f.total}/${f.unread}`)) updateFolderCounts();
@@ -720,11 +748,47 @@ async function loadFolders(silent = false) {
   return changed;
 }
 
+// The tab's title: the messages Notify me listed that are not opened yet (🔔2), and Inbox's unread.
 function updateTitle() {
-  const unread = folderByType("INBOX")?.unread || 0;
-  document.title = (unread ? `(${unread}) ` : "") + APP;
+  const unread = folderByType("INBOX")?.unread || 0, told = ruleNotes.filter(n => !n.seen).length;
+  document.title = (told ? `🔔${told} ` : "") + (unread ? `(${unread}) ` : "") + APP;
   noteInbox(unread);
 }
+
+// ---------- Notify me ----------
+// The messages rules were told to notify of (rulerun's notes), in a green bar under the notice bar
+// in every mail tab, newest first, each opening at a click (its rule's name opens the rule), until
+// it is closed; one opened is dimmed. While some are not opened yet, the tab's title and the
+// toolbar button count them.
+let ruleNotes = [];
+function renderNotes(list) {
+  ruleNotes = list || [];
+  const left = ruleNotes.filter(n => !n.seen).length, n = ruleNotes.length;
+  $("rnote").classList.toggle("hidden", !n);
+  $("rn-count").textContent = n > 1 ? `${n} messages${left < n ? `, ${left} not opened` : ""}` : left ? "" : "opened";
+  $("rn-list").innerHTML = ruleNotes.map((x, i) => `<a href="#" class="rn-line${x.seen ? " seen" : ""}" data-i="${i}" title="${esc(`${x.from || x.email}: ${x.subject || "(no subject)"}`)}">` +
+    `<span class="rn-at">${esc(fmtDate(x.date || x.at / 1000))}</span><span class="rn-from">${esc(x.from || x.email || "someone")}</span><span class="rn-subj">${esc(x.subject || "(no subject)")}</span>` +
+    `<span class="rn-rule" title="${esc(`Open the rule "${x.rule}"`)}">${esc(x.rule)}</span></a>`).join("");
+  updateTitle();
+  chrome.action?.setBadgeText?.({ text: left ? String(left) : "" })?.catch?.(() => {});
+}
+$("rn-list").onclick = e => {
+  const a = e.target.closest(".rn-line"); if (!a) return;
+  e.preventDefault();
+  const x = ruleNotes[Number(a.dataset.i)]; if (!x) return;
+  if (e.target.closest(".rn-rule")) openNoteRule(x);
+  else goToMessage({ id: x.id, folder: { id: x.folder } }, x.email || null);
+};
+// The rule a line of the bar names, in Rules; or what became of it.
+async function openNoteRule(x) {
+  if (x.ruleId && await rulerun.get1(x.ruleId)) { openRules({ select: x.ruleId }); return; }
+  openRules();
+  status(`the rule "${x.rule}" is no longer there`);
+}
+$("rn-close").onclick = () => rulerun.closeNotes();
+chrome.action?.setBadgeBackgroundColor?.({ color: "#1e8e3e" })?.catch?.(() => {});
+rulerun.watchNotes(renderNotes);
+rulerun.notes().then(renderNotes).catch(() => {});
 
 // Mail that arrives while this tab is in the background puts a red dot on the tab icon (all a
 // pinned tab shows) and on the toolbar button; looking at the tab clears it.
@@ -783,6 +847,7 @@ async function loadList(mode = "fresh", focusId = null, { told = mode !== "refre
   // refreshes that one
   if (v.kind === "files") { if (mode === "refresh") await files.reload(told); return; }
   if (v.kind === "contacts") { if (mode === "refresh") await people.reload(); return; }
+  if (v.kind === "rules") { if (mode === "refresh") await ruleview.reload(); return; }
   const token = ++state.listToken;
   const prevView = state.prevView;
   const cursorId = state.messages[state.selected]?.id ?? null;
@@ -834,6 +899,7 @@ async function loadList(mode = "fresh", focusId = null, { told = mode !== "refre
       state.view = prevView; Object.assign(state, shown);
       if (prevView.kind === "files") showFilesPane(true);
       if (prevView.kind === "contacts") showPeoplePane(true);
+      if (prevView.kind === "rules") showRulesPane(true);
       renderFolders(); renderList();
     }
     // with no connection, a list still the one shown is loaded once there is one
@@ -886,6 +952,10 @@ async function loadList(mode = "fresh", focusId = null, { told = mode !== "refre
     link.onclick = e => { e.preventDefault(); doSearch(v.term, true); };
     $("list-title").append(" ", link);
   }
+  // a search can become a rule, for mail like what it found
+  const ruleable = v.kind === "search" && !v.raw && !v.starred;
+  $("list-rule").classList.toggle("hidden", !ruleable);
+  if (ruleable) $("list-rule").onclick = e => { e.preventDefault(); const f = v.scope?.id && state.byId.get(v.scope.id); openRules({ make: rules.fromSearch(v.term, f ? refOf(f) : null) }); };
   const scopedN = state.messages.filter(x => !x.elsewhere).length;
   if (told && v.kind === "conversation") status(`${plural(scopedN, "message")} in the conversation`, r.ms);
   else if (told) status(`${name}: ${scopedN} messages${v.scope && elseN ? `, ${elseStr} more in other folders` : ""}${r.truncated ? ` (a term matched over ${CAP} messages; only the newest ${CAP} were combined)` : ""}`, r.ms);
@@ -1017,7 +1087,7 @@ function syncAria() {
   });
   // in a folder's attachments the list's active descendant is the selected attachment (files.js),
   // and in Contacts the person under the cursor (people.js)
-  if (state.view.kind === "files" || state.view.kind === "contacts") {}
+  if (state.view.kind === "files" || state.view.kind === "contacts" || state.view.kind === "rules") {}
   else if (state.selected >= 0 && rowEl(state.selected)) $("list").setAttribute("aria-activedescendant", `row-${state.selected}`);
   else $("list").removeAttribute("aria-activedescendant");
   rows.setAttribute("aria-label", $("list-title").textContent || "Messages");
@@ -1296,7 +1366,7 @@ const GO_TO_PAGES = 10;
 async function goToMessage(m, email) {
   const from = focusWhere();
   const fid = m.folder?.id;
-  if (!fid || !state.byId.has(fid)) { searchPerson(email); return; }
+  if (!fid || !state.byId.has(fid)) { if (email) searchPerson(email); else status("that message is no longer where it was"); return; }
   await openFolder(fid);
   const v = state.view;
   let i = state.messages.findIndex(x => x.id === m.id);
@@ -1305,7 +1375,7 @@ async function goToMessage(m, email) {
     i = state.messages.findIndex(x => x.id === m.id);
   }
   if (state.view !== v) return;            // the user went elsewhere meanwhile
-  if (i < 0) { status(`that message is further back in ${folderName(state.byId.get(fid))}; showing the search`); searchPerson(email); return; }
+  if (i < 0) { if (!email) { status(`that message is no longer in ${folderName(state.byId.get(fid))}, or is further back`); return; } status(`that message is further back in ${folderName(state.byId.get(fid))}; showing the search`); searchPerson(email); return; }
   clearMarks(); select(i);
   focusListIfStill(from);
   if (folderType(state.byId.get(fid)) === "DRAFT") editDraft(i); else open(i);
@@ -1430,6 +1500,7 @@ async function openMessage(m, how = "user") {
   if (how === "user") keptUnread.delete(m.id);
   if (!(await compose.close(true))) return;
   state.openId = m.id;
+  if (ruleNotes.some(n => n.id === m.id && !n.seen)) rulerun.noteSeen(m.id).catch(() => {});
   clearTimeout(markReadTimer);
   status("fetching body...");
   let r;
@@ -1672,8 +1743,11 @@ async function editDraft(i, { anyway = false } = {}) {
 // undo history's list any one of them.
 const pendingSends = [];
 let sendTicker = null;
+// job: { label, run(), restore() (the message back where it came from, after a send that failed or
+// was cancelled) }, and for a message a rule sends: hold (seconds it waits at least), what (the
+// words of its failure), cancelText and cancel() (what a cancel says and does instead of restore).
 function scheduleSend(job) {
-  const secs = settings.undoSendSec;
+  const secs = Math.max(settings.undoSendSec, job.hold || 0);
   const entry = { job, until: Date.now() + secs * 1000 };
   const fire = async () => {
     const i = pendingSends.indexOf(entry); if (i >= 0) pendingSends.splice(i, 1);
@@ -1686,7 +1760,7 @@ function scheduleSend(job) {
       await loadFolders(true).catch(() => {}); await actOnChanges().catch(() => {});
       status(`sent: ${job.label.replace(/^send /, "")}`, r.ms);
     }
-    catch (e) { handleError(e, "send"); await job.restore(); hideReaderForCompose(compose.isOpen()); }
+    catch (e) { handleError(e, job.what || "send"); await job.restore(); hideReaderForCompose(compose.isOpen()); }
   };
   if (!secs) { fire(); return; }
   entry.timer = setTimeout(fire, secs * 1000);
@@ -1701,8 +1775,8 @@ async function cancelSend(entry = pendingSends[pendingSends.length - 1]) {
   pendingSends.splice(i, 1);
   clearTimeout(entry.timer);
   showUndo();
-  status("send cancelled; message reopened");
-  await entry.job.restore();
+  status(entry.job.cancelText || "send cancelled; message reopened");
+  await (entry.job.cancel || entry.job.restore)();
   hideReaderForCompose(compose.isOpen());
   return true;
 }
@@ -1861,6 +1935,9 @@ function pushUndo(entry) {
   entry.fails = 0; entry.at = Date.now();
   history.push(hist, entry);
   showUndo();
+  // mail moved or labelled is no new mail where it lands, for the rules watching there, whichever
+  // tab runs them (a rule's own run says so itself)
+  if (!entry.auto) rulerun.noteFiled((entry.touches || []).filter(k => /^m:.+:folder$/.test(k)).map(k => k.slice(2, -7)));
 }
 
 function showUndo() {
@@ -2055,91 +2132,174 @@ const partial = (r, what) => {
   notify(`${n} of ${plural(total, "message")} could not be ${DONE[what] || "changed"}; the rest were.`, { err, what });
 };
 
+// ---------- changes to messages given as rows ----------
+// The change an action makes, for messages given as rows: the list's own, or rows from elsewhere
+// (a rule's run). The folder counts, the list, the reader and Contacts are kept as the action keeps
+// them, also for a message the list does not hold, and the given rows say what the mailbox now says,
+// also once the change is undone or redone. Each answers what an undo entry needs, without pushing
+// one, so a caller can make one entry of several changes: { ok, failed, ms, done (the rows changed),
+// touches, about(verb, tail) (the history's words for them), undo(), redo() }. A row may be a stub
+// ({ id }) whose state is unknown: it is changed, and an undo leaves it alone.
+const inList = id => state.messages.some(m => m.id === id);
+// the list's own row where it holds the message, which is its newest state
+function current(rows) {
+  const listed = new Map(state.messages.map(m => [m.id, m]));
+  return rows.map(m => listed.get(m.id) || m);
+}
+
+// Read or unread, starred or not; flag is "read" or "flagged".
+async function setFlagRows(given, flag, value) {
+  const isRead = flag === "read", change = isRead ? api.setRead : api.setStarred;
+  const rows = current(given), before = rows.filter(m => m.flags).map(m => [!!m.flags[flag], m.id]);
+  const r = await change(rows.map(m => m.id), value);
+  const okSet = new Set(r.ok), done = rows.filter(m => okSet.has(m.id));
+  // a message outside the list: its folder's unread count, which applyFlags keeps for the list's rows
+  if (isRead) for (const m of done) if (m.flags && !inList(m.id) && !!m.flags.read !== value) bumpFolder(m.folder?.id, 0, value ? -1 : 1);
+  applyFlags(r.ok, { [flag]: value });
+  if (!isRead) refreshStarredCount();
+  else for (const id of r.ok) if (value) keptUnread.delete(id); else keptUnread.add(id);
+  const was = new Map(before.map(([on, id]) => [id, on]));
+  const note = to => { for (const m of given) if (okSet.has(m.id)) m.flags = { ...(m.flags || {}), [flag]: to(m.id) }; };
+  note(() => value);
+  const named = done.filter(m => m.headers);
+  return { ...r, done, touches: r.ok.map(id => `m:${id}:${isRead ? "read" : "star"}`),
+    about: (verb, tail = "") => aboutMessages(named, r.ok.length, verb, tail),
+    undo: async () => {
+      const out = [];
+      for (const [on, g] of groupBy(before.filter(([, id]) => okSet.has(id)))) out.push(await change(g, on));
+      note(id => was.has(id) ? was.get(id) : value);
+      return out;
+    },
+    redo: async () => { const out = await change(r.ok, value); note(() => value); return out; } };
+}
+
+// To a folder. Null when every message is in it already.
+async function moveRows(given, dest) {
+  const rows = current(given);
+  const fallback = state.view.kind === "folder" ? state.view.folderId : null;
+  const origins = rows.map(m => ({ id: m.id, from: m.folder?.id ?? fallback, unread: !m.flags?.read }));
+  const moving = origins.filter(o => o.from !== dest.id);
+  if (!moving.length) return null;
+  const openWas = state.openId;
+  // the folder each message is shown in, for a provider whose move depends on it (Gmail's labels)
+  const from = Object.fromEntries(moving.filter(o => o.from != null).map(o => [o.id, o.from]));
+  const r = await api.move(moving.map(o => o.id), dest.id, { from });
+  const okSet = new Set(r.ok), done = moving.filter(o => okSet.has(o.id)), moved = rows.filter(m => okSet.has(m.id));
+  // the history's words come from the rows as they were: whether a message was the user's own
+  // (Sent, Drafts) decides whom it names
+  const said = moved.map(m => ({ ...m }));
+  for (const o of done) { bumpFolder(o.from, -1, o.unread ? -1 : 0); bumpFolder(dest.id, 1, o.unread ? 1 : 0); }
+  const v = state.view;
+  const leaves = v.kind === "folder" ? v.folderId !== dest.id
+    : ["TRASH", "BULK"].includes(folderType(dest)) && !v.scope?.ids?.includes(dest.id);
+  if (leaves) removeLocal(r.ok);
+  else { for (const m of byIds(r.ok)) m.folder = { ...(m.folder || {}), id: dest.id, name: dest.name }; renderList(); }
+  // messages that came into the folder being shown are listed once this change is over
+  if (v.kind === "folder" && v.folderId === dest.id && done.length) listDirty.add(dest.id);
+  // the open message moved from outside the list leaves the reader
+  if (readerRow && okSet.has(readerRow.id) && !inList(readerRow.id)) clearReader();
+  updateFolderCounts();
+  const known = done.filter(o => o.from);
+  // Contacts mirrors the mail outside Trash and Spam: these messages have left it, or come back
+  // to it, and an undo turns that round (see mailLeft). A message that comes back into Drafts was
+  // never sent, so it tells nothing of whom the user writes to.
+  const unsent = f => folderType(f) === "DRAFT", origin = new Map(known.map(o => [o.id, o.from]));
+  const toDest = unsent(dest) ? [] : moved, toOrigin = moved.filter(m => !unsent(state.byId.get(origin.get(m.id))));
+  const [went, came] = outOfMail(dest) ? [() => mailLeft(moved), () => mailBack(toOrigin)]
+    : done.some(o => outOfMail(state.byId.get(o.from))) ? [() => mailBack(toDest), () => mailLeft(moved)] : [() => {}, () => {}];
+  went();
+  const place = to => { for (const m of given) { const f = okSet.has(m.id) && state.byId.get(to(m.id)); if (f) m.folder = { ...(m.folder || {}), id: f.id, name: f.name }; } };
+  place(() => dest.id);
+  // A provider that can take back exactly what its move changed says how (undo); otherwise each
+  // message moves back to the folder it came from. A redo's own answer undoes the redo.
+  let last = r;
+  return { ...r, done: moved, moved: done.length, reopen: openWas && okSet.has(openWas) ? openWas : null, touches: done.map(o => `m:${o.id}:folder`),
+    about: (verb, tail = "") => aboutMessages(said, done.length, verb, tail),
+    undo: async () => {
+      const out = [];
+      if (last.undo) out.push(await last.undo());
+      else {
+        for (const [to, g] of groupBy(known.map(o => [o.from, o.id]))) out.push(await api.move(g, to));
+        if (known.length < done.length) notify(`${done.length - known.length} message(s) had no known origin folder and stayed in ${dest.name}`, { info: true });
+      }
+      came(); place(id => origin.get(id));
+      return out.flat();
+    },
+    redo: async () => { last = await api.move(done.map(o => o.id), dest.id, { from }); went(); place(() => dest.id); return last; } };
+}
+
+// A label added or taken off (a provider with labels as well as folders: api.label), the message
+// staying where it is; the label's count follows.
+async function labelRows(given, labelId, on) {
+  const rows = current(given);
+  const r = await api.label(rows.map(m => m.id), labelId, on);
+  const okSet = new Set(r.ok), done = rows.filter(m => okSet.has(m.id));
+  const note = has => { for (const m of new Set([...given, ...done])) if (okSet.has(m.id)) m.labelIds = has ? [...new Set([...(m.labelIds || []), labelId])] : (m.labelIds || []).filter(l => l !== labelId); };
+  for (const m of done) if (!!m.labelIds?.includes(labelId) !== on) bumpFolder(labelId, on ? 1 : -1, m.flags?.read ? 0 : (on ? 1 : -1));
+  note(on);
+  updateFolderCounts();
+  if (state.view.kind === "folder" && state.view.folderId === labelId && done.length) listDirty.add(labelId);
+  const named = done.filter(m => m.headers);
+  return { ...r, done, touches: r.ok.map(id => `m:${id}:folder`), about: (verb, tail = "") => aboutMessages(named, r.ok.length, verb, tail),
+    undo: async () => { const out = await api.label(r.ok, labelId, !on); note(!on); return out; },
+    redo: async () => { const out = await api.label(r.ok, labelId, on); note(on); return out; } };
+}
+// The ids among these that an action of the user's has changed since t (an entry of the undo
+// history done since then), which a rule's run then leaves alone.
+function touchedSince(ids, t) {
+  const want = new Set(ids), out = new Set();
+  for (const e of hist.entries) if (e.done && !e.auto && e.at >= t) for (const k of e.touches || []) { const id = k.split(":")[1]; if (k.startsWith("m:") && want.has(id)) out.add(id); }
+  return out;
+}
+
+// A change the app makes by itself (a rule's run) takes its turn among the user's own: it waits
+// while one of those runs, where a key pressed meanwhile would be dropped.
+async function inTurn(change) {
+  for (let tries = 0; tries < 600; tries++) {
+    if (busy) { await pause(100); continue; }
+    let ran = false, out, failed = null;
+    await run(async () => { ran = true; try { out = await change(); } catch (e) { failed = e; } });
+    if (!ran) continue;
+    if (failed) throw failed;
+    return out;
+  }
+  throw new Error("The mail tab is busy. Try again in a moment.");
+}
+
+// The rows for ids an action is given: the list's, the open message's, and a stub for any other.
+const rowsFor = ids => { const rows = rowsOrOpen(ids), have = new Set(rows.map(m => m.id)); return rows.concat(ids.filter(id => !have.has(id)).map(id => ({ id }))); };
+
 async function doSetRead(ids, read) {
   if (!ids.length) return;
-  const before = byIds(ids).map(m => [!!m.flags?.read, m.id]);
   try {
-    const r = await api.setRead(ids, read);
-    applyFlags(r.ok, { read });
-    for (const id of r.ok) if (read) keptUnread.delete(id); else keptUnread.add(id);
-    status(`marked ${plural(r.ok.length, "message")} ${read ? "read" : "unread"}`, r.ms); partial(r, "mark");
-    const okSet = new Set(r.ok);
-    pushUndo({ label: aboutMessages(rowsOrOpen(r.ok), r.ok.length, "mark", read ? " read" : " unread"), count: r.ok.length, touches: r.ok.map(id => `m:${id}:read`),
-      undo: async () => { const out = []; for (const [was, g] of groupBy(before.filter(([, id]) => okSet.has(id)))) out.push(await api.setRead(g, was)); return out; },
-      redo: () => api.setRead(r.ok, read) });
+    const c = await setFlagRows(rowsFor(ids), "read", read);
+    status(`marked ${plural(c.ok.length, "message")} ${read ? "read" : "unread"}`, c.ms); partial(c, "mark");
+    pushUndo({ label: c.about("mark", read ? " read" : " unread"), count: c.ok.length, touches: c.touches, undo: c.undo, redo: c.redo });
   } catch (e) { handleError(e, "mark"); }
 }
 
 async function doSetStarred(ids, flagged) {
   if (!ids.length) return;
-  const before = byIds(ids).map(m => [!!m.flags?.flagged, m.id]);
   try {
-    const r = await api.setStarred(ids, flagged);
-    applyFlags(r.ok, { flagged });
-    refreshStarredCount();
-    status(`${flagged ? "starred" : "unstarred"} ${plural(r.ok.length, "message")}`, r.ms); partial(r, "star");
-    const okSet = new Set(r.ok);
-    pushUndo({ label: aboutMessages(rowsOrOpen(r.ok), r.ok.length, flagged ? "star" : "unstar"), count: r.ok.length, touches: r.ok.map(id => `m:${id}:star`),
-      undo: async () => { const out = []; for (const [was, g] of groupBy(before.filter(([, id]) => okSet.has(id)))) out.push(await api.setStarred(g, was)); return out; },
-      redo: () => api.setStarred(r.ok, flagged) });
+    const c = await setFlagRows(rowsFor(ids), "flagged", flagged);
+    status(`${flagged ? "starred" : "unstarred"} ${plural(c.ok.length, "message")}`, c.ms); partial(c, "star");
+    pushUndo({ label: c.about(flagged ? "star" : "unstar"), count: c.ok.length, touches: c.touches, undo: c.undo, redo: c.redo });
   } catch (e) { handleError(e, "star"); }
 }
+
+// The history's words and the status line's for each kind of move.
+const MOVE_WORDS = where => ({ move: ["move", ` to ${where}`], archive: ["archive"], delete: ["delete"], spam: ["mark", " as spam"], notspam: ["mark", " not spam"], undelete: ["restore", ` to ${where}`] });
+const MOVE_SAID = (n, where) => ({ move: `moved ${n} to ${where}`, archive: `archived ${n}`, delete: `deleted ${n}`, spam: `marked ${n} as spam`, notspam: `marked ${n} not spam, moved to Inbox`, undelete: `restored ${n} to ${where}` });
 
 async function doMove(ids, folderId, verb = "move") {
   if (!ids.length) return;
   const dest = state.byId.get(String(folderId)); if (!dest) { status("unknown destination folder"); return; }
-  const msgs = rowsOrOpen(ids);
-  const fallback = state.view.kind === "folder" ? state.view.folderId : null;
-  const origins = msgs.map(m => ({ id: m.id, from: m.folder?.id ?? fallback, unread: !m.flags?.read }));
-  const moving = origins.filter(o => o.from !== dest.id);
-  if (!moving.length) { status(`already in ${folderName(dest)}`); return; }
-  const openWas = state.openId;
-  // the folder each message is shown in, for a provider whose move depends on it (Gmail's labels)
-  const from = Object.fromEntries(moving.filter(o => o.from != null).map(o => [o.id, o.from]));
   try {
-    const r = await api.move(moving.map(o => o.id), dest.id, { from });
-    const okSet = new Set(r.ok);
-    const done = moving.filter(o => okSet.has(o.id));
-    const n = plural(done.length, "message"), where = folderName(dest).split("/").pop();
-    // the undo history's words, while the rows still say where the messages were
-    const label = aboutMessages(msgs.filter(m => okSet.has(m.id)), done.length, ...{ move: ["move", ` to ${where}`], archive: ["archive"], delete: ["delete"],
-      spam: ["mark", " as spam"], notspam: ["mark", " not spam"], undelete: ["restore", ` to ${where}`] }[verb]);
-    for (const o of done) { bumpFolder(o.from, -1, o.unread ? -1 : 0); bumpFolder(dest.id, 1, o.unread ? 1 : 0); }
-    const v = state.view;
-    const leaves = v.kind === "folder" ? v.folderId !== dest.id
-      : ["TRASH", "BULK"].includes(folderType(dest)) && !v.scope?.ids?.includes(dest.id);
-    if (leaves) removeLocal(r.ok);
-    else { for (const m of byIds(r.ok)) m.folder = { ...(m.folder || {}), id: dest.id, name: dest.name }; renderList(); }
-    // the open message moved from outside the list leaves the reader
-    if (readerRow && okSet.has(readerRow.id) && !state.messages.some(m => m.id === readerRow.id)) clearReader();
-    updateFolderCounts();
-    status({ move: `moved ${n} to ${where}`, archive: `archived ${n}`, delete: `deleted ${n}`, spam: `marked ${n} as spam`,
-      notspam: `marked ${n} not spam, moved to Inbox`, undelete: `restored ${n} to ${where}` }[verb], r.ms); partial(r, verb);
-    const known = done.filter(o => o.from);
-    // Contacts mirrors the mail outside Trash and Spam: these messages have left it, or come back
-    // to it, and an undo turns that round (see mailLeft). A message that comes back into Drafts was
-    // never sent, so it tells nothing of whom the user writes to.
-    const moved = msgs.filter(m => okSet.has(m.id));
-    const unsent = f => folderType(f) === "DRAFT", origin = new Map(known.map(o => [o.id, o.from]));
-    const toDest = unsent(dest) ? [] : moved, toOrigin = moved.filter(m => !unsent(state.byId.get(origin.get(m.id))));
-    const [went, came] = outOfMail(dest) ? [() => mailLeft(moved), () => mailBack(toOrigin)]
-      : done.some(o => outOfMail(state.byId.get(o.from))) ? [() => mailBack(toDest), () => mailLeft(moved)] : [() => {}, () => {}];
-    went();
-    // A provider that can take back exactly what its move changed says how (undo); otherwise each
-    // message moves back to the folder it came from. A redo's own answer undoes the redo.
-    let last = r;
-    pushUndo({ label, reopen: openWas && okSet.has(openWas) ? openWas : null, count: done.length, touches: done.map(o => `m:${o.id}:folder`),
-      undo: async () => {
-        const out = [];
-        if (last.undo) out.push(await last.undo());
-        else {
-          for (const [from, g] of groupBy(known.map(o => [o.from, o.id]))) out.push(await api.move(g, from));
-          if (known.length < done.length) notify(`${done.length - known.length} message(s) had no known origin folder and stayed in ${dest.name}`, { info: true });
-        }
-        came();
-        return out.flat();
-      },
-      redo: async () => { last = await api.move(done.map(o => o.id), dest.id, { from }); went(); return last; } });
+    const c = await moveRows(rowsOrOpen(ids), dest);
+    if (!c) { status(`already in ${folderName(dest)}`); return; }
+    const where = folderName(dest).split("/").pop();
+    status(MOVE_SAID(plural(c.moved, "message"), where)[verb], c.ms); partial(c, verb);
+    pushUndo({ label: c.about(...MOVE_WORDS(where)[verb]), reopen: c.reopen, count: c.moved, touches: c.touches, undo: c.undo, redo: c.redo });
   } catch (e) { handleError(e, verb); }
 }
 
@@ -2252,8 +2412,9 @@ function showContextMenu(x, y) {
   const whoTitle = who && (who.name ? `${who.name} <${who.email}>` : who.email);
   // The clicked row's conversation (not in a conversation, which it is already), and the person's
   // mail and card.
-  const more = [...(state.view.kind === "conversation" ? [] : [["conversation", "Show conversation", "w"]]),
+  const near = [...(state.view.kind === "conversation" ? [] : [["conversation", "Show conversation", "w"]]),
     ...(who ? [["find", outgoing ? "Find all to" : "Find all from", "", whoTitle], ["about", outgoing ? "About recipient..." : "About sender...", "", whoTitle]] : [])];
+  const more = [...near, ...(near.length ? [null] : []), ["rule", "Create rule from message...", "", "A rule for mail like this: from its mailing list, or its sender"], ["rules", `Run rules${n}...`, "", "Run the rules that are on over these messages; they say what they would do first"]];
   // [action, label, shortcut, tooltip]; null is a separator
   const items = [
     ...(answerable ? [["reply", "Reply", "r"], ["replyAll", "Reply all", "a"], ["forward", "Forward", "f"], null] : []),
@@ -2266,6 +2427,8 @@ function showContextMenu(x, y) {
     if (act === "about") openCard({ getBoundingClientRect: () => ({ left: x, top: y, bottom: y }) }, who.email, who.name || "");
     else if (act === "find") findFrom(who.email, outgoing ? "to" : "from");
     else if (act === "conversation") showConversation(state.messages[state.selected]);
+    else if (act === "rule") createRuleFrom(state.messages[state.selected] || first);
+    else if (act === "rules") runRules({ rows: byIds(ids), where: ids.length > 1 ? `the ${ids.length} messages selected` : "this message" });
     else if (act === "reply" || act === "replyAll" || act === "forward") answerRow(state.selected, act);
     else runAction(act);
   });
@@ -2293,11 +2456,11 @@ window.addEventListener("blur", hideContextMenu);
 
 // ---------- move picker ----------
 // Picks a folder for messages, or a new parent for a folder (move.folder), with TOP_LEVEL first.
-let moveTargets = [], moveKb = 0, moveIds = [], moveFolderOf = null;
+let moveTargets = [], moveKb = 0, moveIds = [], moveFolderOf = null, movePick = null;
 const TOP_LEVEL = { id: "", name: "Folders" };
 function openMovePicker(ids, folder = null) {
   if (!ids.length && !folder) return;
-  moveIds = ids; moveFolderOf = folder;
+  moveIds = ids; moveFolderOf = folder; movePick = null;
   $("movebox").classList.remove("hidden");
   $("move-filter").value = "";
   $("move-filter").placeholder = folder ? `Move "${folderName(folder)}" into...` : "Move to folder...";
@@ -2311,6 +2474,8 @@ function renderMoveList() {
     const f = moveFolderOf;
     const here = t => t === TOP_LEVEL ? !parentPath(f) : t.id === parentOf(f);
     moveTargets = [TOP_LEVEL, ...parentChoices(f)].filter(t => !here(t) && (!filter || t.name.toLowerCase().includes(filter)));
+  } else if (movePick) {
+    moveTargets = state.folders.filter(f => !isHidden(f)).filter(f => !filter || folderName(f).toLowerCase().includes(filter)).sort(byName);
   } else {
     const cur = state.view.kind === "folder" ? state.view.folderId : null;
     moveTargets = state.folders.filter(f => !isHidden(f) && f.id !== cur && !f.types.includes("DRAFT"))
@@ -2319,10 +2484,19 @@ function renderMoveList() {
   moveKb = 0;
   $("move-list").innerHTML = moveTargets.map((f, i) => `<div data-i="${i}" class="${i === moveKb ? "kb" : ""}">${esc(f === TOP_LEVEL ? f.name : folderName(f))}</div>`).join("");
 }
-function closeMovePicker() { $("movebox").classList.add("hidden"); $("list").focus(); }
+function closeMovePicker() { $("movebox").classList.add("hidden"); if (movePick) { movePick = null; $("rule").querySelector("[data-k], button")?.focus(); } else $("list").focus(); }
 function pickMove(t) {
-  const ids = moveIds, folder = moveFolderOf; closeMovePicker();
-  if (folder) moveFolder(folder, t); else run(() => doMove(ids, t.id));
+  const ids = moveIds, folder = moveFolderOf, pick = movePick; movePick = null; closeMovePicker();
+  if (pick) pick(t); else if (folder) moveFolder(folder, t); else run(() => doMove(ids, t.id));
+}
+// The picker for a folder a rule names (placeholder: what it is for), which hands it to onPick.
+function pickFolder(placeholder, onPick) {
+  moveIds = []; moveFolderOf = null; movePick = onPick;
+  $("movebox").classList.remove("hidden");
+  $("move-filter").value = "";
+  $("move-filter").placeholder = placeholder;
+  renderMoveList();
+  $("move-filter").focus();
 }
 function wireMovePicker() {
   $("move-filter").oninput = renderMoveList;
@@ -2351,6 +2525,7 @@ const viewKey = v => v.kind === "folder" ? `f:${v.folderId}` : v.starred ? "star
 function leaveView() {
   if (state.view.kind === "files") showFilesPane(false);   // Files remembers its own selection
   if (state.view.kind === "contacts") showPeoplePane(false);   // and so does Contacts
+  if (state.view.kind === "rules") showRulesPane(false);        // and Rules
   const key = viewKey(state.view);
   if (!key && state.view.kind !== "search" && state.view.kind !== "conversation") return;
   const mem = { cursorId: state.messages[state.selected]?.id ?? null, marked: [...state.marked], openId: state.openId, scrollTop: $("rows").scrollTop };
@@ -2436,7 +2611,7 @@ function filesWhere(m, id) {
 const outgoingRow = m => ["SENT", "DRAFT"].includes(folderType(state.byId.get(m.folder?.id)));
 const filesHooks = {
   storage: chrome.storage.local,
-  search: (ids, count, offset) => api.searchScoped(api.queries.files(), { include: { ids } }, count, offset),
+  page: api.LIMITS.filesPage, search: (ids, count, offset) => api.searchScoped(api.queries.files(), { include: { ids } }, count, offset, { whole: true }),
   scope: filesScope, listed: api.isListed,
   who: m => (outgoingRow(m) ? m.headers?.to?.[0] : m.headers?.from?.[0]) || {},
   where: filesWhere,
@@ -2480,10 +2655,73 @@ async function openContacts(opts = {}) {
   await people.show(opts);
   if (state.view === v && !compose.isOpen()) { if (opts.filter !== undefined) people.focusFilter(); else people.focus(); }
 }
+// Rules (the sidebar's Rules row, g r): the rules in the message list's place and the editor of
+// the one selected in the reader's (ruleview.js), until another view is opened, as Contacts is.
+// Esc leaves for the view it was opened from (back); however it is left, it is shown again as it was.
+function showRulesPane(on) {
+  if (!on) ruleview.hide();
+  $("app").classList.toggle("rules-view", on);
+  if (on) ruleview.resume();
+}
+// opts: { select: a rule's id, make: a rule to make and show (rules.TEMPLATES, fromMessage, fromSearch), tab }
+async function openRules(opts = {}) {
+  const cur = state.view;
+  if (cur.kind === "rules") { await ruleview.show(opts); return; }
+  let back = cur.kind === "search" && !cur.starred ? cur.back : cur;
+  if (back?.kind === "rules") back = back.back;
+  leaveView();
+  state.prevView = cur;
+  state.view = { kind: "rules", folderId: null, term: "", back };
+  ++state.listToken;        // a message list still loading is not wanted now
+  Object.assign(state, { messages: [], selected: -1, anchor: -1, more: false, elsewhere: [], loading: false });
+  state.marked.clear();
+  $("search").value = "";
+  scopeOff = false; updateScopeChip();
+  renderFolders(); renderList(); clearReader();
+  $("app").classList.add("rules-view");
+  const v = state.view;
+  await ruleview.show(opts);
+  if (state.view === v && !compose.isOpen() && !opts.make) ruleview.focus();
+}
+const refOf = f => ({ id: f.id, path: f.name, type: rules.typeOf(f) });
+// A rule for mail like a message (its menu's Create rule from message): its mailing list, read from
+// its headers, or its sender.
+async function createRuleFrom(m) {
+  if (!m) return;
+  const outgoing = ["SENT", "DRAFT"].includes(folderType(state.byId.get(m.folder?.id) || state.byId.get(state.view.folderId)));
+  let headers = m.headers?.all || null;
+  if (!headers && !outgoing) { try { headers = await api.headers(m); } catch { headers = null; } }
+  openRules({ make: rules.fromMessage(m, headers, { outgoing }) });
+}
+// The rules that are on, run over a folder's newest mail (refs) or over messages (rows), once the
+// user has seen what they would do. where: what they run over, in words.
+async function runRules({ refs = null, rows = null, where }) {
+  status(`rules: looking at ${where}... (Esc stops)`);
+  try {
+    const r = await rulerun.runNow({ refs, rows, confirm: said => confirm(`Run the rules that are on over ${where} now?\n\nThey would ${said}.`) });
+    if (r.problem) { status(r.problem.replace(/\.$/, "").toLowerCase()); return; }
+    if (r.stopped) { status("rules: stopped; nothing was changed"); return; }
+    if (r.cancelled) { status("rules: nothing was changed"); return; }
+    const left = r.skipped?.length ? `; ${plural(r.skipped.length, "message")} could not be checked (${r.skipped[0].why})` : "";
+    if (!r.matched || !r.said) { status(`rules: none of them would do anything with ${where}${left}`); return; }
+    if (r.entry) pushUndo(r.entry);
+    status(`rules: ${r.said}${left}`);
+  } catch (e) { handleError(e, "rules"); }
+}
+// The user's own addresses (the account's and the ones it sends as), which rules read: mail addressed
+// to the user, the user's own mail, which they never answer.
+let ownAddresses = new Set();
+async function refreshOwn() {
+  const own = [$("account").textContent];
+  try { own.push(...(await api.accounts()).accounts.map(a => a.email)); } catch { /* the account's own is enough */ }
+  ownAddresses = new Set(own.filter(Boolean).map(e => e.toLowerCase()));
+}
+
 // The view a search, Contacts or a conversation was opened from, shown again. A folder's
 // attachments give way to the folder's messages.
 function openBack(b) {
   if (b?.kind === "contacts") openContacts();
+  else if (b?.kind === "rules") openRules();
   else if (b?.starred) openStarred();
   else if (b?.kind === "search" || b?.kind === "conversation") reopen(b);
   else openFolder((b?.kind === "files" ? b.of : b?.folderId) || inboxId());
@@ -2516,6 +2754,7 @@ const peopleHooks = {
   leave: () => openBack(state.view.back),
   undoable: pushUndo,
   note: contactsNote,
+  rule: people => openRules({ make: rules.fromPeople(people) }),
 };
 // What Contacts says above its list while the book's first build is under way; "" once it is built.
 // A provider that paces the build (api.LIMITS.scanAfter) takes a long while over it.
@@ -2671,6 +2910,8 @@ function onKey(e) {
   if (e.target.closest && e.target.closest("#compose")) return;
   // keys typed into the sign-in page (its paste box, its buttons and links) are the page's own
   if (e.target.closest && e.target.closest("#signin")) return;
+  // and so are those typed into the rules' editor (its boxes, lists and choices), but Esc
+  if (e.target.closest?.("#rule") && e.target.matches?.("input, textarea, select")) { if (e.key === "Escape" && !modals.some(id => !$(id).classList.contains("hidden"))) { e.preventDefault(); ruleview.escape(); } return; }
   if (viewer.isOpen()) { viewer.onKey(e); return; }
   if (historyShown()) { historyKey(e); return; }
   const openModal = modals.find(id => !$(id).classList.contains("hidden"));
@@ -2701,7 +2942,9 @@ function onKey(e) {
     if (!$("ctx").classList.contains("hidden")) { hideContextMenu(); return; }
     // a ZIP being made stops, and attachments selected under the message are deselected
     if (viewer.cancelZip() || viewer.unmarkStrip()) { e.preventDefault(); return; }
+    if (rulerun.busyRun()) { e.preventDefault(); rulerun.stop(); status("rules: stopping..."); return; }
     if (state.view.kind === "contacts") { e.preventDefault(); people.escape(); return; }
+    if (state.view.kind === "rules") { e.preventDefault(); ruleview.escape(); return; }
     if (state.marked.size) { clearMarks(); return; }
     if (state.view.kind === "files") { if (!files.clearMarks()) openFolder(state.view.of); return; }
     // a conversation gives way to the view it was shown from, as it was
@@ -2741,10 +2984,12 @@ function onKey(e) {
     else if (e.key === "y") { e.preventDefault(); runAction("redo"); }
     else if (e.key === "a" && document.activeElement === $("list")) {
       e.preventDefault();
-      if (state.view.kind === "contacts") people.markAll(); else if (state.view.kind === "files") files.markAll(); else markRange(0, state.messages.length - 1);
+      if (state.view.kind === "contacts") people.markAll(); else if (state.view.kind === "files") files.markAll(); else if (state.view.kind === "rules") ruleview.markAll(); else markRange(0, state.messages.length - 1);
     }
     return;
   }
+  // Alt+↑ and Alt+↓ move the rules selected up and down the list, Alt+Home and Alt+End to its top and bottom
+  if (state.view.kind === "rules" && e.altKey && ["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key) && ruleview.onKey(e)) return;
   // Alt with a letter belongs to the browser and the system. A symbol command may need Option
   // (macOS) or AltGr (many European layouts) to type, so it still counts.
   if (e.altKey && !SYMBOL_KEYS.has(e.key)) return;
@@ -2759,10 +3004,12 @@ function onKey(e) {
     if (e.key === "f") { e.preventDefault(); $("folder-filter").focus(); state.kbFolder = -1; return; }
     if (e.key === "*") { e.preventDefault(); openStarred(); return; }
     if (e.key === "c") { e.preventDefault(); openContacts(); return; }
+    if (e.key === "r") { e.preventDefault(); openRules(); return; }
     return;
   }
   if (state.view.kind === "files" && files.onKey(e)) return;
   if (state.view.kind === "contacts" && people.onKey(e)) return;
+  if (state.view.kind === "rules" && ruleview.onKey(e)) return;
   switch (e.key) {
     case "j": case "ArrowDown": e.preventDefault(); select(state.selected + 1); break;
     case "k": case "ArrowUp": e.preventDefault(); select(state.selected - 1); break;
@@ -2857,6 +3104,7 @@ function wireSettings() {
       if (!(await compose.close(true))) return;
       try { await api.signOut(); } catch (e) { handleError(e, "sign out"); return; }
       await contacts.clear().catch(() => {});
+      await rulerun.clear();
       await symbols.forget();
       await chrome.storage.local.remove(CONTACTS_AFTER).catch(() => {});
       await files.clear();
@@ -2947,6 +3195,8 @@ async function poll() {
   polling = true; lastPoll = Date.now();
   try {
     await loadFolders(true);
+    // rules file new mail before the list is refreshed for it, unless they take a while
+    await Promise.race([rulerun.arrived(), pause(4000)]);
     await actOnChanges();
   } catch (e) { handleError(e, "poll", { quiet: true }); }
   finally { polling = false; }
@@ -3142,6 +3392,7 @@ async function startUp() {
     await openFolder(inboxId());
     noteMissed();
     syncContacts();
+    refreshOwn().then(() => rulerun.start()).catch(e => console.error("rules", e));
   } catch (e) { if (e instanceof api.NotSignedIn) showSignIn(e); else showStartError(e); }
   checkUpdate().catch(() => {});
 }
@@ -3285,6 +3536,54 @@ function importContacts(replace) {
   };
   pick.click();
 }
+// ---------- Rules to a file and from one ----------
+// The sidebar's Rules row has the same menu: Export writes the rules to a JSON file (rules.js), a
+// backup the user is not expected to read; Import and merge takes the file's rules in place of
+// those with the same id and adds the rest; Import and replace makes the list the file's, so it asks
+// first. Each can be undone as one step. A rule whose folders are not found comes in off. The
+// rules selected in Rules can be exported on their own (ids).
+async function exportRules(ids = null) {
+  try {
+    const text = await rulerun.exportText(ids), day = new Date();
+    const name = `baltazar-rules-${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}.json`;
+    const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([text], { type: "application/json;charset=utf-8" })), download: name });
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    const n = ids ? ids.length : (await rulerun.list()).length;
+    status(`exported ${plural(n, "rule")} to ${name}`);
+  } catch (e) { handleError(e, "export"); }
+}
+function importRules(replace) {
+  const pick = Object.assign(document.createElement("input"), { type: "file", accept: ".json,application/json" });
+  pick.onchange = async () => {
+    const file = pick.files[0]; if (!file) return;
+    const named = noBidi(file.name);
+    try {
+      if (file.size > IMPORT_MAX) { notify(`${named} is too large to be a rules file.`, { info: true }); return; }
+      const text = await file.text(), read = rules.parseFile(text);
+      if (read.fatal) { notify(`${named} was not imported: ${read.fatal}.`, { info: true }); return; }
+      if (replace && !confirm(`Replace your ${plural((await rulerun.list()).length, "rule")} with the ${plural(read.rules.length, "rule")} in ${named}? Rules that are not in the file are removed. Undo (z) puts the list back as it is now.`)) return;
+      const r = await rulerun.importText(text, { replace, name: named });
+      if (r.fatal) { notify(`${named} was not imported: ${r.fatal}.`, { info: true }); return; }
+      if (r.entry) pushUndo(r.entry);
+      const c = r.counts, said = [[c.added, "added"], [c.changed, "changed"], [c.removed, "removed"]].filter(x => x[0]).map(x => `${x[0].toLocaleString()} ${x[1]}`).join(", ");
+      const what = `${replace ? "replaced the rules with" : "merged"} ${named}: ${said || "nothing to change, the rules already say what it says"}`;
+      const extra = [r.off ? `${plural(r.off, "rule")} came in switched off: a folder ${r.off === 1 ? "it names" : "they name"} is not here; choose another and switch ${r.off === 1 ? "it" : "them"} on.` : "",
+        r.sends ? `${plural(r.sends, "rule")} that ${r.sends === 1 ? "forwards or replies came" : "forward or reply came"} in switched off: switch ${r.sends === 1 ? "it" : "them"} on in Rules once ${r.sends === 1 ? "it says" : "they say"} what you want.` : "",
+        r.errors.length ? `${plural(r.errors.length, "entry")} could not be read.` : ""].filter(Boolean).join(" ");
+      if (extra) notify(`${what[0].toUpperCase()}${what.slice(1)}. ${extra}`, { info: true }); else status(what);
+      if (ruleview.isShown()) ruleview.reload();
+    } catch (e) { handleError(e, "import"); }
+  };
+  pick.click();
+}
+$("rules-link").oncontextmenu = e => {
+  e.preventDefault();
+  openMenu(e.clientX, e.clientY, [["export", "Export...", "", "Write every rule to a file, to keep as a backup"], null,
+    ["merge", "Import and merge...", "", "Take a file's rules in place of the same ones here, and add its others"],
+    ["replace", "Import and replace...", "", "Make the rules what a file says: rules that are not in it are removed"]],
+  a => a === "export" ? exportRules() : importRules(a === "replace"));
+};
 $("contacts-link").oncontextmenu = e => {
   e.preventDefault();
   openMenu(e.clientX, e.clientY, [["export", "Export...", "", "Write every contact to a text file, a contact a line"], null,
@@ -3323,6 +3622,19 @@ viewer.init({ thumb: api.thumbnail, bytes: api.partBytes, docPages: api.docPages
 files.init(filesHooks);
 people.init(peopleHooks);
 $("contacts-link").onclick = () => openContacts();
+rulerun.init({
+  account: () => $("account").textContent, signedIn: () => state.signedIn, folders: () => state.folders, me: () => ownAddresses,
+  setFlagRows, moveRows, labelRows, inTurn, undoable: pushUndo, status, statusQuietly, notify, setNewMail,
+  about: m => aboutMessages([m], 1, "").trim(), touchedSince,
+  quotable: body => inlineImages(cleanHtml(body.html, body), body), scheduleSend, failed: (e, what) => handleError(e, what, { quiet: true }),
+});
+ruleview.init({
+  menu: openMenu, pickFolder, status, leave: () => openBack(state.view.back), goTo: m => goToMessage(m, m.headers?.from?.[0]?.email || null),
+  date: fmtDate, trash: TRASH_ICON, folderName, undoable: pushUndo, confirm: text => confirm(text),
+  textMode: () => !!settings.rulesText, setTextMode: on => { settings.rulesText = !!on; saveSettings(); }, mine: ref => rules.resolve(ref, state.folders), labels: !!api.label,
+  exportRules,
+});
+$("rules-link").onclick = () => openRules();
 // Ctrl+wheel over a contact's recent messages zooms them, not the tab.
 $("person").addEventListener("wheel", e => { if (e.ctrlKey && e.target.closest?.(".p-recent")) { e.preventDefault(); zoomContact(e.deltaY < 0 ? 1 : -1); } }, { passive: false });
 $("toolbar").onclick = e => { const b = e.target.closest("button[data-act]"); if (b && !b.disabled) runAction(b.dataset.act); };

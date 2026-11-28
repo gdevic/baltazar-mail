@@ -128,7 +128,9 @@ function multipart(subtype, parts, type = null) {
 
 // ---------- the message ----------
 // m: { from, replyTo, to, cc, bcc: [{ name, email }], subject, date, messageId, inReplyTo, references,
-//   html | text, inline: [{ file, contentId }], files: File[], extra: [{ name, type, bytes }] }
+//   html | text, inline: [{ file, contentId }], files: File[], extra: [{ name, type, bytes }], auto }
+// auto: "auto-replied" or "auto-generated" for a message a rule sends by itself (RFC 3834), so the
+// recipient's own automatic replies leave it alone.
 // Returns the message bytes. A plain or HTML body alone, with its inline images in a related
 // entity, and with files in a mixed one.
 export async function build(m) {
@@ -146,6 +148,7 @@ export async function build(m) {
   headers.push(`Message-ID: <${m.messageId || `${crypto.randomUUID()}@baltazar-mail`}>`);
   if (m.inReplyTo) headers.push(`In-Reply-To: ${m.inReplyTo}`);
   if (m.references) headers.push(`References: ${String(m.references).replace(/\s+/g, `${CRLF} `)}`);
+  if (m.auto === "auto-replied" || m.auto === "auto-generated") headers.push(`Auto-Submitted: ${m.auto}`);
   headers.push("MIME-Version: 1.0");
   return enc.encode(headers.join(CRLF) + CRLF + body);
 }

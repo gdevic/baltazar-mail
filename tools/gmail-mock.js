@@ -65,8 +65,9 @@ function createGmail(opts = {}) {
   const record = r => { state.history.push({ id: String(state.nextHistory++), ...r }); state.profile.historyId = String(state.nextHistory - 1); };
 
   // A message with an HTML body, an inline cid image, files, and the headers a client reads.
-  // inline: the text's own images [{ name, type, bytes, cid }], in place of the one picture
-  function addMessage({ id, labels, subject, from, to = "Me <me@gmail.com>", cc = "Other <o@x.com>", date = now, html, files = [], inline = null, inReplyTo = null, messageId = null, hostile = "", threadId = null }) {
+  // inline: the text's own images [{ name, type, bytes, cid }], in place of the one picture;
+  // extra: headers besides [{ name, value }] (List-Id, Precedence and the like)
+  function addMessage({ id, labels, subject, from, to = "Me <me@gmail.com>", cc = "Other <o@x.com>", date = now, html, files = [], inline = null, inReplyTo = null, messageId = null, hostile = "", threadId = null, extra = [] }) {
     const inlineId = `${id}-pic@x`;
     const bodyHtml = html ?? `<p>Body of <b>${id}</b></p><img src="cid:${inlineId}">${SPACER}${CARD}${hostile}`;
     const att = (partId, f, extra = {}) => {
@@ -83,9 +84,11 @@ function createGmail(opts = {}) {
       { name: "Subject", value: subject }, { name: "From", value: from }, { name: "To", value: to }, ...(cc ? [{ name: "Cc", value: cc }] : []),
       { name: "Message-ID", value: messageId || `<${id}@x.com>` }, { name: "Date", value: new Date(date * 1000).toUTCString() },
       ...(inReplyTo ? [{ name: "In-Reply-To", value: inReplyTo }, { name: "References", value: inReplyTo }] : []),
+      ...extra,
     ];
     state.messages.set(id, { id, threadId: threadId || `t-${id}`, labelIds: labels, snippet: "snip", internalDate: String(date * 1000), sizeEstimate: 1000 + bodyHtml.length,
-      payload: { partId: "", mimeType: "multipart/mixed", filename: "", headers, body: { size: 0 }, parts } });
+      // multipart/mixed is how mail with files is sent; without, the text and its pictures alone
+      payload: { partId: "", mimeType: files.length ? "multipart/mixed" : "multipart/related", filename: "", headers, body: { size: 0 }, parts } });
     return state.messages.get(id);
   }
   state.addMessage = addMessage;
@@ -158,13 +161,14 @@ function createGmail(opts = {}) {
     return ok({ messages: page.map(m => ({ id: m.id, threadId: m.threadId })), resultSizeEstimate: all.length, ...(at + max < all.length ? { nextPageToken: `p${at + max}` } : {}) });
   }
 
-  // Strips a message to the fields a request named (format=metadata/minimal, fields=...).
+  // Strips a message to the fields a request named (format=metadata/minimal, fields=...); metadata
+  // without metadataHeaders gives them all, as Gmail does.
   function view(m, q) {
     const fields = q.get("fields") || "";
     if (q.get("format") === "minimal") return { id: m.id, threadId: m.threadId, labelIds: m.labelIds, snippet: m.snippet, internalDate: m.internalDate, sizeEstimate: m.sizeEstimate };
     const strip = p => { const out = { partId: p.partId, mimeType: p.mimeType, filename: p.filename, headers: p.headers, body: { size: p.body.size, ...(p.body.attachmentId ? { attachmentId: p.body.attachmentId } : {}), ...(fields.includes("payload)") || fields === "" || fields.includes("payload") && !fields.includes("body/size") ? (p.body.data ? { data: p.body.data } : {}) : {}) } }; if (p.parts) out.parts = p.parts.map(strip); return out; };
     const payload = strip(m.payload);
-    if (q.get("format") === "metadata") { const wanted = q.getAll("metadataHeaders").map(x => x.toLowerCase()); return { id: m.id, threadId: m.threadId, labelIds: m.labelIds, internalDate: m.internalDate, sizeEstimate: m.sizeEstimate, payload: { mimeType: m.payload.mimeType, headers: m.payload.headers.filter(h => wanted.includes(h.name.toLowerCase())) } }; }
+    if (q.get("format") === "metadata") { const wanted = q.getAll("metadataHeaders").map(x => x.toLowerCase()); return { id: m.id, threadId: m.threadId, labelIds: m.labelIds, internalDate: m.internalDate, sizeEstimate: m.sizeEstimate, payload: { mimeType: m.payload.mimeType, headers: wanted.length ? m.payload.headers.filter(h => wanted.includes(h.name.toLowerCase())) : m.payload.headers } }; }
     return { id: m.id, threadId: m.threadId, labelIds: m.labelIds, snippet: m.snippet, internalDate: m.internalDate, sizeEstimate: m.sizeEstimate, payload };
   }
 
