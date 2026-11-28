@@ -878,14 +878,16 @@ const { launch, watchdog, viewerKey } = require("./harness");
     f.left = await listed();
     const n2 = calls.length;
     await showFiles("Projects");
-    f.again = { ticked: await box.isChecked(), query: lists(n2)[0] || "" };
+    // the files' search among the lists asked for since (a list of the folder left may still come in)
+    const filesQuery = since => lists(since).find(q => /has:attachment/.test(q)) || "";
+    f.again = { ticked: await box.isChecked(), query: filesQuery(n2) };
     // a reload opens the Inbox's messages, and the choice is still kept; unticked, it is not
     await page.reload(); await page.waitForSelector("#rows .row", { timeout: 15000 });
     f.reloaded = await listed();
     const n3 = calls.length;
     await showFiles("Projects");
     f.reloaded.ticked = await box.isChecked();
-    f.reloaded.query = lists(n3)[0] || "";
+    f.reloaded.query = filesQuery(n3);
     await box.click(); await page.waitForTimeout(800);
     f.unticked = await page.evaluate(async () => (await chrome.storage.local.get("folderFiles")).folderFiles);
   }
