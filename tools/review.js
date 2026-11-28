@@ -3014,7 +3014,7 @@ scenario("an away reply goes once to each sender, never to a mailing list, and w
   expect(r.second.length === 1 && /less than 4 days ago/.test(r.second[0][1]) && r.sends === 1, "a second message from the same sender gets no reply: " + JSON.stringify([r.second, r.sends]));
 }, { settings: { pollSec: 600, undoSendSec: 0 } });
 
-scenario("a search becomes a rule: Make a rule beside its title makes one from its words, and a contact's page makes one for the address", async (h, expect) => {
+scenario("a search becomes a rule: Make a rule beside its title makes one from its words, and a contact's menu makes one for the address", async (h, expect) => {
   const { page } = h, r = {};
   await page.locator("#search").fill("from:s2@x.com subject:Subject");
   await page.keyboard.press("Enter");
@@ -3030,11 +3030,12 @@ scenario("a search becomes a rule: Make a rule beside its title makes one from i
   await page.waitForSelector("#p-rows .prow");
   await page.locator("#p-rows .prow").first().click();
   await (await menuItem(page, page.locator("#p-rows .prow").first(), "rule")).item.click();
-  await page.waitForSelector("#rule .ru-card");
+  // the editor shows the rule made for the contact, not the search's still drawn there
+  await page.waitForFunction(() => /^When new mail arrives in Inbox, if it is from /.test(document.querySelector("#rule .ru-sentence")?.textContent || ""), null, { timeout: 8000 }).catch(() => {});
   r.contact = await sentence(page);
   expect(!/Make a rule/.test(r.title) && /^Search: from:s2@x\.com subject:Subject$/.test(r.search.rows.at(-1) || "") && /^When new mail arrives in Inbox, if the sender has "s2@x\.com" and the subject has "Subject", do nothing yet\.$/.test(r.search.sentence), "a search's words become the rule's conditions: " + JSON.stringify(r));
   expect(r.hidden, "a folder's list has no Make a rule: " + JSON.stringify(r.hidden));
-  expect(/^When new mail arrives in Inbox, if it is from \S+@\S+, move it to a folder you choose\.$/.test(r.contact), "a contact's page makes a rule for the address: " + JSON.stringify(r.contact));
+  expect(/^When new mail arrives in Inbox, if it is from \S+@\S+, move it to a folder you choose\.$/.test(r.contact), "a contact's menu makes a rule for the address: " + JSON.stringify(r.contact));
 }, { settings: { pollSec: 600 } });
 
 scenario("keys in Rules: n makes a rule, Space switches it, Alt+arrows order the list, Del deletes and z brings it back", async (h, expect) => {
