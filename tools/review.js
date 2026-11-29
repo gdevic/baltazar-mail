@@ -3073,7 +3073,7 @@ scenario("a search becomes a rule: Make a rule beside its title makes one from i
   await page.locator("#p-rows .prow").first().click();
   await (await menuItem(page, page.locator("#p-rows .prow").first(), "rule")).item.click();
   // the editor shows the rule made for the contact, not the search's still drawn there
-  await page.waitForFunction(() => /^When new mail arrives in Inbox, if it is from /.test(document.querySelector("#rule .ru-sentence")?.textContent || ""), null, { timeout: 8000 }).catch(() => {});
+  await page.waitForFunction(() => /^When new mail arrives in Inbox, if it is from \S+@\S+, move it to /.test(document.querySelector("#rule .ru-sentence")?.textContent || ""), null, { timeout: 8000 }).catch(() => {});
   r.contact = await sentence(page);
   expect(!/Make a rule/.test(r.title) && /^Search: from:s2@x\.com subject:Subject$/.test(r.search.rows.at(-1) || "") && /^When new mail arrives in Inbox, if it is from s2@x\.com and the subject has "Subject", do nothing yet\.$/.test(r.search.sentence), "a search's words become the rule's conditions: " + JSON.stringify(r));
   expect(r.hidden, "a folder's list has no Make a rule: " + JSON.stringify(r.hidden));
