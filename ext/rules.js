@@ -141,9 +141,10 @@ function reader(errors) {
     return { value: raw, quoted: /^["/{]|^[=@]"/.test(raw), end: j, term: { raw, at: i, end: j } };
   };
 }
-// and, or and not are operators in any case here; quoted, they are words.
+// and, or and not are operators in any case here; quoted, they are words. size: is how other mail
+// apps write a size, and no field is near enough to guess.
 const langFor = errors => ({ fields: WORDS, dotted: new Set(["header"]), value: reader(errors), ops: w => /^(and|or|not)$/i.test(w) ? w.toUpperCase() : null,
-  say: (at, end, text) => errors.push({ at, end, text }) });
+  hints: { size: "for size, write larger:2MB or smaller:100KB" }, say: (at, end, text) => errors.push({ at, end, text }) });
 
 // The characters of a written value, each with whether it was taken as it is (a backslash before
 // it): a quoted value without its quotes, or a word.

@@ -68,7 +68,7 @@ for (const [text, canon, tree] of GOLDEN) {
 // What does not read says where, and is never repaired: a slip read as something else could widen a rule.
 const errs = [["is:bogus", 3, /is:bogus is not a condition/], ['"unclosed', 0, /quote is not closed/], ["subject:/x", 8, /not closed with \//], ["older:3q", 6, /not an age/],
   ["header:x", 7, /needs the header's name/], ["=x", 0, /cannot take "is"/], ["sender:boss", 7, /takes people/], ["from:{}", 5, /names nothing/], ["subject:/a/g", 8, /only the flag i/],
-  ["a form:alex", 2, /^form: is not a field; did you mean from:\?$/], ["re: hi", 0, /^re: is not a field; to look for the text, put it in quotes$/], ["subject: hello", 0, /needs its value right after the colon/],
+  ["a form:alex", 2, /^form: is not a field; did you mean from:\?$/], ["re: hi", 0, /^re: is not a field; to look for the text, put it in quotes$/], ["size:>2MB", 0, /^size: is not a field; for size, write larger:2MB or smaller:100KB$/], ["subject: hello", 0, /needs its value right after the colon/],
   ["(a OR b c", 0, /this \( is not closed/], ["a b) c", 3, /this \) closes nothing/], ["a OR", 2, /OR needs something after it/], ["or a", 0, /or needs something before it/],
   ["from:x and", 7, /and needs something after it/], ["a not", 2, /not needs something after it/], ["a ()", 2, /the parentheses hold nothing/], ["from.x:y", 0, /only header\. takes a name/],
   ["me:to", 3, /to:me, cc:me, -tocc:me/], ["larger:2XB", 7, /not a size/], ["size:>2MB", 0, /size: is not a field/], ["filetype:*", 9, /a \* alone matches everything/],

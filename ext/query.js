@@ -25,8 +25,10 @@ export const RULE_FIELDS = [...SEARCH_FIELDS, "cc", "tocc", "recipient", "replyt
 // quoted, term } (term: what the term node carries besides, such as the value as written), or
 // null to read it as the search does; ops(word): the operator a word is (AND, OR, NOT) or null;
 // say(at, end, text): when given, what the search reads past (a field not known, a parenthesis
-// not closed, an operator joining nothing) is said, not repaired; others: fields of the other
-// language, whose terms are marked (other) so that check() says where they belong.
+// not closed, an operator joining nothing) is said, not repaired; hints: for a word that is not a
+// field but is often written as one, what to write instead (said in place of a guess); others:
+// fields of the other language, whose terms are marked (other) so that check() says where they
+// belong.
 export const SEARCH = { fields: new Set(SEARCH_FIELDS), dotted: new Set(), value: null, others: new Set(RULE_FIELDS.filter(f => !SEARCH_FIELDS.includes(f))) };
 const CAPITALS = w => /^(AND|OR|NOT)$/.test(w) ? w : null;
 export const CAP = 500;          // messages fetched per native query of a compound search
@@ -74,7 +76,10 @@ function tokenize(s, lang = SEARCH) {
     } else if (m && say && s.slice(i + m[0].length, i + m[0].length + 2) !== "//") {      // not http://...
       const end = i + m[0].length;
       if (lang.fields.has(base)) say(at, end, `${m[0]} is not a field: only ${[...lang.dotted].map(f => `${f}.`).join(", ")} takes a name after a dot`);
-      else { const guess = near(base, [...lang.fields]); say(at, end, `${m[0]} is not a field; ${guess ? `did you mean ${guess}:?` : "to look for the text, put it in quotes"}`); }
+      else {
+        const hint = lang.hints?.[base], guess = hint ? null : near(base, [...lang.fields]);
+        say(at, end, `${m[0]} is not a field; ${hint || (guess ? `did you mean ${guess}:?` : "to look for the text, put it in quotes")}`);
+      }
     } else if (m && filled && m[2] === undefined && lang.others?.has(base)) other = base;
     if (s[i] === "(") {          // -( ... ) negates a group, field:( ... ) applies to its terms
       if (neg) out.push({ k: "NOT", at, end: at + 1, text: "-" });
