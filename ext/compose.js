@@ -2,7 +2,7 @@ import * as api from "./api.js";
 import { sniffImage, dataUrl } from "./bytes.js";
 import * as contacts from "./contacts.js";
 import { inlineStyles } from "./quotestyle.js";
-import { esc, noBidi } from "./text.js";
+import { esc, inertHtml, noBidi } from "./text.js";
 import * as symbols from "./symbols.js";
 
 // Compose panel: new message, reply, reply all, forward, or editing a draft.
@@ -1029,7 +1029,7 @@ function keepShown(root) {
 function insertSafe(html) { exec("insertHTML", editorSafe(html, { images: draft.images })); }
 
 function editorSafe(html, { images = true } = {}) {
-  const frag = globalThis.DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true, SANITIZE_NAMED_PROPS: true,
+  const frag = globalThis.DOMPurify.sanitize(inertHtml(html), { RETURN_DOM_FRAGMENT: true, SANITIZE_NAMED_PROPS: true,
     FORBID_TAGS: ["style", "link", "meta", "form", "input", "button", "textarea", "select", "option"], FORBID_ATTR: ["id", "name", "ping"] });
   for (const el of frag.querySelectorAll("[class]")) {
     const keep = [...el.classList].filter(c => KEEP_CLASSES.has(c));
@@ -1055,7 +1055,7 @@ function editorSafe(html, { images = true } = {}) {
 // mail quotes, nested quotes nested. The HTML source's own line breaks and indentation are not
 // text, outside pre.
 function toText(html) {
-  const doc = new DOMParser().parseFromString(html, "text/html");
+  const doc = new DOMParser().parseFromString(inertHtml(html), "text/html");
   doc.querySelectorAll("style, script").forEach(e => e.remove());
   const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
   for (let n = walk.nextNode(); n; n = walk.nextNode()) if (!n.parentElement?.closest("pre")) n.data = n.data.replace(/\s+/g, " ");

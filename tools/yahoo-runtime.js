@@ -1038,13 +1038,14 @@ const { launch, watchdog, viewerKey } = require("./harness");
   expect(k.closed && k.status === "message saved to Drafts" && k.noticeAfter === "" && k.savedSubject === "Keep me", "successful save closes composer and clears the notice: " + JSON.stringify(k));
   expect(results.clickAway.composerHidden && results.clickAway.readerText.startsWith("Body of") && results.clickAway.draftSaved, "click-away saves draft and shows message: " + JSON.stringify(results.clickAway));
   {
-    const a = results.awake, ours = `chrome-extension://${extId}/`;
-    expect(a.locks.length === 1 && /^awake-[0-9a-f-]{36}$/.test(a.locks[0]) && a.before.checked && a.before.status === "Kept awake: the browser has not put this tab to sleep in the last 7 days." && a.before.how === "Browser's own setting" && !a.before.steps && a.before.lead.startsWith("The browser has a list") && a.before.refolded,
+    // Edge is told by name, with a line more: a button that opens its own settings page
+    const a = results.awake, ours = `chrome-extension://${extId}/`, edge = process.env.TEST_BROWSER === "msedge";
+    expect(a.locks.length === 1 && /^awake-[0-9a-f-]{36}$/.test(a.locks[0]) && a.before.checked && a.before.status === "Kept awake: the browser has not put this tab to sleep in the last 7 days." && a.before.how === "Browser's own setting" && !a.before.steps && a.before.lead.startsWith(edge ? "Edge has a list" : "The browser has a list") && a.before.refolded,
       "the signed-in tab holds a lock of its own, and Settings says it has stayed awake and keeps the browser's own setting at hand: " + JSON.stringify(a));
     expect(!a.brief.sleeps.length && !a.brief.noted, "a sleep of a moment is not recorded: " + JSON.stringify(a.brief));
     expect(a.long.sleeps.length === 1 && a.long.sleeps[0][2] === true && Math.round(a.long.sleeps[0][1] / 60e3) === 180 && a.long.noted && a.long.info === 1 &&
       a.long.notice === "The browser put this tab to sleep for 3 h, so mail was not checked. What to do", "a long sleep under the lock is recorded and told in a notice: " + JSON.stringify(a.long));
-    expect(a.told.settings && !a.told.notice && a.told.status === "The browser still put this tab to sleep once in the last 7 days, for 3 h." && a.told.how === "How to stop that" && a.told.expanded === "true" && a.told.address === ours && a.told.lines === 2 && a.told.open === 0 &&
+    expect(a.told.settings && !a.told.notice && a.told.status === "The browser still put this tab to sleep once in the last 7 days, for 3 h." && a.told.how === "How to stop that" && a.told.expanded === "true" && a.told.address === ours && a.told.lines === (edge ? 3 : 2) && a.told.open === (edge ? 1 : 0) &&
       a.told.copied === "Copied " + ours && a.told.folded, "the notice leads to Settings, which gives this copy's address to add: " + JSON.stringify(a.told));
     expect(a.again.count === 2 && !a.again.notice && a.again.status === "The browser still put this tab to sleep 2 times in the last 7 days, for 3 h at the longest.", "a second sleep is counted and not told again: " + JSON.stringify(a.again));
     expect(!a.off.locks.length && a.off.saved === false && a.off.status === "The browser put this tab to sleep 2 times in the last 7 days, for 3 h at the longest." && a.off.how === "Browser's own setting" && a.on.locks === 1,

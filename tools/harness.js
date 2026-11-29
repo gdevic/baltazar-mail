@@ -1,7 +1,8 @@
 // Mocked mail services for the browser suites: launches Chromium with the real extension, answers
 // every endpoint the app uses from invented mail, and refuses every other host. launch() builds
 // and loads the Yahoo extension against a mocked Yahoo; launch({ provider: "gmail" }) the Gmail
-// extension against the Gmail of gmail-mock.js.
+// extension against the Gmail of gmail-mock.js. TEST_BROWSER=msedge (or chrome) runs a suite in
+// that installed browser instead of Playwright's Chromium, which can lag behind what users run.
 const { chromium } = require("playwright");
 const path = require("path");
 const fs = require("fs");
@@ -51,7 +52,7 @@ async function launch(opts = {}) {
   // No host outside the mocks resolves, so nothing can reach the real network. Focus that a
   // cross-origin frame (the sandboxed preview) takes without a click in it is blocked, as the
   // browsers the extension runs in block it; the build the tests use allows it otherwise.
-  const ctx = await chromium.launchPersistentContext(profile, { channel: "chromium", headless: true,
+  const ctx = await chromium.launchPersistentContext(profile, { channel: process.env.TEST_BROWSER || "chromium", headless: true,
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
       "--enable-blink-features=BlockingFocusWithoutUserActivation"] });
   const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent("serviceworker");

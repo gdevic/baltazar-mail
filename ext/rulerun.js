@@ -21,7 +21,7 @@ import * as R from "./rules.js";
 import { nativeQuery } from "./query.js";
 import * as contacts from "./contacts.js";
 import * as compose from "./compose.js";
-import { noBidi, plural } from "./text.js";
+import { inertHtml, noBidi, plural } from "./text.js";
 
 // What a run may read: the newest messages it looks at (scan), and beyond their rows the messages
 // whose headers and whose text it reads; a provider whose requests cost quota names less
@@ -263,7 +263,7 @@ export function noteFiled(ids) {
 }
 
 // ---------- what a run reads ----------
-const htmlText = html => new DOMParser().parseFromString(html || "", "text/html").body?.textContent || "";
+const htmlText = html => new DOMParser().parseFromString(inertHtml(html), "text/html").body?.textContent || "";
 // A message left unchecked by a run's limit, checked at the next run (again).
 const later = text => Object.assign(new Error(`not checked: ${text}`), { again: true });
 // What a match may load for a message, once per run whatever rules ask (local: the sender's place

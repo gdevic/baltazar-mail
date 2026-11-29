@@ -12,7 +12,7 @@ import * as contactsFile from "./contactsfile.js";
 import { parse, check, nativeQuery, evaluate, describe, CAP } from "./query.js";
 import * as update from "./update.js";
 import { darkenHtml, PAGE as DARK } from "./darken.js";
-import { attr, esc, noBidi, plural } from "./text.js";
+import { attr, esc, inertHtml, noBidi, plural } from "./text.js";
 import { cleanLink } from "./links.js";
 import { isTracker } from "./pixels.js";
 import * as history from "./history.js";
@@ -1272,7 +1272,7 @@ purify.addHook("afterSanitizeAttributes", node => {
 // body: the api.body result the HTML belongs to, none for an HTML attachment.
 function cleanHtml(html, body = null) {
   cleaning = { links: settings.links === "clean", body };
-  try { return purify.sanitize(html, { FORCE_BODY: true, FORBID_TAGS: ["form", "input", "button", "textarea", "select", "option"], FORBID_ATTR: ["ping"], ADD_ATTR: ["target"] }); }
+  try { return purify.sanitize(inertHtml(html), { FORCE_BODY: true, FORBID_TAGS: ["form", "input", "button", "textarea", "select", "option"], FORBID_ATTR: ["ping"], ADD_ATTR: ["target"] }); }
   finally { cleaning = null; }
 }
 
