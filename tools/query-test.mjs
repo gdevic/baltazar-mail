@@ -1,7 +1,7 @@
 // Unit test for ext/query.js with the Yahoo dialect against a fake server with Yahoo's measured
 // semantics: keyword terms OR together, field filters AND with them, negated keywords/senders are
 // rejected, id:(...) ANDs with everything. node tools/query-test.mjs
-import { parse, nativeQuery as native, evaluate as evaluateWith, describe, CAP } from "../ext/query.js";
+import { parse, nativeQuery as native, evaluate as evaluateWith, describe, check as checkTerms, CAP } from "../ext/query.js";
 import { createRequire } from "node:module";
 createRequire(import.meta.url)("./build.js").build("yahoo");
 const { dialect } = await import("../dist/baltazar-mail-yahoo/api.js");
@@ -60,6 +60,12 @@ check("colon word", nativeQuery(parse("http://x.com")), 'keyword:"http://x.com"'
 // the rules' language (rules.js) adds fields with a dot (header.x-mailer:) and value forms; the search's own has neither
 check("a dotted word is no field in search", JSON.stringify(parse("header.x:y from.x:y")), JSON.stringify({ t: "and", kids: [{ t: "term", field: null, value: "header.x:y", phrase: false }, { t: "term", field: null, value: "from.x:y", phrase: false }] }));
 check("search terms carry nothing more", JSON.stringify(parse('from:a "b c" -/x/ {y}')), JSON.stringify({ t: "and", kids: [{ t: "term", field: "from", value: "a", phrase: false }, { t: "term", field: null, value: "b c", phrase: true }, { t: "not", kid: { t: "term", field: null, value: "/x/", phrase: false } }, { t: "term", field: null, value: "{y}", phrase: false }] }));
+// a field of the rules' language is refused with where it belongs, not searched as text; quoted, it is text
+const refused = s => { try { checkTerms(parse(s), dialect); return null; } catch (e) { return e.message; } };
+check("a rule's field in a search", [refused("bob cc:sam"), refused("-larger:2MB"), refused("to:me"), refused('"cc:sam"'), refused("re:hello")],
+  ["cc: is a field of rules; a search takes from: to: subject: has: is: after: before:", "larger: is a field of rules; a search takes from: to: subject: has: is: after: before:", null, null, null]);
+// the search reads past what the rules' language says: a space after a field, a stray parenthesis
+check("a search is not strict", [describe(parse("from: alex")), describe(parse("a b) c")), describe(parse("form:x OR"))], ["from: AND alex", "(a AND b) AND c", "form:x"]);
 check("dates", nativeQuery(parse("after:2026/1/5 alex")), "after:2026-01-05 keyword:alex");
 check("not after", nativeQuery(parse("-after:2026-01-05 alex")), "before:2026-01-05 keyword:alex");
 

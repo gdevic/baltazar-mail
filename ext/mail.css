@@ -60,19 +60,22 @@ body.dragging iframe { pointer-events: none; }
 #search-scope.hidden { display: none; }
 #search-help-btn { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--fg3); font-size: calc(11 * var(--fu)); font-weight: 600; line-height: 16px; padding: 0; cursor: pointer; margin-right: 2px; }
 #search-help-btn:hover, #search-help-btn.on { color: var(--fg); border-color: var(--accent); }
-#search-help { position: fixed; z-index: 70; width: 560px; max-width: calc(100vw - 24px); background: var(--bg2); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 28px rgba(0,0,0,.35); padding: 12px 16px 10px; font-size: calc(12 * var(--fu)); }
-#search-help.hidden { display: none; }
-#search-help .sh-title { font-weight: 600; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: baseline; }
-#search-help .sh-title span { font-weight: 400; color: var(--fg3); font-size: calc(11 * var(--fu)); }
-#search-help table { border-collapse: collapse; width: 100%; }
-#search-help td { padding: 3px 0; vertical-align: top; border-top: 1px solid var(--line); }
-#search-help td:first-child { padding-right: 14px; white-space: nowrap; }
-#search-help td:last-child { color: var(--fg2); }
-#search-help code { font-family: var(--mono); font-size: calc(11.5 * var(--fu)); background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; color: var(--accent); }
-#search-help td:first-child code { cursor: pointer; }
-#search-help td:first-child code:hover { border-color: var(--accent); }
-#search-help .sh-notes { margin-top: 8px; color: var(--fg2); line-height: 1.5; }
-#search-help .sh-notes p { margin: 4px 0; }
+#lang-help { position: fixed; z-index: 70; width: 560px; max-width: calc(100vw - 24px); box-sizing: border-box; overflow-y: auto; background: var(--bg2); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 28px rgba(0,0,0,.35); padding: 12px 16px 10px; font-size: calc(12 * var(--fu)); }
+#lang-help[data-where="rules"] { width: 680px; }
+#lang-help.hidden { display: none; }
+#lang-help .lh-title { font-weight: 600; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: baseline; }
+#lang-help .lh-title span { font-weight: 400; color: var(--fg3); font-size: calc(11 * var(--fu)); }
+#lang-help table { border-collapse: collapse; width: 100%; }
+#lang-help th { padding: 8px 0 2px; text-align: left; color: var(--fg3); font-size: calc(10 * var(--fu)); font-weight: 600; letter-spacing: .5px; text-transform: uppercase; }
+#lang-help tr:first-child th { padding-top: 0; }
+#lang-help td { padding: 3px 0; vertical-align: top; border-top: 1px solid var(--line); }
+#lang-help td:first-child { padding-right: 14px; width: 45%; }
+#lang-help td:last-child { color: var(--fg2); }
+#lang-help code { font-family: var(--mono); font-size: calc(11.5 * var(--fu)); background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; color: var(--accent); }
+#lang-help td:first-child code { display: inline-block; margin: 1px 0; white-space: nowrap; cursor: pointer; }
+#lang-help td:first-child code:hover { border-color: var(--accent); }
+#lang-help .lh-notes { margin-top: 8px; color: var(--fg2); line-height: 1.5; }
+#lang-help .lh-notes p { margin: 4px 0; }
 .elsewhere { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 5px 8px; margin-top: 6px; font-size: calc(11 * var(--fu)); color: var(--fg2); background: var(--bg2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .elsewhere a, .else-link { color: var(--accent); text-decoration: none; font-size: calc(11 * var(--fu)); font-weight: 400; }
 .elsewhere a:hover, .else-link:hover { text-decoration: underline; }
@@ -353,7 +356,6 @@ input.ru-name { display: block; box-sizing: border-box; margin: -3px -5px; paddi
 .ru-sec label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .ru-hint { color: var(--fg3); font-size: calc(11 * var(--fu)); }
 .ru-group { display: flex; flex-direction: column; gap: 4px; }
-.ru-group:not(.root) { margin-left: 4px; padding: 4px 0 4px 10px; border-left: 2px solid var(--line); }
 .ru-gh { color: var(--fg2); }
 #rule select, #rule input:not([type=checkbox]), #rule textarea { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 3px; padding: 1px 4px; font: inherit; }
 #rule select:focus, #rule input:focus, #rule textarea:focus { outline: none; border-color: var(--sel-line); }
@@ -366,7 +368,14 @@ input.ru-name { display: block; box-sizing: border-box; margin: -3px -5px; paddi
 #rule button { font-size: calc(12 * var(--fu)); }
 .ru-adds { display: flex; gap: 14px; }
 .ru-add { font-size: calc(12 * var(--fu)); }
-#rule textarea.ru-text { width: 100%; font-family: var(--mono); font-size: calc(12 * var(--fu)); resize: vertical; }
+#rule textarea.ru-text { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: calc(12 * var(--fu)); line-height: 1.45; resize: vertical; overflow-y: auto; }
+.ru-sec h3 .ru-mode { margin-left: 10px; text-transform: none; letter-spacing: 0; vertical-align: 1px; }
+.ru-sec h3 .ru-mode button { font-size: calc(11 * var(--fu)); padding: 0 8px; }
+#rule .ru-help { margin-left: 6px; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--fg3); font-size: calc(11 * var(--fu)); font-weight: 600; line-height: 16px; text-transform: none; vertical-align: 1px; cursor: pointer; }
+#rule .ru-help:hover { color: var(--fg); border-color: var(--accent); }
+.ru-outline > div { padding-left: calc(var(--depth) * 16px); line-height: 1.5; }
+.ru-reads { display: flex; flex-direction: column; gap: 2px; color: var(--fg2); font-size: calc(12 * var(--fu)); }
+.ru-err[data-at] { cursor: pointer; }
 #rule textarea.ru-reply { flex: 1 1 100%; width: 100%; resize: vertical; }
 .ru-err { color: var(--accent); font-size: calc(12 * var(--fu)); }
 #rule .ru-found { padding: 2px 0 0; font-size: calc(12 * var(--fu)); }

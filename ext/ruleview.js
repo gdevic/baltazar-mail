@@ -52,9 +52,10 @@ const SHOWN_MAX = 60;            // names listed on the page of a large selectio
 // hooks: { menu(x, y, items, onPick), pickFolder(placeholder, onPick(folder)), status(msg),
 //   leave() (back to the view Rules was opened from), goTo(row-like { id, folder }) (a message
 //   shown in its folder), date(epoch seconds), trash (the trash bin as markup), folderName(f),
-//   undoable(entry), confirm(text), textMode() and setTextMode(on) (the editor's way of showing
-//   conditions, kept between sessions), mine(ref) (the folder a reference names), labels (the
-//   mail service has labels), exportRules(ids) (those rules written to a file) }
+//   undoable(entry), confirm(text), advanced() and setAdvanced(on) (conditions written as text,
+//   not chosen as rows: kept between sessions), grammar(anchor, pick(example)) (the language's
+//   help, its examples put in where pick says), mine(ref) (the folder a reference names), labels
+//   (the mail service has labels), exportRules(ids) (those rules written to a file) }
 let hooks = null;
 // list: the rules as rulerun.list answers them ({ rule, problems }); cur: the id of the rule under
 // the cursor; marked: the ids of the rules marked, anchor: where a Shift-click marks from;
@@ -124,8 +125,16 @@ export function init(h) {
   box.addEventListener("change", onEditorChange);
   box.addEventListener("focusout", e => { if (e.target.matches?.("[data-k]") && typing) commit(); });
   box.addEventListener("focusin", () => { st.inList = false; });
-  // Enter in a one-line box keeps what was typed (in a rule that is on, nothing typed is kept before)
-  box.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing && e.target.matches?.("input[data-k]") && typing) { e.preventDefault(); commit(); } });
+  // the language's help opens with the caret left where it is, for an example to go in there
+  box.addEventListener("mousedown", e => { if (e.target.closest("[data-help]")) e.preventDefault(); });
+  // Enter in a one-line box keeps what was typed (in a rule that is on, nothing typed is kept before);
+  // F1 in the conditions' text shows the language
+  box.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing && e.target.matches?.("input[data-k]") && typing) { e.preventDefault(); commit(); }
+    if (e.key === "F1" && e.target.matches?.("textarea.ru-text")) { e.preventDefault(); grammar(e.target); }
+  });
+  // the conditions' text, once left, is written in the standard form
+  box.addEventListener("focusout", e => { if (e.target.matches?.("textarea.ru-text")) tidy(e.target); });
 }
 
 export const isShown = () => st.shown;
@@ -396,7 +405,6 @@ async function act(what) {
     case "top": case "up": case "down": case "bottom": await arrange(rules.map(r => r.id), what); break;
     case "delete": await removeRules(rules); break;
     case "clear": clearMarks(); break;
-    case "text": hooks.setTextMode(!hooks.textMode()); page(true); break;
   }
 }
 // Run now: the rules given (as the list has them) on the folders they watch, or, when one of them
@@ -472,6 +480,7 @@ function page(force = false) {
   if (st.tested?.id !== x.rule.id) st.tested = null;
   box.innerHTML = cardHtml(x) + `<div class="ru-body">${whenHtml(st.draft)}${condsHtml("if")}${condsHtml("unless")}${thenHtml(st.draft)}${testHtml(x)}<div class="ru-sec ru-runs"><h3>Recent runs</h3><div class="ru-runs-list"><i>loading...</i></div></div></div><datalist id="ru-people"></datalist>`;
   paintHead(x);
+  box.querySelectorAll("textarea.ru-text").forEach(grow);
   restoreFocus(keep);
   runsHtml(x.rule.id);
 }
@@ -491,12 +500,11 @@ function paintHead(x) {
   if (cost) { const n = R.needs(r); cost.textContent = n.has("body") ? "Reading the text of each message it checks takes one request a message." : n.has("files") ? "Looking at attachments can read each message whole." : n.has("headers") ? "Reading each message's headers can take one request a message." : ""; }
 }
 function cardHtml(x) {
-  const r = x.rule, text = hooks.textMode();
+  const r = x.rule;
   return `<div class="ru-card"><div class="ru-top"><div class="ru-name" tabindex="0" data-r="rename" title="Rename (F2)">${esc(r.name)}</div>` +
     `<span class="ru-on" data-r="toggle" title="${r.on ? "Switch off" : "Switch on"} (Space)"><span class="rs${r.on ? " on" : ""}" role="switch" aria-checked="${r.on}" aria-label="On" tabindex="0"></span>${r.on ? "On" : "Off"}</span></div>` +
     `<div class="ru-sentence"></div><div class="ru-problems hidden" aria-live="polite"></div>` +
-    `<div class="p-actions"><button data-r="test" title="List the messages it would act on, changing nothing">Test</button><button data-r="run" title="${runTip([r])}">Run now...</button>` +
-    `<button data-r="text" title="${text ? "Show the conditions as rows to choose from" : "Write the conditions in the rule language, the search language with more"}">${text ? "Builder" : "Text"}</button></div></div>`;
+    `<div class="p-actions"><button data-r="test" title="List the messages it would act on, changing nothing">Test</button><button data-r="run" title="${runTip([r])}">Run now...</button></div></div>`;
 }
 // The page of several rules selected: what is most often done with them all (the right-click
 // menu has all of it), and their names.
@@ -532,7 +540,7 @@ function opSelect(c) {
   return `<select data-k="op">${opts.map(([v, t]) => `<option value="${v}"${v === cur ? " selected" : ""}>${t}</option>`).join("")}</select>`;
 }
 const SENDER_LABELS = { people: "someone you have written to", pinned: "a pinned contact", others: "in Others", hidden: "hidden", unknown: "not in Contacts" };
-const ME_LABELS = { only: "addressed only to me", to: "addressed to me (To)", cc: "copied to me (Cc)", none: "not addressed to me" };
+const ME_LABELS = { only: "addressed only to me" };
 const STATUS_LABELS = { unread: "unread", read: "read", starred: "starred" };
 const sizeUnit = v => v && v % 1048576 === 0 ? "MB" : "KB";
 const UNIT_MULT = { KB: 1024, MB: 1048576 };
@@ -549,29 +557,35 @@ function valueHtml(c) {
     case "folder": return `<button data-pick="cond" title="Choose the folder">${esc(v?.id || v?.path || v?.type ? nameOf(v) : "Choose a folder...")}</button>`;
   }
   const head = c.f === "header" ? `<input data-k="h" class="ru-h" placeholder="Header, as List-Id" value="${attr(c.h || "")}" spellcheck="false"> ` : "";
-  if (c.op === "exists") return head;
+  if (c.op === "exists" || c.op === "me") return head;
   if (c.op === "re") return `${head}<input data-k="re" class="ru-v" placeholder="regular expression" value="${attr(v?.p || "")}" spellcheck="false"> <label title="Upper and lower case alike"><input type="checkbox" data-k="i"${v?.i ? " checked" : ""}> any case</label>`;
   if (c.op === "in") return `${head}<input data-k="in" class="ru-v" placeholder="one, another, a third" value="${attr((v || []).join(", "))}" spellcheck="false"${F.kind === "address" ? ' list="ru-people"' : ""}>`;
   const hint = c.op === "wild" ? "pattern: * is anything" : c.op === "domain" ? "example.com" : F.kind === "address" ? "name or address" : "text";
   return `${head}<input data-k="v" class="ru-v" placeholder="${hint}" value="${attr(v ?? "")}" spellcheck="false"${F.kind === "address" ? ' list="ru-people" autocomplete="off"' : ""}>`;
 }
 const condHtml = (c, path) => `<div class="ru-cond" data-path="${path}">${fieldSelect(c.f)} ${opSelect(c)} ${valueHtml(c)}<button class="ru-x" data-x="cond" title="Take this condition out">×</button></div>`;
-function groupHtml(g, path, root) {
-  const kind = g.not ? (g.g === "any" ? "none" : "notall") : g.g;
-  const pick = root ? (g.kids.length > 1 ? `<div class="ru-gh">Match <select data-k="g"><option value="all"${kind === "all" ? " selected" : ""}>all</option><option value="any"${kind === "any" ? " selected" : ""}>any</option></select> of these:</div>` : "")
-    : `<div class="ru-gh"><select data-k="g">${[["all", "All of"], ["any", "Any of"], ["none", "None of"], ["notall", "Not all of"]].map(([v, t]) => `<option value="${v}"${kind === v ? " selected" : ""}>${t}</option>`).join("")}</select> these:<button class="ru-x" data-x="group" title="Take this group out">×</button></div>`;
-  return `<div class="ru-group${root ? " root" : ""}" data-path="${path}">${pick}${g.kids.map((k, i) => k.g ? groupHtml(k, `${path}.${i}`, false) : condHtml(k, `${path}.${i}`)).join("")}` +
-    `<div class="ru-adds"><a href="#" class="ru-add" data-add="cond">+ condition</a><a href="#" class="ru-add" data-add="group" title="A group of conditions of its own: any of them, none of them...">+ group</a></div></div>`;
+// Simple's rows: one list of conditions, all or any of them.
+function groupHtml(g, path) {
+  const pick = g.kids.length > 1 ? `<div class="ru-gh">Match <select data-k="g"><option value="all"${g.g === "all" ? " selected" : ""}>all</option><option value="any"${g.g === "any" ? " selected" : ""}>any</option></select> of these:</div>` : "";
+  return `<div class="ru-group" data-path="${path}">${pick}${g.kids.map((k, i) => condHtml(k, `${path}.${i}`)).join("")}<div class="ru-adds"><a href="#" class="ru-add" data-add="cond">+ condition</a></div></div>`;
 }
+// Conditions as an indented outline in words: what Simple shows of grouped conditions, and what
+// Advanced says the text reads as.
+const outlineHtml = tree => `<div class="ru-outline">${R.outline(tree, { name: nameOf }).map(l => `<div style="--depth: ${l.depth}">${esc(l.text)}</div>`).join("")}</div>`;
+const readsHtml = tree => tree ? `<span class="ru-hint">Reads as:</span>${outlineHtml(tree)}` : "";
 function condsHtml(which) {
-  const r = st.draft, tree = r[which], title = which === "if" ? "If" : "Except if";
-  const none = which === "if" ? `<div class="ru-hint">Every message, with no condition.</div>` : `<div class="ru-hint">No exception.</div>`;
-  if (hooks.textMode()) {
-    return `<div class="ru-sec" data-sec="${which}" data-path="${which}"><h3>${title}</h3><textarea data-k="text" class="ru-text" rows="2" spellcheck="false" placeholder="${which === "if" ? "from:@github.com subject:build -is:read   (empty: every message)" : "list:* OR sender:people   (empty: no exception)"}">${esc(R.printText(tree))}</textarea>` +
-      `<div class="ru-err hidden" role="alert"></div>${which === "unless" ? "" : `<div class="ru-hint">The search language, and more: <code>cc:</code> <code>header.list-id:</code> <code>list:*</code> <code>size:&gt;2MB</code> <code>older:30d</code> <code>sender:people</code> <code>me:only</code> <code>folder:inbox</code>; values <code>=exact</code> <code>^start</code> <code>end$</code> <code>@domain.com</code> <code>*wild*</code> <code>/regex/i</code> <code>{a b c}</code>. Terms side by side are all needed, and OR joins what is on each side of it: write <code>a (b OR c)</code> for a and either.</div><div class="ru-cost ru-hint"></div>`}</div>`;
+  const r = st.draft, tree = r[which], advanced = hooks.advanced();
+  const title = which === "if" ? `If<span class="seg ru-mode" role="group" aria-label="Conditions as"><button data-mode="simple"${advanced ? "" : ' class="on"'} title="Choose conditions from rows">Simple</button><button data-mode="advanced"${advanced ? ' class="on"' : ""} title="Write the conditions, with groups and all the language has">Advanced</button></span><button class="ru-help" data-help title="The rule language (F1 in the text)">?</button>` : "Except if";
+  const head = `<div class="ru-sec" data-sec="${which}" data-path="${which}"><h3>${title}</h3>`;
+  if (advanced) {
+    return head + `<textarea data-k="text" class="ru-text" rows="2" spellcheck="false" placeholder="${which === "if" ? "from:@github.com subject:build -is:read   (empty: every message)" : "list:* OR sender:people   (empty: no exception)"}">${esc(R.printText(tree))}</textarea>` +
+      `<div class="ru-err hidden" role="alert" title="Show where"></div><div class="ru-reads">${readsHtml(tree)}</div>${which === "if" ? '<div class="ru-cost ru-hint"></div>' : ""}</div>`;
   }
-  return `<div class="ru-sec" data-sec="${which}" data-path="${which}"><h3>${title}</h3>${tree ? groupHtml(tree, which, true) : `${none}<div class="ru-adds"><a href="#" class="ru-add" data-add="cond">+ ${which === "if" ? "condition" : "exception"}</a></div>`}` +
-    `${which === "if" ? '<div class="ru-cost ru-hint"></div>' : ""}</div>`;
+  const none = which === "if" ? `<div class="ru-hint">Every message, with no condition.</div>` : `<div class="ru-hint">No exception.</div>`;
+  const rows = !tree ? `${none}<div class="ru-adds"><a href="#" class="ru-add" data-add="cond">+ ${which === "if" ? "condition" : "exception"}</a></div>`
+    : R.flat(tree) ? groupHtml(tree, which)
+    : `${outlineHtml(tree)}<div class="ru-line ru-hint">These conditions are grouped: Simple shows them but cannot change them. <button data-mode="advanced">Edit in Advanced</button></div>`;
+  return head + rows + `${which === "if" ? '<div class="ru-cost ru-hint"></div>' : ""}</div>`;
 }
 // The value a condition starts with for its field and operator.
 function fresh(f, op = R.FIELDS[f].ops[0], was = null) {
@@ -587,7 +601,7 @@ function fresh(f, op = R.FIELDS[f].ops[0], was = null) {
       const text = was ? (Array.isArray(was.v) ? was.v.join(", ") : typeof was.v === "object" && was.v ? was.v.p || "" : String(was.v ?? "")) : "";
       if (op === "re") c.v = { p: text, i: true };
       else if (op === "in") c.v = text.split(",").map(s => s.trim()).filter(Boolean);
-      else if (op !== "exists") c.v = text;
+      else if (op !== "exists" && op !== "me") c.v = text;
     }
   }
   return c;
@@ -677,7 +691,11 @@ function onEditorClick(e) {
   const t = e.target;
   const b = t.closest("[data-r]"), add = t.closest("[data-add]"), x = t.closest("[data-x]"), pick = t.closest("[data-pick]");
   const folderAdd = t.closest("[data-folder]"), unfolder = t.closest("[data-unfolder]"), found = t.closest("[data-test]"), runRow = t.closest("[data-run]");
+  const mode = t.closest("[data-mode]"), help = t.closest("[data-help]"), err = t.closest(".ru-err[data-at]");
   if (b && !b.disabled) { e.preventDefault(); if (b.dataset.r === "rename") startRename(); else act(b.dataset.r); return; }
+  if (mode) { e.preventDefault(); setAdvanced(mode.dataset.mode === "advanced"); return; }
+  if (help) { e.preventDefault(); grammar(help); return; }
+  if (err) { const ta = err.parentElement.querySelector("textarea.ru-text"); ta.focus(); ta.setSelectionRange(Number(err.dataset.at), Number(err.dataset.end)); return; }
   const unmark = t.closest("[data-unmark]");
   if (unmark) { mark(unmark.dataset.unmark, false); return; }
   if (found) { const m = st.tested?.r?.matched?.[Number(found.dataset.test)]; if (m) hooks.goTo(m); return; }
@@ -688,7 +706,7 @@ function onEditorClick(e) {
     const path = add.closest("[data-path]").dataset.path;
     if (add.dataset.add === "act") d.then.push(freshAction("move"));
     else {
-      const node = getNode(d, path), kid = add.dataset.add === "group" ? { g: "any", kids: [fresh("from"), fresh("from")] } : fresh("from");
+      const node = getNode(d, path), kid = fresh("from");
       if (node?.g) node.kids.push(kid); else d[path] = { g: "all", kids: [kid] };
       if (path === "if" || path === "unless" || path.includes(".")) st.tested = null;
     }
@@ -750,8 +768,8 @@ function apply(el) {
     // when
     case "arrive": d.when.arrive = el.checked ? (d.when.arrive.length ? d.when.arrive : [{ id: hooks.mine({ type: "INBOX" })?.id || null, path: "Inbox", type: "INBOX" }]) : []; return;
     case "stop": d.stop = el.checked; return;
-    // a group's kind
-    case "g": node.g = el.value === "none" ? "any" : el.value === "notall" ? "all" : el.value; if (el.value === "none" || el.value === "notall") node.not = true; else delete node.not; return;
+    // all or any of Simple's conditions
+    case "g": node.g = el.value === "any" ? "any" : "all"; return;
   }
   if (path.startsWith("then.")) {
     const i = Number(path.split(".")[1]), a = d.then[i];
@@ -786,16 +804,54 @@ function apply(el) {
     case "unit": if (F.kind === "size") { const n = Number(el.parentElement.querySelector('[data-k="n"]').value || 0); c.v = Math.round(n * UNIT_MULT[el.value]); } else c.v = { n: c.v.n, unit: el.value }; return;
   }
 }
-// The conditions as text: kept when they read, else what does not read is said under them.
+// The conditions as text: kept when they read, and shown as they read; else what does not read is
+// said under them, a click on it showing where.
 function textInput(el) {
-  const which = el.closest("[data-path]").dataset.path, r = R.parseText(el.value), err = el.parentElement.querySelector(".ru-err");
+  const which = el.closest("[data-path]").dataset.path, r = R.parseText(el.value), sec = el.parentElement, err = sec.querySelector(".ru-err"), reads = sec.querySelector(".ru-reads");
   untest();
+  grow(el);
   // what does not read is not kept: the rule keeps what it has stored, and the editor's copy with it
-  if (r.error) { err.textContent = `At ${r.error.at + 1}: ${r.error.text}.`; err.classList.remove("hidden"); clearTimeout(typing); typing = null; st.draft[which] = clone(current()?.rule[which] ?? null); paintHead(current()); return; }
-  err.classList.add("hidden");
+  if (r.error) {
+    err.textContent = `At ${r.error.at + 1}: ${r.error.text}${/[.?!]$/.test(r.error.text) ? "" : "."}`; err.dataset.at = r.error.at; err.dataset.end = r.error.end ?? r.error.at + 1;
+    err.classList.remove("hidden"); reads.classList.add("hidden");
+    clearTimeout(typing); typing = null; st.draft[which] = clone(current()?.rule[which] ?? null); paintHead(current());
+    return;
+  }
+  err.classList.add("hidden"); reads.classList.remove("hidden");
+  reads.innerHTML = readsHtml(r.tree);
   st.draft[which] = r.tree;
   paintHead(current());
   later();
+}
+// The conditions' box as tall as its text, up to a part of the window.
+function grow(el) { el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight + 2, Math.round(innerHeight * 0.4))}px`; }
+// Text that reads, written again in the standard form once its box is left.
+function tidy(el) {
+  const which = el.closest("[data-path]")?.dataset.path;
+  if (!st.draft || !which || !el.parentElement.querySelector(".ru-err").classList.contains("hidden")) return;
+  const text = R.printText(st.draft[which]);
+  if (el.value !== text) { el.value = text; grow(el); }
+}
+// Simple or Advanced, for every rule; what is being typed is kept first.
+async function setAdvanced(on) {
+  if (hooks.advanced() === on) return;
+  await flush();
+  hooks.setAdvanced(on);
+  page(true);
+  if (on) $("rule").querySelector("textarea.ru-text")?.focus();
+}
+// The language's help beside anchor; an example clicked goes into the conditions' text where the
+// caret is (into If, in Advanced, when Simple is shown).
+function grammar(anchor) {
+  hooks.grammar(anchor, async text => {
+    let ta = anchor.matches?.("textarea.ru-text") ? anchor : $("rule").querySelector('.ru-sec[data-path="if"] textarea.ru-text');
+    if (!ta) { await setAdvanced(true); ta = $("rule").querySelector('.ru-sec[data-path="if"] textarea.ru-text'); if (!ta) return; ta.setSelectionRange(ta.value.length, ta.value.length); }
+    const a = ta.selectionStart, b = ta.selectionEnd, pre = ta.value.slice(0, a), post = ta.value.slice(b);
+    const put = (pre && !/\s$/.test(pre) ? " " : "") + text + (post && !/^\s/.test(post) ? " " : "");
+    ta.value = pre + put + post;
+    ta.focus(); ta.setSelectionRange(a + put.length, a + put.length);
+    textInput(ta);
+  });
 }
 // A Test's answer is for the conditions it was made with: one changed, it goes.
 function untest() { if (st.tested && !st.tested.busy) { st.tested = null; paintTest(); } }

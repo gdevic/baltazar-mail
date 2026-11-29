@@ -15,34 +15,70 @@
 // exactly by asking which of those ids also (or do not) match them. Queries the provider can
 // answer in one request go out unchanged and page.
 
-const FIELDS = new Set(["from", "to", "subject", "has", "is", "after", "before"]);
+// The search's fields, and the rules' (ext/rules.js), which take every search and more.
+export const SEARCH_FIELDS = ["from", "to", "subject", "has", "is", "after", "before"];
+export const RULE_FIELDS = [...SEARCH_FIELDS, "cc", "tocc", "recipient", "replyto", "text", "header", "list", "attachment", "filetype",
+  "larger", "smaller", "older", "newer", "sender", "me", "folder"];
 // The language parsed: the search box's (SEARCH), or another built on the same grammar (the rules'
-// conditions, ext/rules.js). fields: the field names; dotted: the fields that take a part after a
-// dot (header.x-mailer:); value(s, i): reads a term's value from s[i] on, answering { value, end,
+// conditions). fields: the field names; dotted: the fields that take a part after a dot
+// (header.x-mailer:); value(s, i): reads a term's value from s[i] on, answering { value, end,
 // quoted, term } (term: what the term node carries besides, such as the value as written), or
-// null to read it as the search does.
-export const SEARCH = { fields: FIELDS, dotted: new Set(), value: null };
+// null to read it as the search does; ops(word): the operator a word is (AND, OR, NOT) or null;
+// say(at, end, text): when given, what the search reads past (a field not known, a parenthesis
+// not closed, an operator joining nothing) is said, not repaired; others: fields of the other
+// language, whose terms are marked (other) so that check() says where they belong.
+export const SEARCH = { fields: new Set(SEARCH_FIELDS), dotted: new Set(), value: null, others: new Set(RULE_FIELDS.filter(f => !SEARCH_FIELDS.includes(f))) };
+const CAPITALS = w => /^(AND|OR|NOT)$/.test(w) ? w : null;
 export const CAP = 500;          // messages fetched per native query of a compound search
 const MAX_CONJ = 16;
 const MAX_DEPTH = 64;            // nesting of parentheses and NOT
 const PARALLEL = 4;              // native queries in flight at once
 
 // ---------- parsing ----------
+// The field a mistyped name was likely meant for: one it begins, or one a letter or two away;
+// none for a word of two letters (re: is more likely text than a field).
+export function near(word, names) {
+  word = word.toLowerCase();
+  if (word.length < 3) return null;
+  const by = names.find(n => n.startsWith(word));
+  if (by) return by;
+  const dist = (a, b) => {
+    const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+    return d[a.length][b.length];
+  };
+  let best = null, least = word.length <= 4 ? 2 : 3;
+  for (const n of names) { const k = dist(word, n); if (k < least) { least = k; best = n; } }
+  return best;
+}
+
 function tokenize(s, lang = SEARCH) {
-  const out = [];
+  const out = [], say = lang.say, opOf = lang.ops || CAPITALS;
   let i = 0;
   while (i < s.length) {
-    const c = s[i];
+    const c = s[i], at = i;
     if (/\s/.test(c)) { i++; continue; }
-    if (c === "(" || c === ")") { out.push({ k: c }); i++; continue; }
+    if (c === "(" || c === ")") { out.push({ k: c, at, end: i + 1, text: c }); i++; continue; }
     let neg = false;
     if (c === "-" && i + 1 < s.length && !/\s/.test(s[i + 1])) { neg = true; i++; }
-    let field = null, part = null, value = "", phrase = false, quoted = false, read = null;
-    const m = s.slice(i).match(/^([a-z]+)(?:\.([a-z0-9-]+))?:(?=\S)/i), base = m?.[1].toLowerCase();
-    if (m && lang.fields.has(base) && (m[2] === undefined || lang.dotted.has(base))) { field = base; part = m[2]?.toLowerCase() ?? null; i += m[0].length; }
+    let field = null, part = null, other = null, value = "", phrase = false, quoted = false, read = null;
+    const m = s.slice(i).match(/^([a-z]+)(?:\.([a-z0-9-]+))?:/i), base = m?.[1].toLowerCase();
+    const after = m ? s[i + m[0].length] : undefined, filled = after !== undefined && !/\s/.test(after);
+    if (m && lang.fields.has(base) && (m[2] === undefined || lang.dotted.has(base))) {
+      if (filled) { field = base; part = m[2]?.toLowerCase() ?? null; i += m[0].length; }
+      else if (say) { say(at, i + m[0].length, `${m[0]} needs its value right after the colon, as ${m[0]}word`); i += m[0].length; continue; }
+    } else if (m && say && s.slice(i + m[0].length, i + m[0].length + 2) !== "//") {      // not http://...
+      const end = i + m[0].length;
+      if (lang.fields.has(base)) say(at, end, `${m[0]} is not a field: only ${[...lang.dotted].map(f => `${f}.`).join(", ")} takes a name after a dot`);
+      else { const guess = near(base, [...lang.fields]); say(at, end, `${m[0]} is not a field; ${guess ? `did you mean ${guess}:?` : "to look for the text, put it in quotes"}`); }
+    } else if (m && filled && m[2] === undefined && lang.others?.has(base)) other = base;
     if (s[i] === "(") {          // -( ... ) negates a group, field:( ... ) applies to its terms
-      if (neg) out.push({ k: "NOT" });
-      out.push(part ? { k: "(", field, part } : { k: "(", field });
+      if (neg) out.push({ k: "NOT", at, end: at + 1, text: "-" });
+      out.push(part ? { k: "(", field, part, at: i, end: i + 1, text: "(" } : { k: "(", field, at: i, end: i + 1, text: "(" });
       i++;
       continue;
     }
@@ -62,12 +98,14 @@ function tokenize(s, lang = SEARCH) {
       i += value.length;
     }
     value = value.trim();
-    if (!field && !neg && !quoted && /^(AND|OR|NOT)$/.test(value)) { out.push({ k: value }); continue; }
+    const op = !field && !neg && !quoted ? opOf(value) : null;
+    if (op) { out.push({ k: op, at, end: i, text: value }); continue; }
     if (!clean(value)) continue;     // nothing searchable: "" or "()"
     const term = { t: "term", field, value, phrase };
     if (part) term.part = part;
+    if (other) term.other = other;
     if (read?.term) Object.assign(term, read.term);
-    out.push({ k: "term", node: neg ? { t: "not", kid: term } : term });
+    out.push({ k: "term", node: neg ? { t: "not", kid: term } : term, at, end: i });
   }
   return out;
 }
@@ -81,34 +119,52 @@ function withField(n, field, part) {
 }
 
 export function parse(input, lang = SEARCH) {
-  const toks = tokenize(String(input || ""), lang);
+  const toks = tokenize(String(input || ""), lang), strict = !!lang.say, say = lang.say || (() => {});
   let p = 0, depth = 0;
   const peek = () => toks[p]?.k;
+  const closes = k => k === undefined || k === ")" || k === "OR";
   const deeper = () => { if (++depth > MAX_DEPTH) throw new Error("search is nested too deeply"); };
   function orExpr() {
-    const kids = [andExpr()].filter(Boolean);
-    while (peek() === "OR") { p++; const k = andExpr(); if (k) kids.push(k); }
+    let prev = andExpr();
+    const kids = prev ? [prev] : [];
+    while (peek() === "OR") {
+      const op = toks[p++];
+      if (!prev) say(op.at, op.end, `${op.text} needs something before it`);
+      prev = andExpr();
+      if (prev) kids.push(prev); else say(op.at, op.end, `${op.text} needs something after it`);
+    }
     return kids.length > 1 ? { t: "or", kids } : kids[0] || null;
   }
   function andExpr() {
     const kids = [];
     for (;;) {
       const k = peek();
-      if (k === undefined || k === ")" || k === "OR") break;
-      if (k === "AND") { p++; continue; }
+      if (closes(k)) break;
+      if (k === "AND") {
+        const op = toks[p++];
+        if (!kids.length) say(op.at, op.end, `${op.text} needs something before it`);
+        if (closes(peek()) || peek() === "AND") say(op.at, op.end, `${op.text} needs something after it`);
+        continue;
+      }
       const u = unary();
       if (u) kids.push(u);
     }
     return kids.length > 1 ? { t: "and", kids } : kids[0] || null;
   }
   function unary() {
-    if (peek() === "NOT") { p++; deeper(); const u = unary(); depth--; return u ? { t: "not", kid: u } : null; }
+    if (peek() === "NOT") {
+      const op = toks[p++];
+      if (strict && (closes(peek()) || peek() === "AND")) { say(op.at, op.end, `${op.text} needs something after it`); return null; }
+      deeper(); const u = unary(); depth--;
+      return u ? { t: "not", kid: u } : null;
+    }
     if (peek() === "(") {
-      const { field, part } = toks[p++];
+      const open = toks[p++], { field, part } = open;
       deeper();
       const e = orExpr();
       depth--;
-      if (peek() === ")") p++;
+      if (peek() === ")") { p++; if (!e) say(open.at, toks[p - 1].end, "the parentheses hold nothing"); }
+      else say(open.at, open.end, "this ( is not closed");
       if (field) withField(e, field, part);
       return e;
     }
@@ -118,7 +174,8 @@ export function parse(input, lang = SEARCH) {
   }
   let ast = orExpr();
   while (p < toks.length) {   // text after an unmatched ")": AND it on
-    p++;
+    const t = toks[p++];
+    say(t.at, t.end, "this ) closes nothing");
     const more = orExpr();
     if (more) ast = ast ? { t: "and", kids: [ast, more] } : more;
   }
@@ -164,10 +221,15 @@ export function fieldAtom(term, neg, words) {
 
 const isKeyword = t => t.field === null;
 
-// Throws, with the reason, for a term whose field does not know its value (is:important).
+// Throws, with the reason, for a term whose field does not know its value (is:important), and for
+// a field of the rules' language, which a search would otherwise look for as text.
 export function check(node, d) {
   if (!node) return;
-  if (node.t === "term") { if (node.field) d.atom(node); return; }
+  if (node.t === "term") {
+    if (node.other) throw new Error(`${node.other}: is a field of rules; a search takes ${SEARCH_FIELDS.map(f => `${f}:`).join(" ")}`);
+    if (node.field) d.atom(node);
+    return;
+  }
   if (node.t === "not") return check(node.kid, d);
   node.kids.forEach(k => check(k, d));
 }

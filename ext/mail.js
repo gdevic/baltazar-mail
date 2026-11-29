@@ -30,7 +30,7 @@ const PAGE = 100;
 const DRAG_TYPE = "application/x-baltazar-mail-ids";
 
 // ---------- settings ----------
-const DEFAULTS = { layout: "vertical", theme: "light", darkTheme: "dark", lightTheme: "light", contrast: 0, pollSec: 20, awake: true, markReadSec: 2, undoSendSec: 10, composeHtml: true, composeFont: compose.DEFAULT_FONT, composeSize: 13, scaledImages: "full", images: "safe", links: "asis", readerOriginal: false, messageZoom: 100, contactZoom: 100, textPct: 100, rowPct: 100, folderW: 230, listW: 460, listH: 40, expanded: [], rulesText: false };
+const DEFAULTS = { layout: "vertical", theme: "light", darkTheme: "dark", lightTheme: "light", contrast: 0, pollSec: 20, awake: true, markReadSec: 2, undoSendSec: 10, composeHtml: true, composeFont: compose.DEFAULT_FONT, composeSize: 13, scaledImages: "full", images: "safe", links: "asis", readerOriginal: false, messageZoom: 100, contactZoom: 100, textPct: 100, rowPct: 100, folderW: 230, listW: 460, listH: 40, expanded: [], rulesAdvanced: false };
 let settings = { ...DEFAULTS };
 
 async function loadSettings() {
@@ -2911,7 +2911,10 @@ function onKey(e) {
   // keys typed into the sign-in page (its paste box, its buttons and links) are the page's own
   if (e.target.closest && e.target.closest("#signin")) return;
   // and so are those typed into the rules' editor (its boxes, lists and choices), but Esc
-  if (e.target.closest?.("#rule") && e.target.matches?.("input, textarea, select")) { if (e.key === "Escape" && !modals.some(id => !$(id).classList.contains("hidden"))) { e.preventDefault(); ruleview.escape(); } return; }
+  if (e.target.closest?.("#rule") && e.target.matches?.("input, textarea, select")) {
+    if (e.key === "Escape" && !modals.some(id => !$(id).classList.contains("hidden"))) { e.preventDefault(); if (langHelpOpen()) langHelp(); else ruleview.escape(); }
+    return;
+  }
   if (viewer.isOpen()) { viewer.onKey(e); return; }
   if (historyShown()) { historyKey(e); return; }
   const openModal = modals.find(id => !$(id).classList.contains("hidden"));
@@ -2928,7 +2931,7 @@ function onKey(e) {
   const inFolderFilter = document.activeElement === $("folder-filter");
   const inPeopleFilter = document.activeElement === $("p-filter");
   const onButton = document.activeElement?.tagName === "BUTTON";
-  if (e.key === "Escape" && !$("search-help").classList.contains("hidden")) { e.preventDefault(); toggleSearchHelp(false); return; }
+  if (e.key === "Escape" && langHelpOpen()) { e.preventDefault(); langHelp(); return; }
   if (e.key === "Escape" && searchSuggestOpen()) { e.preventDefault(); hideSearchSuggest(); return; }
   if (e.key === "Escape" && !$("card").classList.contains("hidden")) { e.preventDefault(); closeCard(); return; }
   if (e.key === "Escape") {
@@ -2959,7 +2962,7 @@ function onKey(e) {
       // Enter takes the highlighted person; with none highlighted it searches for what was typed
       if ((e.key === "Enter" && sgSel >= 0) || (e.key === "Tab" && !e.shiftKey)) { e.preventDefault(); pickSearchSuggest(Math.max(0, sgSel)); return; }
     }
-    if (e.key === "Enter" && !typing) { hideSearchSuggest(); toggleSearchHelp(false); doSearch($("search").value, e.shiftKey); }
+    if (e.key === "Enter" && !typing) { hideSearchSuggest(); if (langHelpOpen()) langHelp(); doSearch($("search").value, e.shiftKey); }
     else if (e.key === "Backspace" && !$("search").value && scopeOfView() && !scopeOff) { scopeOff = true; updateScopeChip(); }
     return;
   }
@@ -3631,7 +3634,8 @@ rulerun.init({
 ruleview.init({
   menu: openMenu, pickFolder, status, leave: () => openBack(state.view.back), goTo: m => goToMessage(m, m.headers?.from?.[0]?.email || null),
   date: fmtDate, trash: TRASH_ICON, folderName, undoable: pushUndo, confirm: text => confirm(text),
-  textMode: () => !!settings.rulesText, setTextMode: on => { settings.rulesText = !!on; saveSettings(); }, mine: ref => rules.resolve(ref, state.folders), labels: !!api.label,
+  advanced: () => !!settings.rulesAdvanced, setAdvanced: on => { settings.rulesAdvanced = !!on; saveSettings(); }, grammar: (anchor, pick) => langHelp("rules", anchor, pick),
+  mine: ref => rules.resolve(ref, state.folders), labels: !!api.label,
   exportRules,
 });
 $("rules-link").onclick = () => openRules();
@@ -3687,7 +3691,7 @@ async function suggestPeople() {
     if (items.length) break;
   }
   if (!items.length) { hideSearchSuggest(); return; }
-  toggleSearchHelp(false);
+  if (langHelpOpen()) langHelp();
   sgItems = items; sgSel = -1; sgWord = w; sgSeq = seq;
   const pop = $("search-suggest"), box = $("search-box").getBoundingClientRect();
   pop.innerHTML = items.map((a, i) => `<div data-i="${i}" id="sg-${i}" role="option" title="${esc(w.field ? `${w.field}${a.email}` : `All mail with ${a.name || a.email}`)}"><span>${a.name ? `${esc(a.name)}<i>${esc(a.email)}</i>` : esc(a.email)}</span></div>`).join("") +
@@ -3723,26 +3727,55 @@ $("search-suggest").onmousedown = e => {
 };
 window.addEventListener("resize", hideSearchSuggest);
 
-// Search help: a popover under the search box; examples fill the box.
-function toggleSearchHelp(show = $("search-help").classList.contains("hidden")) {
-  const pop = $("search-help");
-  if (show) hideSearchSuggest();
-  pop.classList.toggle("hidden", !show);
-  $("search-help-btn").classList.toggle("on", show);
-  if (!show) return;
-  const box = $("search-box").getBoundingClientRect();
-  pop.style.top = `${box.bottom + 6}px`;
-  pop.style.left = `${Math.max(12, Math.min(box.right - pop.offsetWidth, window.innerWidth - pop.offsetWidth - 12))}px`;
+// The language's help, drawn from rules.GUIDE: the search's part of it under the search box
+// (where "search"), or all of it, rules' terms too, by a rule's ? (where "rules"). A clicked example
+// goes to pick: into the search box, or into the rule's text. where null closes it.
+const lang = { pick: null, anchor: null };
+const langHelpOpen = () => !$("lang-help").classList.contains("hidden");
+const SEARCH_WHERE = "<b>Where:</b> the chip on the left shows the scope, the open folder and its subfolders (or Starred). Matches in other folders are listed below a divider. Click the chip, or press Backspace in the empty box, to switch to all mail; <b>Shift+Enter</b> searches all mail at once.";
+function langHelpHtml(where) {
+  const forRules = where === "rules", G = rules.GUIDE;
+  const words = s => esc(s).replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`);
+  const body = G.sections.map(s => {
+    const rows = s.rows.filter(r => forRules || r.search);
+    return rows.length ? `<tr><th colspan="2">${esc(s.title)}</th></tr>` + rows.map(r => `<tr><td>${r.write.map(w => `<code>${esc(w)}</code>`).join(" ")}</td><td>${words(r.means)}</td></tr>`).join("") : "";
+  }).join("");
+  const notes = (forRules ? G.notes.rules : G.notes.search).map(n => `<p>${words(n)}</p>`).join("");
+  return `<div class="lh-title">${forRules ? "The rule language" : "How to search"} <span>${forRules ? "click an example to put it in" : "click an example to try it"}</span></div>` +
+    `<table>${body}</table><div class="lh-notes">${forRules ? "" : `<p>${SEARCH_WHERE}</p>`}${notes}</div>`;
+}
+function langHelp(where = null, anchor = null, pick = null) {
+  const pop = $("lang-help");
+  if (!where || (langHelpOpen() && pop.dataset.where === where)) { pop.classList.add("hidden"); $("search-help-btn").classList.remove("on"); lang.pick = lang.anchor = null; return; }
+  hideSearchSuggest();
+  Object.assign(lang, { pick, anchor });
+  pop.dataset.where = where;
+  pop.setAttribute("aria-label", where === "rules" ? "The rule language" : "How to search");
+  pop.innerHTML = langHelpHtml(where);
+  pop.classList.remove("hidden");
+  $("search-help-btn").classList.toggle("on", where === "search");
+  placeLangHelp();
+}
+// Under the search box at its right end; for a rule, beside the editor where there is room, else
+// under the rule's text, so the text being written stays in sight. Kept inside the window.
+function placeLangHelp() {
+  const pop = $("lang-help"), a = lang.anchor?.isConnected ? lang.anchor : $("search-box"), r = a.getBoundingClientRect();
+  let top = r.bottom + 6, left = r.right - pop.offsetWidth, room = innerHeight - top - 12;
+  if (pop.dataset.where === "rules") {
+    const text = (a.closest(".ru-sec")?.querySelector("textarea") || a).getBoundingClientRect();
+    if (text.left - pop.offsetWidth - 8 >= 12) { left = text.left - pop.offsetWidth - 8; top = r.top - 40; room = innerHeight - 24; }
+    else { top = text.bottom + 6; left = r.left - 16; room = innerHeight - top - 12; }
+  }
+  pop.style.maxHeight = `${Math.max(200, room)}px`;
+  pop.style.left = `${Math.max(12, Math.min(left, innerWidth - pop.offsetWidth - 12))}px`;
+  pop.style.top = `${Math.max(12, Math.min(top, innerHeight - pop.offsetHeight - 12))}px`;
 }
 $("search-help-btn").onmousedown = e => e.preventDefault();   // keep focus where it is
-$("search-help-btn").onclick = () => toggleSearchHelp();
-$("search-help").onclick = e => {
-  const code = e.target.closest("td:first-child code");
-  if (!code) return;
-  $("search").value = code.textContent;
-  $("search").focus();
-};
-document.addEventListener("mousedown", e => { if (!e.target.closest("#search-help, #search-help-btn, #search-box")) toggleSearchHelp(false); });
-window.addEventListener("resize", () => { if (!$("search-help").classList.contains("hidden")) toggleSearchHelp(true); });
+$("search-help-btn").onclick = () => langHelp("search", $("search-box"), text => { $("search").value = text; $("search").focus(); });
+$("lang-help").onmousedown = e => { if (e.target.closest("td:first-child code")) e.preventDefault(); };   // the box being written in keeps the caret
+$("lang-help").onclick = e => { const code = e.target.closest("td:first-child code"); if (code) lang.pick?.(code.textContent); };
+// a click outside closes it, but not one in what it helps write
+document.addEventListener("mousedown", e => { if (langHelpOpen() && !e.target.closest("#lang-help, #search-help-btn, #search-box, [data-help], textarea.ru-text")) langHelp(); });
+window.addEventListener("resize", () => { if (langHelpOpen()) placeLangHelp(); });
 $("help").onclick = e => { if (e.target.id === "help") $("help").classList.add("hidden"); };
 start();

@@ -1538,7 +1538,7 @@ scenario("the list toolbar fits at 150% text", async ({ page }, expect) => {
 scenario("overlays sit above popovers, and help fits a short window", async ({ page }, expect) => {
   await page.setViewportSize({ width: 1200, height: 420 });
   const z = await page.evaluate(() => { const z = id => Number(getComputedStyle(document.getElementById(id)).zIndex) || 0;
-    return { over: Math.min(z("settings"), z("help"), z("movebox")), pop: Math.max(z("search-help"), z("card"), z("ctx"), z("c-suggest"), z("c-palette"), z("c-symbols")) }; });
+    return { over: Math.min(z("settings"), z("help"), z("movebox")), pop: Math.max(z("lang-help"), z("card"), z("ctx"), z("c-suggest"), z("c-palette"), z("c-symbols")) }; });
   await page.locator("#list").focus(); await page.keyboard.press("?"); await page.waitForTimeout(200);
   const h = await page.evaluate(() => { const b = document.getElementById("help-box"), r = b.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: innerHeight, scrolls: b.scrollHeight > b.clientHeight }; });
   expect(z.over > z.pop, "Settings, Help and Move cover popovers: " + JSON.stringify(z));
@@ -2878,36 +2878,78 @@ scenario("a rule made from a message waits for its folder, is tested without a c
   expect(JSON.stringify(r.activity) === JSON.stringify([["moved to Projects", "Subject 1-1", false]]) && JSON.stringify(r.undone.activity) === "[true]" && r.undone.back === 2, "Activity lists the move, and strikes it out once undone: " + JSON.stringify([r.activity, r.undone]));
 }, { settings: { pollSec: 600 } });
 
-scenario("conditions written as text and in the builder say the same; a search reads as conditions, and text that does not read is said and not kept", async (h, expect) => {
+scenario("conditions written in Advanced and chosen in Simple say the same; Advanced says how text reads, and what does not read and where; the ? puts examples in", async (h, expect) => {
   const { page } = h, r = {};
   await page.locator("#list").focus(); await page.keyboard.press("g"); await page.keyboard.press("r");
   await page.waitForSelector("#rules-pane");
   await page.keyboard.press("n");
   await pickMenu(page, "Blank rule");
   await page.waitForSelector("#rule .ru-card");
-  await page.locator('#rule .p-actions [data-r="text"]').click();
+  const mode = () => page.locator('#rule .ru-mode button.on').textContent();
+  r.first = await mode();
+  await page.locator('#rule [data-mode="advanced"]').first().click();
   const box = page.locator('#rule [data-sec="if"] textarea');
-  // the rule is on: what is typed is kept once the box is left
-  await box.fill('from:(alex OR @github.com) -subject:"weekly report" has:attachment size:>2MB');
+  // the rule is on: what is typed is kept once the box is left, and is then written in the standard form
+  await box.fill('from:(alex or @github.com) not subject:"weekly report" has:attachment larger:2MB');
+  r.reads = await page.locator('#rule [data-sec="if"] .ru-reads .ru-outline').evaluate(o => [...o.children].map(d => `${d.style.getPropertyValue("--depth").trim()} ${d.textContent}`));
   await box.blur();
   await page.waitForTimeout(500);
-  r.text = { sentence: await sentence(page), stored: (await rulesStored(page)).rules.list[0].if };
-  // what does not read is said under the box, and the rule keeps what it had
-  await box.fill("subject:/unclosed");
+  r.text = { mode: await mode(), sentence: await sentence(page), stored: (await rulesStored(page)).rules.list[0].if, tidy: await box.inputValue() };
+  // what does not read is said under the box, with the field likely meant; the rule keeps what it had, and a click shows where
+  await box.fill("form:alex");
   await page.waitForTimeout(1300);
-  r.bad = { err: await page.locator('#rule [data-sec="if"] .ru-err').textContent(), same: JSON.stringify((await rulesStored(page)).rules.list[0].if) === JSON.stringify(r.text.stored) };
-  // the builder shows the same conditions, one row each, the group of two senders as a group
-  await page.locator('#rule .p-actions [data-r="text"]').click();
-  r.builder = await page.locator('#rule [data-sec="if"]').evaluate(s => ({ groups: s.querySelectorAll(".ru-group:not(.root)").length, conds: [...s.querySelectorAll(".ru-cond")].map(c => [c.querySelector('[data-k="f"]').value, c.querySelector('[data-k="op"]').value]) }));
-  // a choice in the builder shows in the text
+  const err = page.locator('#rule [data-sec="if"] .ru-err');
+  r.bad = { err: await err.textContent(), same: JSON.stringify((await rulesStored(page)).rules.list[0].if) === JSON.stringify(r.text.stored), reads: await page.locator('#rule [data-sec="if"] .ru-reads').isHidden() };
+  await err.click();
+  r.bad.where = await box.evaluate(t => [t.selectionStart, t.selectionEnd, document.activeElement === t]);
+  // the ? shows the whole language; an example clicked goes in where the caret is, and Esc closes the help, not the editor
+  await box.fill("from:alex");
+  await page.locator('#rule [data-help]').click();
+  r.help = { open: await page.locator("#lang-help").isVisible(), where: await page.locator("#lang-help").getAttribute("data-where"), rules: /larger:2MB/.test(await page.locator("#lang-help").textContent()) };
+  await page.locator("#lang-help code", { hasText: /^to:me$/ }).click();
+  r.help.put = await box.inputValue();
+  await page.keyboard.press("Escape");
+  r.help.closed = await page.locator("#lang-help").isHidden();
+  r.help.still = await page.locator('#rule [data-sec="if"] textarea').isVisible();
+  await box.blur(); await page.waitForTimeout(500);
+  // Simple shows a list of conditions as rows, and grouped ones as an outline to change in Advanced
+  await page.locator('#rule [data-mode="simple"]').click();
+  r.simple = await page.locator('#rule [data-sec="if"]').evaluate(s => ({ conds: [...s.querySelectorAll(".ru-cond")].map(c => [c.querySelector('[data-k="f"]').value, c.querySelector('[data-k="op"]').value]), outline: !!s.querySelector(".ru-outline") }));
+  await page.locator('#rule [data-mode="advanced"]').first().click();
+  await box.fill("(from:alex OR from:@github.com) larger:2MB"); await box.blur(); await page.waitForTimeout(500);
+  await page.locator('#rule [data-mode="simple"]').click();
+  r.grouped = await page.locator('#rule [data-sec="if"]').evaluate(s => ({ conds: s.querySelectorAll(".ru-cond").length, outline: [...s.querySelectorAll(".ru-outline > div")].map(d => d.textContent), edit: !!s.querySelector('.ru-line button[data-mode="advanced"]') }));
+  await page.locator('#rule [data-sec="if"] .ru-line button[data-mode="advanced"]').click();
+  r.grouped.then = await mode();
+  // a choice in Simple shows in the text
+  await box.fill("from:alex larger:2MB"); await box.blur(); await page.waitForTimeout(500);
+  await page.locator('#rule [data-mode="simple"]').click();
   await page.locator('#rule [data-sec="if"] .ru-cond').last().locator('[data-k="unit"]').selectOption("KB");
   await page.waitForTimeout(500);
-  await page.locator('#rule .p-actions [data-r="text"]').click();
+  await page.locator('#rule [data-mode="advanced"]').first().click();
   r.back = await page.locator('#rule [data-sec="if"] textarea').inputValue();
-  expect(r.text.sentence === 'When new mail arrives in Inbox, if (the sender has "alex" or it is from anyone at github.com) and the subject does not have "weekly report" and it has an attachment and it is larger than 2 MB, do nothing yet.', "the text reads as conditions: " + JSON.stringify(r.text));
-  expect(/^At 9: a pattern is not closed with \//.test(r.bad.err) && r.bad.same, "text that does not read is said, and not kept: " + JSON.stringify(r.bad));
-  expect(r.builder.groups === 1 && JSON.stringify(r.builder.conds) === JSON.stringify([["from", "has"], ["from", "domain"], ["subject", "!has"], ["attachment", "exists"], ["size", "gt"]]), "the builder has a row for each: " + JSON.stringify(r.builder));
-  expect(r.back === '(from:alex OR from:@github.com) -subject:"weekly report" has:attachment size:>2KB', "a change in the builder shows in the text: " + JSON.stringify(r.back));
+  expect(r.first === "Simple", "a rule starts in Simple: " + r.first);
+  expect(JSON.stringify(r.reads) === JSON.stringify(["0 All of these:", "1 Any of these:", '2 the sender has "alex"', "2 it is from anyone at github.com", '1 the subject does not have "weekly report"', "1 it has an attachment", "1 it is larger than 2 MB"]),
+    "Advanced says how the text reads as it is typed: " + JSON.stringify(r.reads));
+  expect(r.text.mode === "Advanced" && r.text.sentence === 'When new mail arrives in Inbox, if (the sender has "alex" or it is from anyone at github.com) and the subject does not have "weekly report" and it has an attachment and it is larger than 2 MB, do nothing yet.' &&
+    r.text.tidy === '(from:alex OR from:@github.com) -subject:"weekly report" has:attachment larger:2MB', "the text is kept, and written in the standard form once left: " + JSON.stringify(r.text));
+  expect(r.bad.err === "At 1: form: is not a field; did you mean from:?" && r.bad.same && r.bad.reads && JSON.stringify(r.bad.where) === "[0,5,true]", "text that does not read is said, with where, and not kept: " + JSON.stringify(r.bad));
+  expect(r.help.open && r.help.where === "rules" && r.help.rules && r.help.put === "from:alex to:me" && r.help.closed && r.help.still, "the ? lists the language, puts an example in, and Esc closes it: " + JSON.stringify(r.help));
+  expect(JSON.stringify(r.simple) === JSON.stringify({ conds: [["from", "has"], ["to", "me"]], outline: false }), "Simple shows the conditions as rows: " + JSON.stringify(r.simple));
+  expect(r.grouped.conds === 0 && JSON.stringify(r.grouped.outline) === JSON.stringify(["All of these:", "Any of these:", 'the sender has "alex"', "it is from anyone at github.com", "it is larger than 2 MB"]) && r.grouped.edit && r.grouped.then === "Advanced",
+    "Simple shows grouped conditions as an outline, to change in Advanced: " + JSON.stringify(r.grouped));
+  expect(r.back === "from:alex larger:2KB", "a change in Simple shows in the text: " + JSON.stringify(r.back));
+}, { settings: { pollSec: 600 } });
+
+scenario("a search refuses a field only rules take, saying so, and its ? lists only what a search takes", async (h, expect) => {
+  const { page } = h, r = {};
+  await page.locator("#search").fill("report cc:sam"); await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  r.said = await notice(page);
+  await page.locator("#search-help-btn").click();
+  r.rows = await page.locator("#lang-help table").textContent();
+  expect(/cc: is a field of rules; a search takes from: to: subject: has: is: after: before:/.test(r.said), "the search says where cc: belongs: " + r.said);
+  expect(!/cc:|larger:|to:me/.test(r.rows) && /invoice OR receipt/.test(r.rows), "the search's help lists the search's terms: " + r.rows);
 }, { settings: { pollSec: 600 } });
 
 scenario("new mail is filed by the rule watching its folder before the list shows it, Contacts learns its sender, and the user's redo is kept", async (h, expect) => {
@@ -3033,7 +3075,7 @@ scenario("a search becomes a rule: Make a rule beside its title makes one from i
   // the editor shows the rule made for the contact, not the search's still drawn there
   await page.waitForFunction(() => /^When new mail arrives in Inbox, if it is from /.test(document.querySelector("#rule .ru-sentence")?.textContent || ""), null, { timeout: 8000 }).catch(() => {});
   r.contact = await sentence(page);
-  expect(!/Make a rule/.test(r.title) && /^Search: from:s2@x\.com subject:Subject$/.test(r.search.rows.at(-1) || "") && /^When new mail arrives in Inbox, if the sender has "s2@x\.com" and the subject has "Subject", do nothing yet\.$/.test(r.search.sentence), "a search's words become the rule's conditions: " + JSON.stringify(r));
+  expect(!/Make a rule/.test(r.title) && /^Search: from:s2@x\.com subject:Subject$/.test(r.search.rows.at(-1) || "") && /^When new mail arrives in Inbox, if it is from s2@x\.com and the subject has "Subject", do nothing yet\.$/.test(r.search.sentence), "a search's words become the rule's conditions: " + JSON.stringify(r));
   expect(r.hidden, "a folder's list has no Make a rule: " + JSON.stringify(r.hidden));
   expect(/^When new mail arrives in Inbox, if it is from \S+@\S+, move it to a folder you choose\.$/.test(r.contact), "a contact's menu makes a rule for the address: " + JSON.stringify(r.contact));
 }, { settings: { pollSec: 600 } });

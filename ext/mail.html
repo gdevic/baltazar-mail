@@ -16,26 +16,7 @@
     <span id="account"></span>
     <button id="gear" title="Settings"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="2.8" stroke-dasharray="2.1 2.3"/><circle cx="8" cy="8" r="4.3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/></svg></button>
   </header>
-  <div id="search-help" class="hidden" role="dialog" aria-label="How to search">
-    <div class="sh-title">How to search <span>click an example to try it</span></div>
-    <table>
-      <tr><td><code>budget report</code></td><td>Both words (the default)</td></tr>
-      <tr><td><code>"Budget" AND "Report"</code></td><td>Same, spelled out</td></tr>
-      <tr><td><code>invoice OR receipt</code></td><td>Either word</td></tr>
-      <tr><td><code>report -draft</code></td><td>Without a word; <code>NOT draft</code> works too</td></tr>
-      <tr><td><code>meeting (monday OR friday)</code></td><td>Parentheses group</td></tr>
-      <tr><td><code>"quarterly review"</code></td><td>Exact phrase, words next to each other</td></tr>
-      <tr><td><code>from:alex</code> <code>to:sam</code></td><td>Sender; recipient in To or Cc. Name or address</td></tr>
-      <tr><td><code>subject:invoice</code></td><td>Subject contains</td></tr>
-      <tr><td><code>has:attachment</code></td><td>With attachments; <code>-has:attachment</code> without</td></tr>
-      <tr><td><code>is:starred</code> <code>is:unread</code> <code>is:read</code></td><td>By flag</td></tr>
-      <tr><td><code>after:2026-01-31</code> <code>before:2026-06-30</code></td><td>By date</td></tr>
-    </table>
-    <div class="sh-notes">
-      <p><b>Where:</b> the chip on the left shows the scope, the open folder and its subfolders (or Starred). Matches in other folders are listed below a divider. Click the chip, or press Backspace in the empty box, to switch to all mail; <b>Shift+Enter</b> searches all mail at once.</p>
-      <p>Only capital <b>AND</b>, <b>OR</b>, <b>NOT</b> are operators. Words are matched in the text, subject and addresses. Searches that combine words with AND or NOT check up to the 500 newest matches of each word; the status line says when there were more.</p>
-    </div>
-  </div>
+  <div id="lang-help" class="hidden" role="dialog" aria-label="How to search"></div>
   <div id="search-suggest" class="hidden" role="listbox" aria-label="People"></div>
   <nav id="folders" tabindex="-1"><input id="folder-filter" type="search" placeholder="filter folders" autocomplete="off"><div id="folder-list"></div>
     <div id="folders-foot"><div id="contacts-link" class="side-link" role="button" title="Contacts: everyone in your mail (g c). Right-click to export them to a file, or to import one"><span class="tw"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.6 14c.5-2.9 2.6-4.4 5.4-4.4s4.9 1.5 5.4 4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span><span class="nm">Contacts</span></div>
@@ -287,7 +268,7 @@
       <tr><td>x / Ctrl+A</td><td>in Rules: select the rule under the cursor, or every rule, as Ctrl-click and Shift-click do; the rules selected are switched, moved, run, exported and deleted together. Esc selects none</td></tr>
       <tr><td>/ then Enter</td><td>Search this folder and its subfolders; hits in other folders follow below</td></tr>
       <tr><td>/ then Shift+Enter</td><td>Search all mail</td></tr>
-      <tr><td colspan="2" class="help-sub">Search syntax: click <b>?</b> at the right end of the search box.</td></tr>
+      <tr><td colspan="2" class="help-sub">Search syntax: click <b>?</b> at the right end of the search box. A rule's conditions take the same language and more: the <b>?</b> beside a rule's If lists it all.</td></tr>
       <tr><td>g f</td><td>focus folder list (type to filter, Enter to open)</td></tr>
       <tr><td>x</td><td>select / deselect message (Ctrl-click, Shift-click for ranges); in a folder's attachments, the attachment</td></tr>
       <tr><td>Ctrl+A</td><td>select all loaded</td></tr>
@@ -313,7 +294,7 @@
     <p>Right-click a folder and choose Show attachments to list every attachment of its mail in place of its messages; click an attachment to see its message, or its type badge to open the attachment as well, and press Esc to go back to the messages. Tick Subfolders to include the attachments of its subfolders; the folder keeps that choice on this computer.</p>
     <p>Right-click the attachments under a message, or a folder's attachments, to download them all in one ZIP file, or only the selected ones: Ctrl-click to select them, and in a folder's attachments also Shift-click, x or Ctrl+A. A ZIP file holds at most 100 files and 100 MB.</p>
     <p>Contacts lists everyone in your mail under People, Others and Hidden: select people to write to them, see their mail, or pin, hide, rename or delete them; right-click Contacts to export or import the list.</p>
-    <p>Rules file, mark, forward and answer mail by themselves as it arrives in the folders they watch, or when you run them (Run now in a rule, on a folder you choose when the rule watches none, or right-click a folder or messages › Run rules, which say what they would do first). Right-click a message › Create rule from message starts one for mail like it, right-click contacts › Create rule starts one for mail from them, and a search's Make a rule starts one from the search. A rule made complete starts switched off, and one that forwards or replies is switched on only once you say so. Test shows what a rule would act on, changing nothing; Activity lists what the rules did. Notify me lists the messages it caught in a green bar above the list, in every Baltazar Mail tab, until you close it. Rules run while Baltazar Mail is open, and check the mail that came meanwhile when it opens. Right-click Rules to export them to a file or import one.</p>
+    <p>Rules file, mark, forward and answer mail by themselves as it arrives in the folders they watch, or when you run them (Run now in a rule, on a folder you choose when the rule watches none, or right-click a folder or messages › Run rules, which say what they would do first). Right-click a message › Create rule from message starts one for mail like it, right-click contacts › Create rule starts one for mail from them, and a search's Make a rule starts one from the search. A rule made complete starts switched off, and one that forwards or replies is switched on only once you say so. A rule's conditions are chosen as rows in Simple, or written in Advanced in the search language with more (its <b>?</b>, or F1 in the text, lists it all, and under the text it says how it reads); grouped conditions are written in Advanced. Test shows what a rule would act on, changing nothing; Activity lists what the rules did. Notify me lists the messages it caught in a green bar above the list, in every Baltazar Mail tab, until you close it. Rules run while Baltazar Mail is open, and check the mail that came meanwhile when it opens. Right-click Rules to export them to a file or import one.</p>
     <p>When your mail service makes the app wait, the status bar says what for and how long. If the app seems slow, click the time at the right end of the status bar: it copies a list of this session's requests, how long each took and what was waited for, to send with a report. The list holds no message, address or subject.</p>
   </div>
 </div>

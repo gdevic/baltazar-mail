@@ -129,15 +129,17 @@ const { launch, watchdog, viewerKey } = require("./harness");
   // search help: plain placeholder, ? opens a popover whose examples fill the box, Esc closes
   results.searchHelp = { placeholder: await page.locator("#search").getAttribute("placeholder"), tip: await page.locator("#search").getAttribute("title") };
   await page.locator("#search-help-btn").click();
-  results.searchHelp.open = await page.locator("#search-help").isVisible();
-  const popBox = await page.locator("#search-help").boundingBox(), sBox = await page.locator("#search-box").boundingBox();
+  results.searchHelp.open = await page.locator("#lang-help").isVisible();
+  // the search's part of the language: no field only rules take
+  results.searchHelp.searchOnly = !/larger:|cc:|to:me/.test(await page.locator("#lang-help table").textContent());
+  const popBox = await page.locator("#lang-help").boundingBox(), sBox = await page.locator("#search-box").boundingBox();
   results.searchHelp.below = popBox.y >= sBox.y + sBox.height && popBox.x + popBox.width <= sBox.x + sBox.width + 1;
   await page.screenshot({ path: path.join(__dirname, "..", "out", "search-help.png"), clip: { x: 0, y: 0, width: 760, height: 440 } }).catch(() => {});
-  await page.locator("#search-help code", { hasText: "invoice OR receipt" }).click();
+  await page.locator("#lang-help code", { hasText: "invoice OR receipt" }).click();
   results.searchHelp.filled = await page.locator("#search").inputValue();
   results.searchHelp.focused = await page.evaluate(() => document.activeElement.id);
   await page.keyboard.press("Escape");
-  results.searchHelp.closed = await page.locator("#search-help").isHidden();
+  results.searchHelp.closed = await page.locator("#lang-help").isHidden();
   results.searchHelp.keptText = await page.locator("#search").inputValue();
   await page.keyboard.press("Escape"); await page.waitForTimeout(300);
 
@@ -919,7 +921,7 @@ const { launch, watchdog, viewerKey } = require("./harness");
   expect(results.search.chip === "in Projects" && typeof results.search.inQ === "string" && results.search.outQ && results.search.title === "“Z80” in Projects" && /8 matches in other folders/.test(results.search.divider) && results.search.elseRows === 8 &&
     results.search.offChip === "All mail" && results.search.allQ && results.search.allTitle === "“Z80” in all mail" && results.search.allDivider === 0 && results.search.del.rows === 1 && !results.search.del.empty && results.search.del.reader !== results.search.del.was && results.search.backTitle === "Projects" &&
     results.search.and.tip === "Searched for: Budget AND report AND NOT draft" && results.search.and.idVerify && results.search.and.idExclude && results.search.and.noNegKw && results.search.and.more, "scoped search: " + JSON.stringify(results.search));
-  expect(results.searchHelp.placeholder === "Search" && results.searchHelp.tip === null && results.searchHelp.open && results.searchHelp.below && results.searchHelp.filled === "invoice OR receipt" &&
+  expect(results.searchHelp.placeholder === "Search" && results.searchHelp.tip === null && results.searchHelp.open && results.searchHelp.searchOnly && results.searchHelp.below && results.searchHelp.filled === "invoice OR receipt" &&
     results.searchHelp.focused === "search" && results.searchHelp.closed && results.searchHelp.keptText === "invoice OR receipt", "search help: " + JSON.stringify(results.searchHelp));
   expect(results.empty.archive === "No messages in Archive." && results.empty.parent === "No messages in Travel.\nIts 1 subfolder holds 12 messages." && results.empty.gone === 0, "empty folder: " + JSON.stringify(results.empty));
   {
