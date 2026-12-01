@@ -197,7 +197,7 @@ const { FX } = require("./gmail-mock.js");
   await folder("Starred");
   results.starred = { rows: await page.locator("#rows .row").count(), count: await page.locator("#folder-list .folder.view .ct").textContent(), folders: await page.locator("#rows .row .sb em").allTextContents(), q: gmail.calls.filter(c => c.path === "/messages" && /starred/.test(c.q?.q || "")).at(-1)?.q?.q };
 
-  // search from Projects: the folder and its subfolder by label names, the rest below a divider
+  // search from Projects: the folder and its subfolder by label names, the rest counted on a line below
   await folder("Projects");
   await page.locator("#search").click(); await page.keyboard.type("Subject");
   results.search = { chip: await page.locator("#search-scope").textContent() };
@@ -208,13 +208,13 @@ const { FX } = require("./gmail-mock.js");
   results.search.outQ = qs.some(q => q.q === '-label:"Projects" -label:"Projects/FPGA" Subject');
   results.search.title = await page.locator("#list-title").textContent();
   results.search.divider = await page.locator("#rows .elsewhere span").textContent();
-  results.search.scoped = await page.locator("#rows .row:not(.else)").count();
-  results.search.elseRows = await page.locator("#rows .row.else").count();
+  results.search.scoped = await page.locator("#rows .row").count();
+  results.search.lineLast = await page.locator("#rows > :last-child").evaluate(e => e.classList.contains("elsewhere"));
   // a compound query goes out as one Gmail query
   await page.locator("#search").click(); await page.keyboard.press("Control+A"); await page.keyboard.type('"Subject" AND m-2 -from:bob'); await page.keyboard.press("Enter");
   await page.waitForFunction(() => document.getElementById("list-title").textContent.startsWith("“\"Subject\" AND m-2"), null, { timeout: 5000 });
   await page.waitForTimeout(500);
-  results.search.compound = { q: gmail.calls.filter(c => c.path === "/messages" && /m-2 -from:bob/.test(c.q.q || "")).map(c => c.q.q), tip: await page.locator("#list-title").getAttribute("title"), rows: await page.locator("#rows .row:not(.else)").count() };
+  results.search.compound = { q: gmail.calls.filter(c => c.path === "/messages" && /m-2 -from:bob/.test(c.q.q || "")).map(c => c.q.q), tip: await page.locator("#list-title").getAttribute("title"), rows: await page.locator("#rows .row").count() };
   await page.locator("#search").focus(); await page.keyboard.press("Escape"); await page.waitForTimeout(400);
   results.search.back = await page.locator("#list-title").textContent();
 
@@ -622,7 +622,7 @@ const { FX } = require("./gmail-mock.js");
   expect(!/[‪-‮⁦-⁩]/.test(results.bidi) && results.bidi.includes("Pay eulav") && results.bidi.includes("Bobevil"), "bidi controls removed: " + JSON.stringify(results.bidi));
   expect(results.starred.rows === 2 && results.starred.count === "2" && results.starred.folders.join() === "Projects/FPGA,Inbox" && results.starred.q === "is:starred", "starred view: " + JSON.stringify(results.starred));
   const q = results.search;
-  expect(q.chip === "in Projects" && q.inQ && q.outQ && q.title === "“Subject” in Projects" && q.scoped === 5 && /\d+ matches in other folders/.test(q.divider) && q.elseRows >= 20 && q.back === "Projects", "scoped search by label names: " + JSON.stringify(q));
+  expect(q.chip === "in Projects" && q.inQ && q.outQ && q.title === "“Subject” in Projects" && q.scoped === 5 && /\d+ matches in other folders/.test(q.divider) && q.lineLast && q.back === "Projects", "scoped search by label names: " + JSON.stringify(q));
   expect(q.compound.q.includes('(label:"Projects" OR label:"Projects/FPGA") Subject m-2 -from:bob') && q.compound.tip === "Searched for: Subject AND m-2 AND NOT from:bob" && q.compound.rows === 0, "a compound search is one Gmail query: " + JSON.stringify(q.compound));
   const a = results.actions;
   expect(a.readCall?.removeLabelIds?.join() === "UNREAD" && !a.readRow && a.inboxCount === String(a.inboxUnread) && a.starCall?.addLabelIds?.join() === "STARRED" && a.starOn === 1, "read and star: " + JSON.stringify([a.readCall, a.readRow, a.inboxCount, a.inboxUnread, a.starCall, a.starOn]));

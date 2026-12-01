@@ -79,7 +79,6 @@ body.dragging iframe { pointer-events: none; }
 .elsewhere { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 5px 8px; margin-top: 6px; font-size: calc(11 * var(--fu)); color: var(--fg2); background: var(--bg2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .elsewhere a, .else-link { color: var(--accent); text-decoration: none; font-size: calc(11 * var(--fu)); font-weight: 400; }
 .elsewhere a:hover, .else-link:hover { text-decoration: underline; }
-.row.else:not(.sel) { opacity: .8; }
 #account { color: var(--fg2); margin-left: auto; }
 
 #folders { grid-area: folders; display: flex; flex-direction: column; padding: 4px 0; background: var(--bg2); min-width: 0; min-height: 0; }

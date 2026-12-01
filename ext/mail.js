@@ -104,7 +104,7 @@ systemDark.addEventListener("change", () => { if (settings.theme === "system") a
 const state = {
   folders: [], byId: new Map(), expanded: new Set(),
   view: { kind: "folder", folderId: null, term: "" },
-  messages: [], more: false, selected: -1, openId: null, elsewhere: [], loading: false,
+  messages: [], more: false, selected: -1, openId: null, elseN: 0, loading: false,
   marked: new Set(), anchor: -1,
   modseq: new Map(), polling: null, kbFolder: -1, listToken: 0, signedIn: false,
 };
@@ -854,7 +854,7 @@ async function loadList(mode = "fresh", focusId = null, { told = mode !== "refre
   const oldOrder = state.messages.map(m => m.id), oldCursor = state.selected;
   const offset = mode === "more" ? state.messages.length : 0;
   // A refresh asks for one more than it shows, so a full answer tells whether more exist.
-  const shownN = Math.max(PAGE, state.messages.filter(x => !x.elsewhere).length);
+  const shownN = Math.max(PAGE, state.messages.length);
   const count = mode === "refresh" ? shownN + 1 : PAGE;
   // the folder changes a load acts on, which stay to be acted on when it is discarded or fails: its
   // folder's, or for a conversation, which spans folders, every change seen
@@ -863,15 +863,15 @@ async function loadList(mode = "fresh", focusId = null, { told = mode !== "refre
   const stillDirty = () => { for (const id of acting) listDirty.add(id); };
   if (mode === "refresh") state.refreshing = token;
   // what a fresh load replaces, put back if it fails
-  const shown = mode === "fresh" ? { messages: state.messages, selected: state.selected, anchor: state.anchor, marked: new Set(state.marked), more: state.more, elsewhere: state.elsewhere } : null;
+  const shown = mode === "fresh" ? { messages: state.messages, selected: state.selected, anchor: state.anchor, marked: new Set(state.marked), more: state.more, elseN: state.elseN } : null;
   if (mode === "fresh") { state.messages = []; state.selected = -1; state.anchor = -1; state.marked.clear(); state.more = false; state.loading = true; renderList(); }
   else if (mode === "more" && !state.messages.length) return;
   if (told) status(mode === "more" ? "loading more..." : "loading...");
-  let r, other = null;
+  let r, elseFound = null;
   try {
     // Searches the provider can answer in one query page normally; compound ones it cannot (AND
     // between words, NOT of words or senders, at Yahoo) are evaluated whole by query.js. A scoped
-    // search also searches everything outside the scope; those hits are listed below the scoped ones.
+    // search also searches everything outside the scope, only to count what the scope leaves out.
     // A conversation comes whole from the provider.
     const nq = v.kind === "search" ? (v.raw || nativeQuery(parse(v.term), api.dialect)) : null;
     if (v.kind === "search" && !nq) {
@@ -882,13 +882,14 @@ async function loadList(mode = "fresh", focusId = null, { told = mode !== "refre
         v.scope ? evaluate(ast, runQ, api.scopeFilter({ exclude: v.scope }), api.dialect).catch(() => null) : null,
       ]);
       r = { messages: res.messages, ms: Math.round(performance.now() - t0), complete: true, truncated: res.truncated || !!oth?.truncated };
-      if (oth) other = { messages: oth.messages.slice(0, ELSEWHERE_MAX) };
+      if (oth) elseFound = Math.min(oth.messages.length, ELSEWHERE_MAX);
     } else if (v.kind === "search" && v.scope) {
-      const scoped = mode === "more" ? state.messages.filter(x => !x.elsewhere).length : 0;
-      [r, other] = await Promise.all([
-        api.searchScoped(nq, { include: v.scope }, count, scoped),
+      let oth;
+      [r, oth] = await Promise.all([
+        api.searchScoped(nq, { include: v.scope }, count, offset),
         mode === "more" ? null : api.searchScoped(nq, { exclude: v.scope }, ELSEWHERE_MAX, 0).catch(() => ({ messages: [] })),
       ]);
+      if (oth) elseFound = oth.messages.length;
     } else r = v.kind === "conversation" ? await api.conversation(v.message) : v.kind === "search" ? await api.search(nq, count, offset) : await api.list(v.folderId, count, offset);
   } catch (e) {
     if (token !== state.listToken) { stillDirty(); return; }
@@ -911,16 +912,15 @@ async function loadList(mode = "fresh", focusId = null, { told = mode !== "refre
   state.loading = false;
   state.prevView = null;
   if (v.kind === "conversation") { r = { ...r, messages: conversationRows(r.messages, v.message, mode) }; lookAgain = mode === "refresh" && acting.some(holdsConversation); }
-  if (other) state.elsewhere = other.messages.map(x => ({ ...x, elsewhere: true }));
-  else if (mode !== "more") state.elsewhere = [];
+  if (elseFound !== null) state.elseN = elseFound;
+  else if (mode !== "more") state.elseN = 0;
   if (mode === "more") {
     const have = new Set(state.messages.map(m => m.id));
-    state.messages = state.messages.filter(x => !x.elsewhere).concat(r.messages.filter(m => !have.has(m.id)));
+    state.messages = state.messages.concat(r.messages.filter(m => !have.has(m.id)));
   } else state.messages = r.messages;
   // a refresh of pages keeps the depth shown; an answer that is complete is shown whole
   if (mode === "refresh" && !r.complete && r.messages.length > shownN) { state.messages = state.messages.slice(0, shownN); state.more = true; }
   else state.more = !r.complete && r.messages.length >= (mode === "refresh" ? count : PAGE);
-  if (!state.more) state.messages = state.messages.concat(state.elsewhere);
   if (mode !== "more") {
     const ids = new Set(state.messages.map(m => m.id));
     for (const id of state.marked) if (!ids.has(id)) state.marked.delete(id);
@@ -943,9 +943,9 @@ async function loadList(mode = "fresh", focusId = null, { told = mode !== "refre
   $("list-title").textContent = noBidi(name);
   $("list-title").title = v.kind === "search" && !v.raw ? `Searched for: ${describe(parse(v.term))}`
     : v.kind === "conversation" ? "Its messages in every folder but Spam and Trash, each reply beneath the message it answers. Esc goes back." : "";
-  const elseN = state.elsewhere.length, elseStr = elseN >= ELSEWHERE_MAX ? `${ELSEWHERE_MAX}+` : String(elseN);
+  const elseN = state.elseN, elseStr = elseN >= ELSEWHERE_MAX ? `${ELSEWHERE_MAX}+` : String(elseN);
   if (v.kind === "search" && v.scope && elseN && state.more) {
-    // Elsewhere hits wait below the scoped pages; offer them up front.
+    // The line counting matches in other folders waits below the scoped pages; offer them up front.
     const link = document.createElement("a");
     link.className = "else-link"; link.href = "#";
     link.textContent = `+${elseStr} elsewhere`; link.title = "Search all mail (Shift+Enter in the search box)";
@@ -956,9 +956,9 @@ async function loadList(mode = "fresh", focusId = null, { told = mode !== "refre
   const ruleable = v.kind === "search" && !v.raw && !v.starred;
   $("list-rule").classList.toggle("hidden", !ruleable);
   if (ruleable) $("list-rule").onclick = e => { e.preventDefault(); const f = v.scope?.id && state.byId.get(v.scope.id); openRules({ make: rules.fromSearch(v.term, f ? refOf(f) : null) }); };
-  const scopedN = state.messages.filter(x => !x.elsewhere).length;
-  if (told && v.kind === "conversation") status(`${plural(scopedN, "message")} in the conversation`, r.ms);
-  else if (told) status(`${name}: ${scopedN} messages${v.scope && elseN ? `, ${elseStr} more in other folders` : ""}${r.truncated ? ` (a term matched over ${CAP} messages; only the newest ${CAP} were combined)` : ""}`, r.ms);
+  const shownRows = state.messages.length;
+  if (told && v.kind === "conversation") status(`${plural(shownRows, "message")} in the conversation`, r.ms);
+  else if (told) status(`${name}: ${shownRows} messages${v.scope && elseN ? `, ${elseStr} more in other folders` : ""}${r.truncated ? ` (a term matched over ${CAP} messages; only the newest ${CAP} were combined)` : ""}`, r.ms);
 }
 
 // Shown in place of the list when a view has no messages.
@@ -995,25 +995,13 @@ function renderList() {
   // tree. Its rows share their subject, so each names its folder before it.
   const conversation = state.view.kind === "conversation";
   const outgoing = ["SENT", "DRAFT"].includes(folderType(state.byId.get(state.view.folderId)));
-  let divided = false;
   state.messages.forEach((m, i) => {
     const h = m.headers || {};
-    if (m.elsewhere && !divided) {
-      divided = true; lastDay = null;
-      const v = state.view, n = state.elsewhere.length, scopedN = i;
-      const d = document.createElement("div");
-      d.className = "elsewhere";
-      d.setAttribute("role", "presentation");
-      d.innerHTML = `<span>${scopedN ? "" : `Nothing in ${esc(v.scope?.name || "this folder")}. `}${n >= ELSEWHERE_MAX ? `${ELSEWHERE_MAX}+ matches` : `${n} match${n === 1 ? "" : "es"}`} in other folders</span>` +
-        `<a href="#" title="Search all mail, with paging (Shift+Enter in the search box)">Search all mail</a>`;
-      d.querySelector("a").onclick = e => { e.preventDefault(); doSearch(v.term, true); };
-      frag.appendChild(d);
-    }
     const day = dayLabel(h.date);
     // each row's name carries its date, so screen readers skip the day headings
     if (day !== lastDay && !conversation) { const d = document.createElement("div"); d.className = "day"; d.setAttribute("aria-hidden", "true"); d.textContent = day; frag.appendChild(d); lastDay = day; }
     const el = document.createElement("div");
-    el.className = "row" + (m.flags?.read ? "" : " unread") + (m.elsewhere ? " else" : "") + (i === state.selected ? " sel" : "") + (state.marked.has(m.id) ? " marked" : "");
+    el.className = "row" + (m.flags?.read ? "" : " unread") + (i === state.selected ? " sel" : "") + (state.marked.has(m.id) ? " marked" : "");
     if (conversation && m.depth) el.style.paddingLeft = `calc(8px + ${m.depth * 12} * var(--fu))`;
     el.dataset.i = i;
     el.id = `row-${i}`;
@@ -1051,7 +1039,18 @@ function renderList() {
     el.ondragend = () => { el.classList.remove("dragging"); dragging = null; };
     frag.appendChild(el);
   });
-  if (!state.messages.length && !state.loading) frag.appendChild(emptyNote());
+  // A scoped search lists only its scope; one line under the last page counts the matches in
+  // other folders and offers them all.
+  const v = state.view, n = state.elseN;
+  if (v.kind === "search" && v.scope && n && !state.more && !state.loading) {
+    const d = document.createElement("div");
+    d.className = "elsewhere";
+    d.setAttribute("role", "presentation");
+    d.innerHTML = `<span>${state.messages.length ? "" : `Nothing in ${esc(v.scope.name || "this folder")}. `}${n >= ELSEWHERE_MAX ? `${ELSEWHERE_MAX}+ matches` : `${n} match${n === 1 ? "" : "es"}`} in other folders</span>` +
+      `<a href="#" title="Search all mail, with paging (Shift+Enter in the search box)">Search all mail</a>`;
+    d.querySelector("a").onclick = e => { e.preventDefault(); doSearch(v.term, true); };
+    frag.appendChild(d);
+  } else if (!state.messages.length && !state.loading) frag.appendChild(emptyNote());
   rows.appendChild(frag);
   rows.scrollTop = scrollTop;
   $("more").classList.toggle("hidden", !state.more);
@@ -1075,7 +1074,7 @@ function rowLabel(m) {
   const h = m.headers || {};
   const who = (["SENT", "DRAFT"].includes(folderType(state.byId.get(state.view.folderId))) ? h.to?.[0] : h.from?.[0]) || {};
   return [m.flags?.read ? "" : "Unread", noBidi(who.name || who.email || ""), plainSubject(h.subject) || "(no subject)", toDate(h.date)?.toLocaleString() || "",
-    m.flags?.flagged ? "starred" : "", fileCount(m) ? "has attachments" : "", (m.elsewhere || state.view.kind === "conversation") ? `in ${noBidi(m.folder?.name || "another folder")}` : ""].filter(Boolean).join(", ");
+    m.flags?.flagged ? "starred" : "", fileCount(m) ? "has attachments" : "", state.view.kind === "conversation" ? `in ${noBidi(m.folder?.name || "another folder")}` : ""].filter(Boolean).join(", ");
 }
 // The list is a multi-select listbox: the selection is what is selected, or the cursor row when
 // nothing is; the focused list names the cursor row as its active descendant.
@@ -1150,8 +1149,7 @@ function updateToolbar() {
   $("toolbar").querySelector('[data-act="read"]').textContent = first && !first.flags?.read ? "Mark read" : "Mark unread";
   $("toolbar").querySelector('[data-act="star"]').textContent = first && first.flags?.flagged ? "Unstar" : "Star";
   $("toolbar").querySelector('[data-act="spam"]').textContent = spamLabel();
-  const elseN = state.messages.filter(x => x.elsewhere).length;
-  $("list-count").textContent = `${state.messages.length - elseN}${state.more ? "+" : ""}${elseN ? ` (+${elseN} elsewhere)` : ""}` + (state.marked.size ? ` · ${state.marked.size} selected` : "");
+  $("list-count").textContent = `${state.messages.length}${state.more ? "+" : ""}` + (state.marked.size ? ` · ${state.marked.size} selected` : "");
   syncAria();
 }
 
@@ -1882,7 +1880,6 @@ function removeLocal(ids) {
   // A removed cursor moves to the first remaining row after it, else the last one before it.
   const after = curRemoved ? state.messages.slice(state.selected + 1).find(m => !set.has(m.id)) : null;
   state.messages = keep;
-  state.elsewhere = state.elsewhere.filter(m => !set.has(m.id));
   for (const id of ids) state.marked.delete(id);
   const openGone = state.openId && set.has(state.openId);
   state.selected = !curRemoved ? keep.findIndex(m => m.id === cur?.id) : after ? keep.indexOf(after) : keep.length - 1;
@@ -2581,7 +2578,7 @@ async function openFiles(id) {
   state.prevView = state.view;
   state.view = { kind: "files", folderId: null, of: id, term: "" };
   ++state.listToken;        // a message list still loading is not wanted now
-  Object.assign(state, { messages: [], selected: -1, anchor: -1, more: false, elsewhere: [], loading: false });
+  Object.assign(state, { messages: [], selected: -1, anchor: -1, more: false, elseN: 0, loading: false });
   state.marked.clear();
   $("search").value = "";
   scopeOff = false; updateScopeChip();
@@ -2645,7 +2642,7 @@ async function openContacts(opts = {}) {
   state.prevView = cur;
   state.view = { kind: "contacts", folderId: null, term: "", back };
   ++state.listToken;        // a message list still loading is not wanted now
-  Object.assign(state, { messages: [], selected: -1, anchor: -1, more: false, elsewhere: [], loading: false });
+  Object.assign(state, { messages: [], selected: -1, anchor: -1, more: false, elseN: 0, loading: false });
   state.marked.clear();
   $("search").value = "";
   scopeOff = false; updateScopeChip();
@@ -2673,7 +2670,7 @@ async function openRules(opts = {}) {
   state.prevView = cur;
   state.view = { kind: "rules", folderId: null, term: "", back };
   ++state.listToken;        // a message list still loading is not wanted now
-  Object.assign(state, { messages: [], selected: -1, anchor: -1, more: false, elsewhere: [], loading: false });
+  Object.assign(state, { messages: [], selected: -1, anchor: -1, more: false, elseN: 0, loading: false });
   state.marked.clear();
   $("search").value = "";
   scopeOff = false; updateScopeChip();
@@ -2837,7 +2834,7 @@ async function showConversation(m) {
 // and then for as long as the list holds it.
 function conversationRows(rows, m, mode) {
   const all = [...rows], anchor = rows.some(x => x.id === m.id) ? null : mode === "fresh" ? m : state.messages.find(x => x.id === m.id);
-  if (anchor) { const { elsewhere, depth, ...row } = anchor; all.push(row); }
+  if (anchor) { const { depth, ...row } = anchor; all.push(row); }
   return arrange(all, api.refsOf).map(({ row, depth }) => ({ ...row, depth }));
 }
 // A conversation is named by the subject of its first message, without the Re: and Fwd: of replies.
@@ -3732,7 +3729,7 @@ window.addEventListener("resize", hideSearchSuggest);
 // goes to pick: into the search box, or into the rule's text. where null closes it.
 const lang = { pick: null, anchor: null };
 const langHelpOpen = () => !$("lang-help").classList.contains("hidden");
-const SEARCH_WHERE = "<b>Where:</b> the chip on the left shows the scope, the open folder and its subfolders (or Starred). Matches in other folders are listed below a divider. Click the chip, or press Backspace in the empty box, to switch to all mail; <b>Shift+Enter</b> searches all mail at once.";
+const SEARCH_WHERE = "<b>Where:</b> the chip on the left shows the scope, the open folder and its subfolders (or Starred). A line below the matches tells how many more are in other folders. Click the chip, or press Backspace in the empty box, to switch to all mail; <b>Shift+Enter</b> searches all mail at once.";
 function langHelpHtml(where) {
   const forRules = where === "rules", G = rules.GUIDE;
   const words = s => esc(s).replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`);

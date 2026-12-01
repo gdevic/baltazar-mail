@@ -58,7 +58,7 @@ Description:
 >
 > Mailbox: mark messages read or unread, star, archive, move, delete or report them as spam, one at a time or as a selection, with multi-level undo and redo and an undo history that takes back an older action alone. Folders can be created, renamed, moved and nested, empty ones deleted, and Trash and Spam emptied, all from a right-click menu.
 >
-> Search: limited to the open folder and its subfolders, with matches elsewhere listed below, and simple operators to narrow it down.
+> Search: limited to the open folder and its subfolders, with a count of matches elsewhere below, and simple operators to narrow it down.
 >
 > Writing: new messages, replies, and forwards that keep the original's attachments, rich or plain text, inline images that can be resized, automatic drafts and undo-send. A reply or forward quotes the original as you read it.
 >

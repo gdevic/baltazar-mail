@@ -94,7 +94,7 @@ const { launch, watchdog, viewerKey } = require("./harness");
     active: await page.locator("#folder-list .folder.active").textContent(), order: (await page.locator("#folder-list .folder .nm").allTextContents()).slice(0, 3).join(",") };
   await page.locator("#folder-list .folder", { hasText: "Projects" }).click(); await page.waitForTimeout(400);
 
-  // search from a folder covers it and its subfolders; other folders are searched alongside
+  // search from a folder lists it and its subfolders; other folders are searched alongside, to count their matches
   const searchFrom = calls.length;
   await page.locator("#search").click(); await page.keyboard.type("Z80");
   results.search = { chip: await page.locator("#search-scope").textContent() };
@@ -106,7 +106,8 @@ const { launch, watchdog, viewerKey } = require("./harness");
   results.search.outQ = !!qs.find(q => q.includes("-folderId:31 -folderId:32") && q.includes("keyword:Z80") && q.includes("-folderType:(TRASH)-folderType:(BULK)"));
   results.search.title = await page.locator("#list-title").textContent();
   results.search.divider = await page.locator("#rows .elsewhere span").textContent();
-  results.search.elseRows = await page.locator("#rows .row.else").count();
+  results.search.rows = await page.locator("#rows .row").count();
+  results.search.lineLast = await page.locator("#rows > :last-child").evaluate(e => e.classList.contains("elsewhere"));
   await page.screenshot({ path: path.join(__dirname, "..", "out", "search-scope.png"), clip: { x: 0, y: 0, width: 760, height: 720 } }).catch(() => {});
   // the chip toggles to all mail; Escape returns to the folder
   await page.locator("#search-scope").click();
@@ -918,7 +919,7 @@ const { launch, watchdog, viewerKey } = require("./harness");
   expect(results.sent.chain.some(c => c[0] === "SendMessage"), "send chained");
   expect(results.starCol.call.split(",")[0] === "messages.starFlagUpdate" && !results.starCol.call.includes("getBody") && results.starCol.on === 1, "star column toggles: " + JSON.stringify(results.starCol));
   expect(results.starredView.q.includes("is:flagged") && results.starredView.q.includes("-folderType:(TRASH)") && results.starredView.title === "Starred" && results.starredView.count === "8" && results.starredView.countQuery && results.starredView.active.includes("Starred") && results.starredView.order === "Inbox,Starred,Draft", "starred view: " + JSON.stringify(results.starredView));
-  expect(results.search.chip === "in Projects" && typeof results.search.inQ === "string" && results.search.outQ && results.search.title === "“Z80” in Projects" && /8 matches in other folders/.test(results.search.divider) && results.search.elseRows === 8 &&
+  expect(results.search.chip === "in Projects" && typeof results.search.inQ === "string" && results.search.outQ && results.search.title === "“Z80” in Projects" && /8 matches in other folders/.test(results.search.divider) && results.search.rows === 8 && results.search.lineLast &&
     results.search.offChip === "All mail" && results.search.allQ && results.search.allTitle === "“Z80” in all mail" && results.search.allDivider === 0 && results.search.del.rows === 1 && !results.search.del.empty && results.search.del.reader !== results.search.del.was && results.search.backTitle === "Projects" &&
     results.search.and.tip === "Searched for: Budget AND report AND NOT draft" && results.search.and.idVerify && results.search.and.idExclude && results.search.and.noNegKw && results.search.and.more, "scoped search: " + JSON.stringify(results.search));
   expect(results.searchHelp.placeholder === "Search" && results.searchHelp.tip === null && results.searchHelp.open && results.searchHelp.searchOnly && results.searchHelp.below && results.searchHelp.filled === "invoice OR receipt" &&
