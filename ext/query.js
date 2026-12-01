@@ -18,10 +18,10 @@
 // The search's fields, and the rules' (ext/rules.js), which take every search and more.
 export const SEARCH_FIELDS = ["from", "to", "subject", "has", "is", "after", "before"];
 export const RULE_FIELDS = [...SEARCH_FIELDS, "cc", "tocc", "recipient", "replyto", "text", "header", "list", "attachment", "filetype",
-  "larger", "smaller", "older", "newer", "sender", "me", "folder"];
+  "larger", "smaller", "older", "newer", "sender", "folder"];
 // The language parsed: the search box's (SEARCH), or another built on the same grammar (the rules'
-// conditions). fields: the field names; dotted: the fields that take a part after a dot
-// (header.x-mailer:); value(s, i): reads a term's value from s[i] on, answering { value, end,
+// conditions). fields: the field names; named: the fields that take a name of their own between
+// colons (header:x-mailer:); value(s, i): reads a term's value from s[i] on, answering { value, end,
 // quoted, term } (term: what the term node carries besides, such as the value as written), or
 // null to read it as the search does; ops(word): the operator a word is (AND, OR, NOT) or null;
 // say(at, end, text): when given, what the search reads past (a field not known, a parenthesis
@@ -29,7 +29,7 @@ export const RULE_FIELDS = [...SEARCH_FIELDS, "cc", "tocc", "recipient", "replyt
 // field but is often written as one, what to write instead (said in place of a guess); others:
 // fields of the other language, whose terms are marked (other) so that check() says where they
 // belong.
-export const SEARCH = { fields: new Set(SEARCH_FIELDS), dotted: new Set(), value: null, others: new Set(RULE_FIELDS.filter(f => !SEARCH_FIELDS.includes(f))) };
+export const SEARCH = { fields: new Set(SEARCH_FIELDS), named: new Set(), value: null, others: new Set(RULE_FIELDS.filter(f => !SEARCH_FIELDS.includes(f))) };
 const CAPITALS = w => /^(AND|OR|NOT)$/.test(w) ? w : null;
 export const CAP = 500;          // messages fetched per native query of a compound search
 const MAX_CONJ = 16;
@@ -69,13 +69,16 @@ function tokenize(s, lang = SEARCH) {
     if (c === "-" && i + 1 < s.length && !/\s/.test(s[i + 1])) { neg = true; i++; }
     let field = null, part = null, other = null, value = "", phrase = false, quoted = false, read = null;
     const m = s.slice(i).match(/^([a-z]+)(?:\.([a-z0-9-]+))?:/i), base = m?.[1].toLowerCase();
-    const after = m ? s[i + m[0].length] : undefined, filled = after !== undefined && !/\s/.test(after);
-    if (m && lang.fields.has(base) && (m[2] === undefined || lang.dotted.has(base))) {
-      if (filled) { field = base; part = m[2]?.toLowerCase() ?? null; i += m[0].length; }
-      else if (say) { say(at, i + m[0].length, `${m[0]} needs its value right after the colon, as ${m[0]}word`); i += m[0].length; continue; }
+    // a field's own name (header:list-id:) follows its colon
+    const name = m && m[2] === undefined && lang.named?.has(base) ? s.slice(i + m[0].length).match(/^([a-z0-9-]+):/i) : null;
+    const head = m ? m[0] + (name ? name[0] : "") : "", after = m ? s[i + head.length] : undefined, filled = after !== undefined && !/\s/.test(after);
+    if (m && lang.fields.has(base) && m[2] === undefined) {
+      if (filled) { field = base; part = name?.[1].toLowerCase() ?? null; i += head.length; }
+      else if (say) { say(at, i + head.length, `${head} needs its value right after the colon, as ${head}word`); i += head.length; continue; }
     } else if (m && say && s.slice(i + m[0].length, i + m[0].length + 2) !== "//") {      // not http://...
       const end = i + m[0].length;
-      if (lang.fields.has(base)) say(at, end, `${m[0]} is not a field: only ${[...lang.dotted].map(f => `${f}.`).join(", ")} takes a name after a dot`);
+      if (lang.named?.has(base)) say(at, end, `${m[0]} is not a field; write ${base}:${m[2]}:`);
+      else if (lang.fields.has(base)) say(at, end, `${m[0]} is not a field; only ${[...lang.named].map(f => `${f}:`).join(", ")} takes a name, as ${[...lang.named][0]}:list-id:`);
       else {
         const hint = lang.hints?.[base], guess = hint ? null : near(base, [...lang.fields]);
         say(at, end, `${m[0]} is not a field; ${hint || (guess ? `did you mean ${guess}:?` : "to look for the text, put it in quotes")}`);
@@ -115,7 +118,7 @@ function tokenize(s, lang = SEARCH) {
   return out;
 }
 
-// Gives every term without its own field the group's field (and its part, header.x-mailer:).
+// Gives every term without its own field the group's field (and its part, header:x-mailer:).
 function withField(n, field, part) {
   if (!n) return;
   if (n.t === "term") { if (!n.field) { n.field = field; if (part) n.part = part; } return; }

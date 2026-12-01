@@ -365,6 +365,8 @@ input.ru-name { display: block; box-sizing: border-box; margin: -3px -5px; paddi
 #rule input[type=number] { width: calc(70 * var(--fu)); }
 #rule .ru-x { padding: 0 6px; color: var(--fg3); background: none; border-color: transparent; }
 #rule .ru-x:hover { color: var(--accent); border-color: var(--line); }
+/* an action's x at the right end of its first line, above any text the action takes, so all of them line up */
+#rule .ru-act > .ru-x { margin-left: auto; }
 #rule button { font-size: calc(12 * var(--fu)); }
 .ru-adds { display: flex; gap: 14px; }
 .ru-add { font-size: calc(12 * var(--fu)); }

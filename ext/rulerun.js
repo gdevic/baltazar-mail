@@ -5,10 +5,10 @@
 // they land); the messages Notify me caught, until the user closes the bar that lists them, in
 // "ruleNotes".
 // Here are the edits made to rules, each with what an undo entry needs; the rules file; and the
-// runs: on new mail in the folders a rule watches, and when asked for (Run now, Run rules on a
-// folder or on messages, Test). What a rule is and what a run would do with each message are
-// rules.js's; this module fetches what a match needs, makes a run's changes through the app's own
-// actions (hooks), as one undo entry, and records them.
+// runs: on new mail in the folders of a rule that watches them, and when asked for (Run now, Run
+// rules on a folder or on messages, Test). What a rule is and what a run would do with each
+// message are rules.js's; this module fetches what a match needs, makes a run's changes through
+// the app's own actions (hooks), as one undo entry, and records them.
 // Only one tab runs rules by themselves, the one holding the Web Lock "baltazar-mail-rules": the
 // others show the rules, follow their changes (chrome.storage.onChanged) and can run them by hand.
 // Rules run while a mail tab is open; one that opens later checks the mail that came meanwhile
@@ -93,6 +93,8 @@ async function setList(fn) {
 const opts = (more = {}) => ({ folders: hooks.folders(), labels: !!api.label, provider: api.PROVIDER?.name || "This mail service", ...more });
 // A rule as it stands now, its folders resolved, with what keeps it from running.
 export const check = rule => R.normalize(rule, opts());
+// A rule on new mail that no new mail can match, as it asks for older mail (a normalized rule).
+export const onlyOld = rule => R.onlyOld(rule, CATCH_UP);
 const readyRules = () => store.list.filter(r => r.on).map(check).filter(x => !x.problems.length).map(x => x.rule);
 export async function list() { await load(); return store.list.map(check); }
 export async function get1(id) { await load(); const r = store.list.find(x => x.id === id); return r ? check(r) : null; }
@@ -347,7 +349,7 @@ export async function start() {
   started = true;
   navigator.locks.request("baltazar-mail-rules", () => {
     holder = true;
-    for (const r of store.list) for (const ref of r.when.arrive) { const f = R.resolve(ref, hooks.folders()); if (f) dirty.add(f.id); }
+    for (const r of store.list) if (R.watches(r)) for (const ref of r.when.arrive) { const f = R.resolve(ref, hooks.folders()); if (f) dirty.add(f.id); }
     arrived({ catchUp: true });
     for (const fn of [...watchers]) { try { fn(); } catch { /* a watcher's own trouble */ } }
     return new Promise(() => {});
@@ -359,7 +361,7 @@ const lost = e => e instanceof api.Offline || e instanceof api.Timeout;
 // The folders the rules that are on watch, by id, whether or not each can run yet.
 function watched() {
   const out = new Set();
-  for (const r of store.list) if (r.on) for (const ref of r.when.arrive) { const f = R.resolve(ref, hooks.folders()); if (f) out.add(f.id); }
+  for (const r of store.list) if (r.on && R.watches(r)) for (const ref of r.when.arrive) { const f = R.resolve(ref, hooks.folders()); if (f) out.add(f.id); }
   return out;
 }
 // A folder a rule starts watching takes its bookmark at once, so that mail coming after it is new.
@@ -379,7 +381,7 @@ export function arrived({ catchUp = false } = {}) {
     try {
       await load();
       const watching = new Map();
-      for (const rule of readyRules()) for (const ref of rule.when.arrive) { const f = R.resolve(ref, hooks.folders()); if (f) { if (!watching.has(f.id)) watching.set(f.id, []); watching.get(f.id).push(rule); } }
+      for (const rule of readyRules().filter(R.watches)) for (const ref of rule.when.arrive) { const f = R.resolve(ref, hooks.folders()); if (f) { if (!watching.has(f.id)) watching.set(f.id, []); watching.get(f.id).push(rule); } }
       // a folder no rule that is on watches any more loses its bookmark, so watching it again
       // starts from then; one whose rule cannot run for a moment (an edit not done) keeps it
       const named = watched(), st = await get(KEY.state, freshState());
@@ -467,8 +469,8 @@ async function runOn(rules, rows) {
 }
 
 // What rules would do with mail, to see before anything changes (Test): the messages of a folder
-// (refs; none: the folders the rule watches, or Inbox) that a rule matches. raw: the rule as the
-// editor has it. Answers { checked, matched (rows), truncated, skipped, problems, stopped }.
+// (refs; none: the rule's folders, or Inbox) that a rule matches. raw: the rule as the editor
+// has it. Answers { checked, matched (rows), truncated, skipped, problems, stopped }.
 export async function test(raw, { refs, limit = 300 } = {}) {
   const { rule, problems } = R.normalize(raw, opts());
   const bad = problems.filter(p => p.where === "if" || p.where === "unless");
@@ -485,9 +487,9 @@ export async function test(raw, { refs, limit = 300 } = {}) {
 }
 
 // Rules run when asked: ids (the rules, in the list's order; none: every rule that is on), over
-// refs (folders; none: the folders each rule watches, so a rule named that watches none is
-// refused) or over rows (messages given). confirm(words, items): asked before anything changes,
-// with what the run would do. sending: false leaves forwards and replies out (said in Activity).
+// refs (folders; none: each rule's own folders, so a rule named that has none is refused) or
+// over rows (messages given). confirm(words, items): asked before anything changes, with what
+// the run would do. sending: false leaves forwards and replies out (said in Activity).
 // Messages the user changes while it runs are left alone. Answers { entry, checked, matched, said
 // (what it would do), result (what it did), skipped, truncated, stopped } or { cancelled }; the
 // caller pushes the entry.
@@ -500,7 +502,7 @@ export async function runNow({ ids = null, refs = null, rows = null, trigger = "
   const rules = checked.filter(x => !x.problems.length).map(x => x.rule);
   if (!rules.length) return { problem: "There is no rule that is on to run." };
   const idle = ids && !rows && !refs?.length && rules.find(r => !r.when.arrive.length);
-  if (idle) return { problem: `Rule ${quote(idle)} watches no folder for new mail: run it on a folder or on messages.` };
+  if (idle) return { problem: `Rule ${quote(idle)} has no folder: run it on a folder or on messages.` };
   return job(async () => {
     running = { stopped: false };
     const me = running, at = Date.now();

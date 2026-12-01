@@ -25,7 +25,7 @@ Everything a mail client does, and:
 - **Says what it is waiting for:** when your mail service is slow or limits requests, the status bar says why and for how long, and one click copies a list of request times for a report.
 - **Keyboard shortcuts** throughout; press `?` in the app.
 
-[docs/features.md](docs/features.md) describes every feature, and what differs in the Gmail edition.
+[docs/features.md](docs/features.md) describes every feature, and what differs in the Gmail edition. [docs/rules.md](docs/rules.md) maps every choice a rule offers.
 
 ![Attachment viewer showing a PDF review document over the message](docs/screenshots/viewer.png)
 

@@ -2,8 +2,8 @@
 // once and only once (the first bookmark of a folder, mail a run could not check, mail filed by
 // hand or by a rule), sender: conditions before Contacts is built, the folders after one that
 // failed, rules from a file or another account that forward or reply coming in off, a cancelled
-// rule send giving its place back, Run now and Test on a rule that watches no folder, and whose
-// a run's undo entry is. The adapter, Contacts and the composer are stand-ins
+// rule send giving its place back, Run now and Test on a rule with no folder, a rule run only when
+// asked left out of new mail and run on its folders, and whose a run's undo entry is. The adapter, Contacts and the composer are stand-ins
 // (tools/fixtures/rulerun-stubs.mjs), put in place of the modules rulerun.js imports.
 // node tools/rulerun-test.mjs
 import * as mod from "node:module";
@@ -208,11 +208,22 @@ const STAR = { name: "Boss", when: { arrive: [INBOX] }, if: "from:boss@y.com", t
   const { run, did } = await fresh();
   box.folders["1"] = [msg("a", MIN, "boss@y.com"), msg("b", 2 * MIN)];
   const { rule } = await run.save({ name: "By hand", when: { arrive: [] }, if: "from:boss@y.com", then: [{ do: "star", value: true }] });
-  check("Run now on a rule that watches no folder asks for one", (await run.runNow({ ids: [rule.id] })).problem, `Rule "By hand" watches no folder for new mail: run it on a folder or on messages.`);
+  check("Run now on a rule that has no folder asks for one", (await run.runNow({ ids: [rule.id] })).problem, `Rule "By hand" has no folder: run it on a folder or on messages.`);
   const t = await run.test(rule);
   check("Test of it looks in Inbox", [t.checked, ids(t.matched)], [2, ["a"]]);
   const r = await run.runNow({ ids: [rule.id], refs: [INBOX], trigger: "assistant", sending: false });
   check("an assistant's run is not the app's own in the undo history", [did.star, r.entry.auto, r.result], [["a"], false, "star"]);
+}
+{
+  const { run, did } = await fresh();
+  box.folders["1"] = [msg("old1", HOUR)];
+  const { rule } = await run.save({ ...STAR, when: { arrive: [INBOX], manual: true } });
+  await run.start(); await settle();
+  box.folders["1"].push(msg("boss1", MIN, "boss@y.com"));
+  run.changed("1"); await run.arrived(); await settle();
+  check("a rule run only when asked leaves the new mail of its folders alone", did.star, []);
+  const r = await run.runNow({ ids: [rule.id] });
+  check("and Run now runs it on its folders, asking for none", [r.problem, did.star], [undefined, ["boss1"]]);
 }
 
 console.log(fail ? `${fail} FAIL` : "PASS");

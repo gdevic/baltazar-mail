@@ -2886,8 +2886,11 @@ scenario("conditions written in Advanced and chosen in Simple say the same; Adva
   await pickMenu(page, "Blank rule");
   await page.waitForSelector("#rule .ru-card");
   const mode = () => page.locator('#rule .ru-mode button.on').textContent();
+  // the view switched, once the rule has kept it and the editor is drawn again
+  const shown = name => page.waitForFunction(n => document.querySelector("#rule .ru-mode button.on")?.dataset.mode === n, name);
+  const view = async name => { await page.locator(`#rule [data-mode="${name}"]`).first().click(); await shown(name); };
   r.first = await mode();
-  await page.locator('#rule [data-mode="advanced"]').first().click();
+  await view("advanced");
   const box = page.locator('#rule [data-sec="if"] textarea');
   // the rule is on: what is typed is kept once the box is left, and is then written in the standard form
   await box.fill('from:(alex or @github.com) not subject:"weekly report" has:attachment larger:2MB');
@@ -2913,22 +2916,26 @@ scenario("conditions written in Advanced and chosen in Simple say the same; Adva
   r.help.still = await page.locator('#rule [data-sec="if"] textarea').isVisible();
   await box.blur(); await page.waitForTimeout(500);
   // Simple shows a list of conditions as rows, and grouped ones as an outline to change in Advanced
-  await page.locator('#rule [data-mode="simple"]').click();
+  await view("simple");
   r.simple = await page.locator('#rule [data-sec="if"]').evaluate(s => ({ conds: [...s.querySelectorAll(".ru-cond")].map(c => [c.querySelector('[data-k="f"]').value, c.querySelector('[data-k="op"]').value]), outline: !!s.querySelector(".ru-outline") }));
-  await page.locator('#rule [data-mode="advanced"]').first().click();
+  await view("advanced");
   await box.fill("(from:alex OR from:@github.com) larger:2MB"); await box.blur(); await page.waitForTimeout(500);
-  await page.locator('#rule [data-mode="simple"]').click();
+  await view("simple");
   r.grouped = await page.locator('#rule [data-sec="if"]').evaluate(s => ({ conds: s.querySelectorAll(".ru-cond").length, outline: [...s.querySelectorAll(".ru-outline > div")].map(d => d.textContent), edit: !!s.querySelector('.ru-line button[data-mode="advanced"]') }));
   await page.locator('#rule [data-sec="if"] .ru-line button[data-mode="advanced"]').click();
+  await shown("advanced");
   r.grouped.then = await mode();
   // a choice in Simple shows in the text
   await box.fill("from:alex larger:2MB"); await box.blur(); await page.waitForTimeout(500);
-  await page.locator('#rule [data-mode="simple"]').click();
+  await view("simple");
   await page.locator('#rule [data-sec="if"] .ru-cond').last().locator('[data-k="unit"]').selectOption("KB");
   await page.waitForTimeout(500);
-  await page.locator('#rule [data-mode="advanced"]').first().click();
+  await view("advanced");
   r.back = await page.locator('#rule [data-sec="if"] textarea').inputValue();
+  // the view is the rule's own, kept with it
+  r.kept = (await rulesStored(page)).rules.list[0].advanced;
   expect(r.first === "Simple", "a rule starts in Simple: " + r.first);
+  expect(r.kept === true, "a rule keeps the view it is shown in: " + r.kept);
   expect(JSON.stringify(r.reads) === JSON.stringify(["0 All of these:", "1 Any of these:", '2 the sender has "alex"', "2 it is from anyone at github.com", '1 the subject does not have "weekly report"', "1 it has an attachment", "1 it is larger than 2 MB"]),
     "Advanced says how the text reads as it is typed: " + JSON.stringify(r.reads));
   expect(r.text.mode === "Advanced" && r.text.sentence === 'When new mail arrives in Inbox, if (the sender has "alex" or it is from anyone at github.com) and the subject does not have "weekly report" and it has an attachment and it is larger than 2 MB, do nothing yet.' &&

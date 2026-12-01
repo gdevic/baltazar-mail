@@ -1,9 +1,9 @@
 // Mail rules: what a rule is, the language its conditions are written in, how a message is matched
-// and what a run would do with it. A rule is When (new mail arriving in folders; none: only when
-// run), If and Except if (trees of conditions), Then (actions) and Stop. Nothing here touches
-// the page, the browser or the mailbox: the runner (rulerun.js) hands in what a match needs (loaders
-// for a message's headers and text, the sender's place in Contacts, the user's own addresses), so
-// all of it is tested on its own (tools/rules-test.mjs).
+// and what a run would do with it. A rule is When (its folders, and whether it acts on their new
+// mail or only when run), If and Except if (trees of conditions), Then (actions) and Stop. Nothing
+// here touches the page, the browser or the mailbox: the runner (rulerun.js) hands in what a match
+// needs (loaders for a message's headers and text, the sender's place in Contacts, the user's own
+// addresses), so all of it is tested on its own (tools/rules-test.mjs).
 //
 // A condition tree is a group { g: "all"|"any", not?, kids } of groups and conditions
 // { f: field, op, v?, h? (a header's name), not? }. The root is a group without not. Simple, the
@@ -20,19 +20,20 @@ export const MAX = { rules: 500, conds: 200, depth: 8, text: 5000, pattern: 300,
 
 // ---------- vocabulary ----------
 const ADDRESS = ["has", "is", "starts", "ends", "wild", "re", "in", "domain", "exists", "me"];
+// a field of recipients may also name only the user (to:=me)
+const RECIPIENTS = [...ADDRESS, "only"];
 const TEXT = ["has", "is", "starts", "ends", "wild", "re", "in", "exists"];
 // kind: how a value is written and matched; cost: what a match may need beyond the message's row
 // (local: a Contacts lookup, headers, files: what is attached, body: the message's text); group:
 // Simple's menu.
 export const FIELDS = {
   from: { kind: "address", ops: ADDRESS, label: "From", noun: "the sender", exists: "sender", group: "People" },
-  to: { kind: "address", ops: ADDRESS, label: "To", noun: "a To address", exists: "To address", group: "People" },
-  cc: { kind: "address", ops: ADDRESS, label: "Cc", noun: "a Cc address", exists: "Cc address", group: "People" },
-  tocc: { kind: "address", ops: ADDRESS, label: "To or Cc", noun: "a To or Cc address", exists: "To or Cc address", group: "People" },
-  recipient: { kind: "address", ops: ADDRESS, label: "Any recipient", noun: "a recipient", exists: "recipient", group: "People" },
+  to: { kind: "address", ops: RECIPIENTS, label: "To", noun: "a To address", exists: "To address", group: "People" },
+  cc: { kind: "address", ops: RECIPIENTS, label: "Cc", noun: "a Cc address", exists: "Cc address", group: "People" },
+  tocc: { kind: "address", ops: RECIPIENTS, label: "To or Cc", noun: "a To or Cc address", exists: "To or Cc address", group: "People" },
+  recipient: { kind: "address", ops: RECIPIENTS, label: "Any recipient", noun: "a recipient", exists: "recipient", group: "People" },
   replyto: { kind: "address", ops: ADDRESS, label: "Reply-To", noun: "the Reply-To", exists: "Reply-To", group: "People" },
   sender: { kind: "sender", ops: ["is"], label: "Sender in Contacts", group: "People", cost: "local" },
-  me: { kind: "me", ops: ["is"], label: "How I am addressed", group: "People" },
   any: { kind: "text", ops: ["has", "wild", "re", "in"], label: "Anywhere", noun: "the message", group: "Content", cost: "body" },
   subject: { kind: "text", ops: TEXT, label: "Subject", noun: "the subject", exists: "subject", group: "Content" },
   text: { kind: "text", ops: ["has", "wild", "re", "in"], label: "Message text", noun: "the message text", group: "Content", cost: "body" },
@@ -51,8 +52,8 @@ export const OP_WORDS = { has: ["contains", "does not contain"], is: ["is", "is 
   wild: ["matches pattern", "does not match pattern"], re: ["matches expression", "does not match expression"], in: ["is any of", "is none of"],
   domain: ["is at domain", "is not at domain"], exists: ["exists", "does not exist"], gt: ["larger than", "not larger than"], lt: ["smaller than", "not smaller than"],
   older: ["older than", "not older than"], newer: ["newer than", "not newer than"], before: ["before", "not before"], after: ["on or after", "not on or after"],
-  me: ["is me", "is not me"] };
-export const VALUES = { status: ["unread", "read", "starred"], sender: ["people", "pinned", "others", "hidden", "unknown"], me: ["only"] };
+  me: ["is me", "is not me"], only: ["is only me", "is not only me"] };
+export const VALUES = { status: ["unread", "read", "starred"], sender: ["people", "pinned", "others", "hidden", "unknown"] };
 export const UNITS = { h: 3600e3, d: 86400e3, w: 7 * 86400e3, m: 30 * 86400e3, y: 365 * 86400e3 };
 const UNIT_WORDS = { h: "hour", d: "day", w: "week", m: "month", y: "year" };
 // what a match may need, cheapest first
@@ -72,6 +73,8 @@ export const ACTIONS = {
   notify: { label: "Notify me" },
 };
 export const mailsOut = rule => (rule?.then || []).some(a => Object.hasOwn(ACTIONS, a?.do) && ACTIONS[a.do].mails);
+// Whether a rule acts by itself on the new mail of its folders, or only when it is run.
+export const watches = rule => !!rule?.when?.arrive?.length && rule.when.manual !== true;
 
 // The folders the system gives, by the types the adapters write, and the words the text form uses.
 const TYPES = ["INBOX", "DRAFT", "SENT", "ARCHIVE", "BULK", "TRASH"];
@@ -79,11 +82,12 @@ const TYPE_WORD = { INBOX: "inbox", DRAFT: "drafts", SENT: "sent", ARCHIVE: "arc
 const WORD_TYPE = Object.fromEntries(Object.entries(TYPE_WORD).map(([t, w]) => [w, t]));
 export const typeOf = f => TYPES.find(t => f?.types?.includes(t)) || null;
 const SENDER_WORDS = { people: "someone you have written to", others: "in Others in Contacts", hidden: "hidden in Contacts", pinned: "a pinned contact", unknown: "new to Contacts" };
-const ME_WORDS = { only: ["it is addressed only to you", "it is not addressed only to you"] };
-// An address field's operator me (to:me), in words.
+// An address field's operators me (to:me) and only (to:=me), in words.
 const IS_ME = { from: ["it is your own mail", "it is not your own mail"], to: ["it is addressed to you", "it is not addressed to you"],
   cc: ["it copies you (Cc)", "it does not copy you (Cc)"], tocc: ["you are in its To or Cc", "you are not in its To or Cc"],
   recipient: ["you are one of its recipients", "you are not one of its recipients"], replyto: ["its Reply-To is you", "its Reply-To is not you"] };
+const ONLY_ME = { to: ["you are its only To", "you are not its only To"], cc: ["you are its only Cc", "you are not its only Cc"],
+  tocc: ["it is addressed only to you", "it is not addressed only to you"], recipient: ["you are its only recipient", "you are not its only recipient"] };
 
 // ---------- small helpers ----------
 const line = (s, max) => noBidi(String(s ?? "")).replace(/[\r\n\t]+/g, " ").trim().slice(0, max);
@@ -142,9 +146,10 @@ function reader(errors) {
   };
 }
 // and, or and not are operators in any case here; quoted, they are words. size: is how other mail
-// apps write a size, and no field is near enough to guess.
-const langFor = errors => ({ fields: WORDS, dotted: new Set(["header"]), value: reader(errors), ops: w => /^(and|or|not)$/i.test(w) ? w.toUpperCase() : null,
-  hints: { size: "for size, write larger:2MB or smaller:100KB" }, say: (at, end, text) => errors.push({ at, end, text }) });
+// apps write a size, and me: a likely guess at mail to the user; no field is near enough to either
+// to be offered for it.
+const langFor = errors => ({ fields: WORDS, named: new Set(["header"]), value: reader(errors), ops: w => /^(and|or|not)$/i.test(w) ? w.toUpperCase() : null,
+  hints: { size: "for size, write larger:2MB or smaller:100KB", me: "for mail to you alone, write tocc:=me; for mail to you, to:me" }, say: (at, end, text) => errors.push({ at, end, text }) });
 
 // The characters of a written value, each with whether it was taken as it is (a backslash before
 // it): a quoted value without its quotes, or a word.
@@ -221,8 +226,10 @@ function valueOf(raw, F, errors, at, end) {
   }
   if (!text.trim()) { errors.push({ at, end, text: "a value is empty" }); return { op: "has", v: "" }; }
   if (mark === "@") return address ? { op: "domain", v: text.toLowerCase() } : { op: "has", v: "@" + text };
-  if (mark === "=") return { op: "is", v: text };
-  if (address && !s.startsWith('"') && /^me$/i.test(text)) return { op: "me" };
+  const me = address && !s.startsWith('"') && /^me$/i.test(text);
+  // =me: the field names the user alone; a field of one address (From, Reply-To) is the user then
+  if (mark === "=") return me ? { op: F.ops.includes("only") ? "only" : "me" } : { op: "is", v: text };
+  if (me) return { op: "me" };
   if (address && EMAIL.test(text)) return { op: "is", v: text };
   return { op: "has", v: text };
 }
@@ -253,14 +260,12 @@ function condOf(t, errors) {
     }
     case "sender":
       return VALUES.sender.includes(lower) ? { f: "sender", op: "is", v: lower } : bad(`sender:${raw} is not known; sender: takes ${and(VALUES.sender, "or")}`);
-    case "me":
-      return lower === "only" ? { f: "me", op: "is", v: "only" } : bad(`me:${raw} is not known; me:only is mail to you alone, and to:me, cc:me, -tocc:me say the rest`);
     case "folder": {
       if (!raw.startsWith('"') && WORD_TYPE[lower]) return { f: "folder", op: "is", v: { type: WORD_TYPE[lower] } };
       const path = textOf(chars(raw)).trim();
       return path ? { f: "folder", op: "is", v: { path } } : bad("folder: names no folder");
     }
-    case "header": if (!t.part) return bad("header: needs the header's name, as header.list-id:");
+    case "header": if (!t.part) return bad("header: needs the header's name and a colon after it, as header:list-id:dev or header:x-spam-flag:*");
   }
   const f = t.field || "any", { op, v } = valueOf(raw, FIELDS[f], errors, at, end);
   if (!FIELDS[f].ops.includes(op)) return bad(`${t.field ? `${t.field}: ` : "A word alone "}cannot take "${OP_WORDS[op][0]}"`);
@@ -343,10 +348,11 @@ function valueText(c) {
   switch (c.op) {
     case "exists": return "*";
     case "me": return "me";
+    case "only": return "=me";
     case "re": return `/${slashed(c.v.p)}/${c.v.i ? "i" : ""}`;
     case "in": return `{${c.v.map(item).join(" ")}}`;
     case "wild": return encode(globUnits(v));
-    case "is": return address && EMAIL.test(v) ? encode(lit(v)) : "=" + encode(lit(v));
+    case "is": return address && EMAIL.test(v) ? encode(lit(v)) : address && /^me$/i.test(v) ? `="${v}"` : "=" + encode(lit(v));
     case "starts": return encode([...lit(v), STAR]);
     case "ends": return encode([STAR, ...lit(v)]);
     case "domain": return "@" + encode(lit(v));
@@ -362,7 +368,7 @@ function termText(c) {
     case "age": return `${c.op}:${c.v.n}${c.v.unit}`;
     case "date": return `${c.op}:${c.v}`;
     case "size": return `${c.op === "gt" ? "larger" : "smaller"}:${sizeText(c.v)}`;
-    case "sender": case "me": return `${c.f}:${c.v}`;
+    case "sender": return `${c.f}:${c.v}`;
     case "folder": {
       if (c.v?.type) return `folder:${TYPE_WORD[c.v.type]}`;
       const w = encode(lit(c.v?.path || ""));
@@ -370,7 +376,7 @@ function termText(c) {
     }
     case "attachment": if (c.op === "exists") return "has:attachment"; break;
   }
-  const name = c.f === "any" ? "" : c.f === "header" ? `header.${c.h}:` : `${c.f}:`;
+  const name = c.f === "any" ? "" : c.f === "header" ? `header:${c.h}:` : `${c.f}:`;
   return name + valueText(c);
 }
 export function printText(tree) {
@@ -418,6 +424,8 @@ function emailOf(s) {
 // A condition checked: its value made what its field takes, or the problem said.
 function cond(c, opts, say, count) {
   if (++count.n > MAX.conds) { if (count.n === MAX.conds + 1) say(`A rule holds at most ${MAX.conds} conditions`); return null; }
+  // a condition kept as { f: "me", v: "only" } (mail to the user alone) is To or Cc only the user
+  if (c?.f === "me" && c.v === "only") c = { f: "tocc", op: "only", not: c.not };
   const F = Object.hasOwn(FIELDS, c?.f) ? FIELDS[c.f] : null;
   if (!F) { say(`"${line(c?.f, 40)}" is not something a condition looks at`); return null; }
   // what is not known is said, not read as something else, which could widen the rule
@@ -433,7 +441,7 @@ function cond(c, opts, say, count) {
         if (!/^[a-z0-9-]{1,60}$/.test(h)) say("Give the header's name, such as List-Id");
         out.h = h.slice(0, 60);
       }
-      if (op === "exists" || op === "me") break;
+      if (op === "exists" || op === "me" || op === "only") break;
       if (op === "re") {
         const given = String(c.v?.p ?? (typeof c.v === "string" ? c.v : "")), p = canonPattern(given.slice(0, MAX.pattern)), i = !!c.v?.i;
         if (given.length > MAX.pattern) cut("a pattern", MAX.pattern);
@@ -520,6 +528,8 @@ function action(a, opts, say) {
       for (const x of given) { const e = emailOf(x); if (e) { if (!out.to.includes(e)) out.to.push(e); } else say(`"${line(x, 60)}" is not an address`); }
       if (!given.length) say("Give the addresses to forward to");
       out.files = a.files !== false;
+      // a note above the forwarded message, kept only when there is one
+      { const note = String(a.text ?? "").replace(/\r\n?/g, "\n").slice(0, MAX.reply); if (note.trim()) out.text = note; }
       break;
     }
     case "reply": {
@@ -547,12 +557,17 @@ export function normalize(raw, given = {}) {
     id: typeof raw.id === "string" && /^r-[a-z0-9]{4,24}$/.test(raw.id) ? raw.id : newId(),
     name: line(raw.name, MAX.name) || "New rule",
     on: raw.on !== false,
+    // arrive: its folders, whose new mail it acts on unless manual (only when run, as one with
+    // no folder always is)
     when: { arrive: folderRefs(w.arrive, opts, sayIn("when")) },
     if: null, unless: null, then: [],
     stop: raw.stop === true,
     made: Number(raw.made) || opts.now,
     changed: Number(raw.changed) || opts.now,
   };
+  // the editor shows its conditions as text (Advanced), not as rows (Simple)
+  if (raw.advanced === true) rule.advanced = true;
+  if (w.manual === true || !rule.when.arrive.length) rule.when.manual = true;
   const count = { n: 0 };
   rule.if = conditions(raw.if, "if", opts, sayIn("if"), count);
   rule.unless = conditions(raw.unless, "unless", opts, sayIn("unless"), count);
@@ -643,8 +658,9 @@ function condVerdict(c, m, have, ctx, pending) {
   const h = m.headers || {};
   switch (FIELDS[c.f].kind) {
     case "address": {
-      const list = addresses(c.f, h);
-      if (c.op === "me") return list.some(a => !!ctx.me?.has(fold(a.email || "")));
+      const list = addresses(c.f, h), mine = a => !!ctx.me?.has(fold(a.email || ""));
+      if (c.op === "me") return list.some(mine);
+      if (c.op === "only") return list.length > 0 && list.every(mine);
       return c.op === "exists" ? list.length > 0 : list.some(a => addressTest(c, a));
     }
     case "size": return c.op === "gt" ? Number(m.size || 0) > c.v : Number(m.size || 0) < c.v;
@@ -657,14 +673,6 @@ function condVerdict(c, m, have, ctx, pending) {
       if (c.v === "unknown") return !who;
       if (c.v === "pinned") return !!who?.pinned;
       return who?.pile === c.v;
-    }
-    case "me": {
-      const mine = a => ctx.me?.has(fold(a.email || "")), to = h.to || [], cc = h.cc || [];
-      if (c.v === "to") return to.some(mine);
-      if (c.v === "cc") return cc.some(mine);
-      if (c.v === "none") return ![...to, ...cc].some(mine);
-      const all = [...to, ...cc];
-      return all.length > 0 && all.every(mine);
     }
     case "folder": return !!c.v?.id && (m.folder?.id === c.v.id || !!m.labelIds?.includes(c.v.id));
   }
@@ -717,6 +725,17 @@ export function needs(rule) {
   walk(rule.if); walk(rule.unless);
   return out;
 }
+// Whether a rule that watches for new mail asks for older mail than new mail can be (span: how far
+// back new mail is looked for): a condition it cannot do without wants mail older than that, or
+// that arrived before then. The editor says so, for it to be one run only when asked.
+export function onlyOld(rule, span, now = Date.now()) {
+  if (!watches(rule)) return false;
+  const need = rule.if?.g === "all" ? [...rule.if.kids] : [];
+  // not (a or b) needs not a and not b; not a alone needs not a
+  if (rule.unless && (rule.unless.g === "any" || rule.unless.kids.length === 1)) need.push(...rule.unless.kids.map(negate));
+  return need.some(c => c.f === "age" ? (c.op === "older") !== !!c.not && c.v.n * UNITS[c.v.unit] >= span
+    : c.f === "date" && (c.op === "before") !== !!c.not && midnight(c.v) <= now - span);
+}
 // The headers a row brings (Gmail's rows carry them all), as the headers a match reads.
 const rowHeaders = m => m.headers?.all || undefined;
 // Whether a message matches a rule. ctx: { now, me (the user's addresses, lowercased), load(cost, m) }:
@@ -737,10 +756,11 @@ export async function match(rule, m, ctx) {
   return false;
 }
 
-// What a run does to each message, rules taken in order: the first action that files the message
-// (move, archive, delete, spam) decides where it goes, and a later one is noted as left; read and
-// star go by the last rule that sets them; labels add up; forwards and replies are gathered; stop
-// ends the message's run. A message whose match could not be made (a loader threw) is skipped
+// What a run does to each message, rules taken in order, the higher rule winning: the first action
+// that files the message (move, archive, delete, spam) decides where it goes, and the first that
+// marks it read or unread, or stars or unstars it, decides that; a later one that would do
+// otherwise is noted as left; labels add up; forwards and replies are gathered; stop ends the
+// message's run. A message whose match could not be made (a loader threw) is skipped
 // whole, so no rule acts on it in part. Answers { items, skipped }, items for the messages some
 // rule matched: { m, hits (rules), dest: { rule, a }, read, star: { rule, value }, labels, mails,
 // notify, left }.
@@ -757,8 +777,11 @@ export async function plan(rules, msgs, ctx) {
       it.hits.push(rule);
       for (const a of rule.then) {
         if (ACTIONS[a.do].moves) { if (it.dest) it.left.push({ rule, a, why: `already filed by "${it.dest.rule.name}"` }); else it.dest = { rule, a }; }
-        else if (a.do === "read") it.read = { rule, value: a.value };
-        else if (a.do === "star") it.star = { rule, value: a.value };
+        else if (a.do === "read" || a.do === "star") {
+          const had = it[a.do];
+          if (!had) it[a.do] = { rule, value: a.value };
+          else if (had.value !== a.value) it.left.push({ rule, a, why: `already ${a.do === "read" ? (had.value ? "marked read" : "marked unread") : (had.value ? "starred" : "unstarred")} by "${had.rule.name}"` });
+        }
         else if (a.do === "label") it.labels.push({ rule, a });
         else if (ACTIONS[a.do].mails) it.mails.push({ rule, a });
         else if (a.do === "notify") it.notify.push(rule);
@@ -833,11 +856,11 @@ function condWords(c, name) {
     case "age": return `it is ${not ? "not " : ""}${c.op === "older" ? "older" : "newer"} than ${plural(c.v.n, UNIT_WORDS[c.v.unit])}`;
     case "date": return `it arrived ${not ? "not " : ""}${c.op === "before" ? "before" : "on or after"} ${c.v}`;
     case "sender": return `the sender is ${not ? "not " : ""}${SENDER_WORDS[c.v]}`;
-    case "me": return ME_WORDS[c.v][not ? 1 : 0];
     case "folder": return `it is ${not ? "not " : ""}in ${name(c.v)}`;
   }
   const noun = c.f === "header" ? `the ${c.h || "named"} header` : F.noun;
   if (c.op === "me") return IS_ME[c.f][not ? 1 : 0];
+  if (c.op === "only") return ONLY_ME[c.f][not ? 1 : 0];
   if (c.op === "exists") {
     if (c.f === "attachment") return not ? "it has no attachment" : "it has an attachment";
     if (c.f === "list") return `it is ${not ? "not " : ""}from a mailing list`;
@@ -876,13 +899,14 @@ function actWords(a, name) {
     case "spam": return "mark it as spam";
     case "read": return a.value ? "mark it read" : "mark it unread";
     case "star": return a.value ? "star it" : "unstar it";
-    case "forward": return `forward it to ${and(a.to) || "addresses you give"}${a.files ? "" : " without its attachments"}`;
+    case "forward": return `forward it to ${and(a.to) || "addresses you give"}${a.files ? "" : " without its attachments"}${a.text ? " with a note" : ""}`;
     case "reply": return `reply with your text, at most once every ${plural(a.once, "day")} to each sender`;
     case "notify": return "notify you";
   }
   return "";
 }
-const whenWords = (rule, name) => rule.when.arrive.length ? `When new mail arrives in ${and(rule.when.arrive.map(name))}` : "When you run it";
+const whenWords = (rule, name) => watches(rule) ? `When new mail arrives in ${and(rule.when.arrive.map(name))}`
+  : rule.when.arrive.length ? `When you run it on ${and(rule.when.arrive.map(name))}` : "When you run it";
 // The rule in a sentence, as the editor shows it above the rule: "When new mail arrives in Inbox,
 // if it is from anyone at github.com, move it to GitHub and mark it read." opts.name(ref) names a
 // folder (the folder pane's name); plain text, which the page escapes.
@@ -925,7 +949,7 @@ export const GUIDE = {
       { write: ["from:@github.com"], means: "Anyone at github.com or a subdomain of it" },
       { write: ["cc:sam", "tocc:sam", "recipient:sam", "replyto:sam"], means: "Cc; To or Cc; any recipient, Bcc too; Reply-To" },
       { write: ["to:me", "cc:me", "from:me"], means: "You are in To; in Cc; it is your own mail. `-tocc:me`: you are in neither" },
-      { write: ["me:only"], means: "Addressed to you alone" },
+      { write: ["tocc:=me", "to:=me"], means: "Addressed to you alone: you are all of its To and Cc; all of its To. `cc:=me` and `recipient:=me` the same" },
       { write: ["sender:people", "sender:pinned", "sender:others", "sender:hidden", "sender:unknown"], means: "The sender in Contacts: someone you have written to; pinned; in Others; hidden; not in Contacts" },
     ] },
     { title: "Content", rows: [
@@ -934,7 +958,7 @@ export const GUIDE = {
       { write: ["has:attachment"], means: "With attachments; `-has:attachment` without", search: true },
       { write: ["attachment:*.pdf", "filetype:pdf"], means: "An attachment's name; its type" },
       { write: ["list:*", "list:dev.example.org"], means: "From a mailing list; one whose List-Id holds this" },
-      { write: ["header.x-priority:1"], means: "Any header, by its name" },
+      { write: ["header:x-priority:1", "header:x-spam-flag:*"], means: "Any header, by its name: holds 1; is there" },
     ] },
     { title: "The message", rows: [
       { write: ["is:unread", "is:read", "is:starred"], means: "By flag", search: true },

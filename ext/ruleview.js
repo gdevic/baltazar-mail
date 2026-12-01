@@ -7,17 +7,16 @@
 // and exported together, and the reader's place lists them with what is most often done with
 // them (the right-click menu has all of it). A second tab, Activity, lists what the rules did to
 // each message, newest first; a click on one opens it.
-// The editor says the rule in a sentence, then lays it out to change: When (new mail arriving in
-// folders, or none: only when run), If and Except if (conditions in groups; or, for those who
-// prefer it, the same as text in the rule language, rules.js), Then (actions, and Stop). Each
-// change is kept as it is made, as an entry of the app's undo history (hooks.undoable): a choice
-// at once, typed text once it rests, or, in a rule that is on (which a half-typed value would
-// run), once the box is left or Enter is pressed. A rule that cannot run yet says why on its row
-// and above its editor, and does not run. Test shows the messages of a folder the rule would act
-// on, with nothing changed; Run now acts on the folders
-// the rule watches, or on one the user chooses for a rule that watches none, once the user has
-// seen what it would do. A rule that forwards or replies is switched on only once the user has
-// said so.
+// The editor says the rule in a sentence, then lays it out to change: When (its folders, and
+// whether it acts on their new mail or only when run), If and Except if (conditions in groups;
+// or, for those who prefer it, the same as text in the rule language, rules.js), Then (actions,
+// and Stop). Each change is kept as it is made, as an entry of the app's undo history
+// (hooks.undoable): a choice at once, typed text once it rests, or, in a rule that is on (which a
+// half-typed value would run), once the box is left or Enter is pressed. A rule that cannot run
+// yet says why on its row and above its editor, and does not run. Test shows the messages of a
+// folder the rule would act on, with nothing changed; Run now acts on the rule's folders, or on
+// one the user chooses for a rule that has none, once the user has seen what it would do. A rule
+// that forwards or replies is switched on only once the user has said so.
 // The view is left and come back to as it was: its tab, the rules selected and the place in the
 // list last for the session.
 
@@ -52,9 +51,8 @@ const SHOWN_MAX = 60;            // names listed on the page of a large selectio
 // hooks: { menu(x, y, items, onPick), pickFolder(placeholder, onPick(folder)), status(msg),
 //   leave() (back to the view Rules was opened from), goTo(row-like { id, folder }) (a message
 //   shown in its folder), date(epoch seconds), trash (the trash bin as markup), folderName(f),
-//   undoable(entry), confirm(text), advanced() and setAdvanced(on) (conditions written as text,
-//   not chosen as rows: kept between sessions), grammar(anchor, pick(example)) (the language's
-//   help, its examples put in where pick says), mine(ref) (the folder a reference names), labels
+//   undoable(entry), confirm(text), grammar(anchor, pick(example)) (the language's help, its
+//   examples put in where pick says), mine(ref) (the folder a reference names), labels
 //   (the mail service has labels), exportRules(ids) (those rules written to a file) }
 let hooks = null;
 // list: the rules as rulerun.list answers them ({ rule, problems }); cur: the id of the rule under
@@ -66,7 +64,7 @@ let hooks = null;
 const st = { shown: false, tab: "rules", list: [], cursor: -1, cur: null, marked: new Set(), anchor: -1, top: 0, activity: [], limit: CHUNK, act: -1,
   draft: null, saved: "", tested: null, testRef: null, token: 0, inList: true, other: false };
 // A rule's own parts, as the editor keeps them: what it does, not what else a rule may carry.
-const own = r => ({ id: r.id, name: r.name, on: r.on, when: r.when, if: r.if, unless: r.unless, then: r.then, stop: r.stop, made: r.made });
+const own = r => ({ id: r.id, name: r.name, on: r.on, when: r.when, if: r.if, unless: r.unless, then: r.then, stop: r.stop, made: r.made, advanced: r.advanced });
 
 export function init(h) {
   hooks = h;
@@ -204,9 +202,10 @@ function render() {
   page();
 }
 // How a rule comes to run, as its row's icon says: its icon and its words.
-const trigger = rule => rule.when.arrive.length ? ["arrive", `On new mail in ${rule.when.arrive.map(nameOf).join(", ")}`] : ["manual", "Only when you run it"];
-// What Run now says it does with rules: run them on the folders they watch, or, when one of them
-// watches none, on a folder the user chooses.
+const trigger = rule => R.watches(rule) ? ["arrive", `On new mail in ${rule.when.arrive.map(nameOf).join(", ")}`]
+  : ["manual", `Only when you run it${rule.when.arrive.length ? `, on ${rule.when.arrive.map(nameOf).join(", ")}` : ""}`];
+// What Run now says it does with rules: run them on their folders, or, when one of them has none,
+// on a folder the user chooses.
 const runTip = rules => {
   const one = rules.length === 1, own = rules.every(r => r.when.arrive.length);
   return `Run ${one ? "it" : "them"} ${own ? `on ${one ? "its" : "their"} folders now` : "now on a folder you choose"}; it says what ${one ? "it" : "they"} would do first`;
@@ -407,9 +406,9 @@ async function act(what) {
     case "clear": clearMarks(); break;
   }
 }
-// Run now: the rules given (as the list has them) on the folders they watch, or, when one of them
-// watches none (it runs only when run), on a folder the user chooses, after saying what they would
-// do. Of several, those that cannot run yet are left out, and the question says so.
+// Run now: the rules given (as the list has them) on their folders, or, when one of them has
+// none, on a folder the user chooses, after saying what they would do. Of several, those that
+// cannot run yet are left out, and the question says so.
 async function runNow(t) {
   await flush();
   const rules = t.length === 1 ? [t[0].rule] : t.filter(x => !x.problems.length).map(x => x.rule), out = t.length - rules.length;
@@ -418,7 +417,7 @@ async function runNow(t) {
   if (rules.every(r => r.when.arrive.length) || (t.length === 1 && t[0].problems.length)) { await runOver(rules, out, null); return; }
   hooks.pickFolder(rules.length === 1 ? "Run it on..." : "Run them on...", f => runOver(rules, out, [{ id: f.id, path: f.name, type: R.typeOf(f) }]));
 }
-// The rules run on folders (refs), or each on those it watches (refs null).
+// The rules run on folders (refs), or each on its own (refs null).
 async function runOver(rules, out, refs) {
   const one = rules.length === 1 ? rules[0] : null;
   const where = refs ? refs.map(nameOf).join(", ") : one ? one.when.arrive.map(nameOf).join(", ") : "their folders", who = one ? `"${noBidi(one.name)}"` : plural(rules.length, "rule");
@@ -486,7 +485,7 @@ function page(force = false) {
 }
 // What the head of the editor says as the rule changes: its sentence and what keeps it from running.
 function paintHead(x) {
-  const box = $("rule"), r = st.draft || x.rule, { problems } = run.check(r);
+  const box = $("rule"), r = st.draft || x.rule, { rule: checked, problems } = run.check(r);
   // conditions typed as text that do not read are not kept: the rule runs as it was last kept
   const unread = [...box.querySelectorAll(".ru-sec[data-sec]")].filter(sec => sec.querySelector(".ru-err:not(.hidden)"))
     .map(sec => ({ where: sec.dataset.sec, text: `${sec.dataset.sec === "if" ? "the conditions" : "the exceptions"} as written do not read, so the rule keeps the ones it had` }));
@@ -497,7 +496,11 @@ function paintHead(x) {
   if (p) { p.innerHTML = all.length ? `<b>${head}</b> ${all.map(q => esc(q.text)).join("; ")}.` : ""; p.classList.toggle("hidden", !all.length); }
   for (const sec of box.querySelectorAll(".ru-sec[data-sec]")) sec.classList.toggle("bad", all.some(q => q.where === sec.dataset.sec));
   const cost = box.querySelector(".ru-cost");
-  if (cost) { const n = R.needs(r); cost.textContent = n.has("body") ? "Reading the text of each message it checks takes one request a message." : n.has("files") ? "Looking at attachments can read each message whole." : n.has("headers") ? "Reading each message's headers can take one request a message." : ""; }
+  if (cost) {
+    const n = R.needs(r), old = run.onlyOld(checked) ? "New mail is never as old as these conditions ask, so on new mail this rule finds nothing: choose Only when you run it." : "";
+    cost.textContent = [old, n.has("body") ? "Reading the text of each message it checks takes one request a message." : n.has("files") ? "Looking at attachments can read each message whole."
+      : n.has("headers") ? "Reading each message's headers can take one request a message." : ""].filter(Boolean).join(" ");
+  }
 }
 function cardHtml(x) {
   const r = x.rule;
@@ -520,11 +523,13 @@ function manyHtml(t) {
       `${n > SHOWN_MAX ? `<span class="p-rest">and ${(n - SHOWN_MAX).toLocaleString()} more</span>` : ""}</div></div>`;
 }
 const chips = (refs, key) => refs.map((ref, i) => `<span class="chip"><span>${esc(nameOf(ref))}</span><a data-unfolder="${key}" data-n="${i}" title="Take out">×</a></span>`).join("") + `<a href="#" class="ru-add" data-folder="${key}">+ folder</a>`;
+// When: the rule's folders, and whether it acts on their new mail by itself or only when run.
 function whenHtml(r) {
-  const w = r.when;
+  const w = r.when, auto = R.watches(r);
+  const choice = (v, on, text) => `<div class="ru-line"><label><input type="radio" name="ru-when" data-k="when" value="${v}"${on ? " checked" : ""}> ${text}</label></div>`;
   return `<div class="ru-sec" data-sec="when" data-path="when"><h3>When</h3>` +
-    `<div class="ru-line"><label><input type="checkbox" data-k="arrive"${w.arrive.length ? " checked" : ""}> When new mail arrives in</label> ${w.arrive.length ? chips(w.arrive, "arrive") : ""}</div>` +
-    `${w.arrive.length ? "" : `<div class="ru-hint">It acts only when you run it: Run now, on a folder you choose.</div>`}</div>`;
+    `<div class="ru-line">In ${w.arrive.length ? "" : '<span class="ru-hint">no folder</span> '}${chips(w.arrive, "arrive")}</div>` +
+    choice("arrive", auto, "As new mail arrives") + choice("manual", !auto, `Only when you run it${w.arrive.length ? "" : " (Run now asks for a folder)"}`) + `</div>`;
 }
 
 // ---------- conditions ----------
@@ -535,12 +540,11 @@ function fieldSelect(f) {
 // The operators a field takes, each with its negation where it has one.
 function opSelect(c) {
   const F = R.FIELDS[c.f], cur = (c.not ? "!" : "") + c.op;
-  const opts = ["address", "text"].includes(F.kind) ? F.ops.flatMap(op => [[op, R.OP_WORDS[op][0]], [`!${op}`, R.OP_WORDS[op][1]]])
-    : ["size", "age", "date"].includes(F.kind) ? F.ops.map(op => [op, R.OP_WORDS[op][0]]) : [["is", "is"], ["!is", "is not"]];
+  const opts = ["address", "text", "size", "age", "date"].includes(F.kind) ? F.ops.flatMap(op => [[op, R.OP_WORDS[op][0]], [`!${op}`, R.OP_WORDS[op][1]]])
+    : [["is", "is"], ["!is", "is not"]];
   return `<select data-k="op">${opts.map(([v, t]) => `<option value="${v}"${v === cur ? " selected" : ""}>${t}</option>`).join("")}</select>`;
 }
 const SENDER_LABELS = { people: "someone you have written to", pinned: "a pinned contact", others: "in Others", hidden: "hidden", unknown: "not in Contacts" };
-const ME_LABELS = { only: "addressed only to me" };
 const STATUS_LABELS = { unread: "unread", read: "read", starred: "starred" };
 const sizeUnit = v => v && v % 1048576 === 0 ? "MB" : "KB";
 const UNIT_MULT = { KB: 1024, MB: 1048576 };
@@ -553,11 +557,10 @@ function valueHtml(c) {
     case "date": return `<input type="date" data-k="v" value="${attr(v)}">`;
     case "status": return choose(STATUS_LABELS);
     case "sender": return choose(SENDER_LABELS);
-    case "me": return choose(ME_LABELS);
     case "folder": return `<button data-pick="cond" title="Choose the folder">${esc(v?.id || v?.path || v?.type ? nameOf(v) : "Choose a folder...")}</button>`;
   }
   const head = c.f === "header" ? `<input data-k="h" class="ru-h" placeholder="Header, as List-Id" value="${attr(c.h || "")}" spellcheck="false"> ` : "";
-  if (c.op === "exists" || c.op === "me") return head;
+  if (["exists", "me", "only"].includes(c.op)) return head;
   if (c.op === "re") return `${head}<input data-k="re" class="ru-v" placeholder="regular expression" value="${attr(v?.p || "")}" spellcheck="false"> <label title="Upper and lower case alike"><input type="checkbox" data-k="i"${v?.i ? " checked" : ""}> any case</label>`;
   if (c.op === "in") return `${head}<input data-k="in" class="ru-v" placeholder="one, another, a third" value="${attr((v || []).join(", "))}" spellcheck="false"${F.kind === "address" ? ' list="ru-people"' : ""}>`;
   const hint = c.op === "wild" ? "pattern: * is anything" : c.op === "domain" ? "example.com" : F.kind === "address" ? "name or address" : "text";
@@ -574,7 +577,7 @@ function groupHtml(g, path) {
 const outlineHtml = tree => `<div class="ru-outline">${R.outline(tree, { name: nameOf }).map(l => `<div style="--depth: ${l.depth}">${esc(l.text)}</div>`).join("")}</div>`;
 const readsHtml = tree => tree ? `<span class="ru-hint">Reads as:</span>${outlineHtml(tree)}` : "";
 function condsHtml(which) {
-  const r = st.draft, tree = r[which], advanced = hooks.advanced();
+  const r = st.draft, tree = r[which], advanced = !!r.advanced;
   const title = which === "if" ? `If<span class="seg ru-mode" role="group" aria-label="Conditions as"><button data-mode="simple"${advanced ? "" : ' class="on"'} title="Choose conditions from rows">Simple</button><button data-mode="advanced"${advanced ? ' class="on"' : ""} title="Write the conditions, with groups and all the language has">Advanced</button></span><button class="ru-help" data-help title="The rule language (F1 in the text)">?</button>` : "Except if";
   const head = `<div class="ru-sec" data-sec="${which}" data-path="${which}"><h3>${title}</h3>`;
   if (advanced) {
@@ -596,12 +599,12 @@ function fresh(f, op = R.FIELDS[f].ops[0], was = null) {
     case "age": c.v = { n: 30, unit: "d" }; break;
     case "date": { const d = new Date(); c.v = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; break; }
     case "folder": c.v = null; break;
-    case "status": case "sender": case "me": c.v = R.VALUES[F.kind][0]; break;
+    case "status": case "sender": c.v = R.VALUES[F.kind][0]; break;
     default: {
       const text = was ? (Array.isArray(was.v) ? was.v.join(", ") : typeof was.v === "object" && was.v ? was.v.p || "" : String(was.v ?? "")) : "";
       if (op === "re") c.v = { p: text, i: true };
       else if (op === "in") c.v = text.split(",").map(s => s.trim()).filter(Boolean);
-      else if (op !== "exists" && op !== "me") c.v = text;
+      else if (!["exists", "me", "only"].includes(op)) c.v = text;
     }
   }
   return c;
@@ -611,15 +614,17 @@ function fresh(f, op = R.FIELDS[f].ops[0], was = null) {
 const ACTION_ORDER = ["move", "label", "archive", "delete", "spam", "read", "star", "forward", "reply", "notify"];
 function actionHtml(a, i) {
   const pick = `<select data-k="do">${ACTION_ORDER.filter(k => k !== "label" || hooks.labels || a.do === "label").map(k => `<option value="${k}"${k === a.do ? " selected" : ""}>${R.ACTIONS[k].label}</option>`).join("")}</select>`;
-  let more = "";
+  // more: what the action takes on its first line, beside its menu; below: its text, on lines of its own
+  let more = "", below = "";
   switch (a.do) {
     case "move": case "label": more = `<button data-pick="act" title="Choose the folder">${esc(a.to ? nameOf(a.to) : "Choose a folder...")}</button>`; break;
     case "read": more = `<select data-k="value"><option value="1"${a.value ? " selected" : ""}>read</option><option value="0"${a.value ? "" : " selected"}>unread</option></select>`; break;
     case "star": more = `<select data-k="value"><option value="1"${a.value ? " selected" : ""}>star</option><option value="0"${a.value ? "" : " selected"}>unstar</option></select>`; break;
-    case "forward": more = `<input data-k="to" class="ru-v" placeholder="address, another" value="${attr(a.to.join(", "))}" list="ru-people" spellcheck="false" autocomplete="off"> <label><input type="checkbox" data-k="files"${a.files ? " checked" : ""}> with its attachments</label>`; break;
-    case "reply": more = `<textarea data-k="reply" class="ru-reply" rows="3" placeholder="Your reply, above the message it answers">${esc(a.text)}</textarea><span class="ru-hint">at most once every <input type="number" data-k="once" min="1" max="365" value="${a.once}"> days to each sender; never to mailing lists, automatic mail or your own</span>`; break;
+    case "forward": more = `<input data-k="to" class="ru-v" placeholder="address, another" value="${attr(a.to.join(", "))}" list="ru-people" spellcheck="false" autocomplete="off"> <label><input type="checkbox" data-k="files"${a.files ? " checked" : ""}> with its attachments</label>`;
+      below = `<textarea data-k="note" class="ru-reply" rows="2" placeholder="A note above the forwarded message (optional)">${esc(a.text || "")}</textarea>`; break;
+    case "reply": below = `<textarea data-k="reply" class="ru-reply" rows="3" placeholder="Your reply, above the message it answers">${esc(a.text)}</textarea><span class="ru-hint">at most once every <input type="number" data-k="once" min="1" max="365" value="${a.once}"> days to each sender; never to mailing lists, automatic mail or your own</span>`; break;
   }
-  return `<div class="ru-act" data-path="then.${i}">${pick} ${more}<button class="ru-x" data-x="act" title="Take this action out">×</button></div>`;
+  return `<div class="ru-act" data-path="then.${i}">${pick} ${more}<button class="ru-x" data-x="act" title="Take this action out">×</button>${below}</div>`;
 }
 const thenHtml = r => `<div class="ru-sec" data-sec="then" data-path="then"><h3>Then</h3>${r.then.map(actionHtml).join("")}<div class="ru-adds"><a href="#" class="ru-add" data-add="act">+ action</a></div>` +
   `<label class="ru-line"><input type="checkbox" data-k="stop"${r.stop ? " checked" : ""}> Stop running the rules below on a message this rule matches</label></div>`;
@@ -729,7 +734,7 @@ function onEditorClick(e) {
   if (folderAdd || pick) {
     e.preventDefault();
     const what = folderAdd ? folderAdd.dataset.folder : pick.dataset.pick, path = pick?.closest("[data-path]")?.dataset.path;
-    const placeholder = { arrive: "New mail arriving in...", act: "Move or label to...", cond: "The folder it is in...", test: "Test it on..." }[what];
+    const placeholder = { arrive: R.watches(d) ? "New mail arriving in..." : "A folder it runs on...", act: "Move or label to...", cond: "The folder it is in...", test: "Test it on..." }[what];
     hooks.pickFolder(placeholder, f => {
       const ref = { id: f.id, path: f.name, type: R.typeOf(f) };
       if (what === "test") { st.testRef = { id: d.id, ref }; test(); return; }
@@ -743,7 +748,7 @@ function onEditorClick(e) {
 // Typed text: applied to the editor's copy at once, kept once it rests.
 function onEditorInput(e) {
   const el = e.target, k = el.dataset.k; if (!k || !st.draft) return;
-  if (el.tagName === "SELECT" || el.type === "checkbox" || el.type === "date") return;
+  if (el.tagName === "SELECT" || el.type === "checkbox" || el.type === "radio" || el.type === "date") return;
   if (k === "text") { textInput(el); return; }
   apply(el);
   if (el.list?.id?.startsWith("ru-people")) suggest(el);
@@ -753,7 +758,7 @@ function onEditorInput(e) {
 // A choice: applied and kept at once, and the editor drawn again for what it changes.
 function onEditorChange(e) {
   const el = e.target, k = el.dataset.k; if (!k || !st.draft) return;
-  if (!(el.tagName === "SELECT" || el.type === "checkbox" || el.type === "date")) return;
+  if (!(el.tagName === "SELECT" || el.type === "checkbox" || el.type === "radio" || el.type === "date")) return;
   if (k === "text") return;
   const before = st.draft.on;
   apply(el);
@@ -766,7 +771,12 @@ function apply(el) {
   if (/^(if|unless)(\.|$)/.test(path)) untest();
   switch (k) {
     // when
-    case "arrive": d.when.arrive = el.checked ? (d.when.arrive.length ? d.when.arrive : [{ id: hooks.mine({ type: "INBOX" })?.id || null, path: "Inbox", type: "INBOX" }]) : []; return;
+    // as new mail arrives (in Inbox, when the rule has no folder yet), or only when run
+    case "when":
+      if (el.value === "manual") { d.when.manual = true; return; }
+      delete d.when.manual;
+      if (!d.when.arrive.length) d.when.arrive = [{ id: hooks.mine({ type: "INBOX" })?.id || null, path: "Inbox", type: "INBOX" }];
+      return;
     case "stop": d.stop = el.checked; return;
     // all or any of Simple's conditions
     case "g": node.g = el.value === "any" ? "any" : "all"; return;
@@ -778,7 +788,7 @@ function apply(el) {
       case "value": a.value = el.value === "1"; return;
       case "to": a.to = el.value.split(/[,;]/).map(s => s.trim()).filter(Boolean); return;
       case "files": a.files = el.checked; return;
-      case "reply": a.text = el.value; return;
+      case "reply": case "note": a.text = el.value; return;
       case "once": a.once = num(el.value, 1, 365); return;
     }
     return;
@@ -832,12 +842,13 @@ function tidy(el) {
   const text = R.printText(st.draft[which]);
   if (el.value !== text) { el.value = text; grow(el); }
 }
-// Simple or Advanced, for every rule; what is being typed is kept first.
+// Simple or Advanced, for this rule alone, kept with it; what is being typed is kept first.
 async function setAdvanced(on) {
-  if (hooks.advanced() === on) return;
+  if (!st.draft || !!st.draft.advanced === on) return;
   await flush();
-  hooks.setAdvanced(on);
-  page(true);
+  if (!st.draft) return;
+  if (on) st.draft.advanced = true; else delete st.draft.advanced;
+  await commit(true);
   if (on) $("rule").querySelector("textarea.ru-text")?.focus();
 }
 // The language's help beside anchor; an example clicked goes into the conditions' text where the

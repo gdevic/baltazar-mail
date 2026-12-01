@@ -372,12 +372,14 @@ function answerParts(mode, m, body, original) {
   };
 }
 
-// A message a rule sends by itself, with no composer: a forward of m to the rule's addresses, or a
-// reply to its sender with the rule's text (to the From address alone, the one the rule's checks
-// looked at, never to a Reply-To, which could name anyone), from the primary account, under its signature, the
-// original quoted as a reply or forward of the user's would quote it (quoted: the reader's HTML of
-// it, its pictures inlined). A forward carries the original's attachments unless files is false.
-// The message says it was sent by itself (auto, RFC 3834). Answers what api.send takes.
+// A message a rule sends by itself, with no composer: a forward of m to the rule's addresses (with
+// the rule's note above it, when it has one), or a reply to its sender with the rule's text (to
+// the From address alone, the one the rule's checks looked at, never to a Reply-To, which could
+// name anyone), from the primary account, under its signature (the mail service's, when one is
+// switched on there), the original quoted as a reply or forward of the user's would quote it
+// (quoted: the reader's HTML of it, its pictures inlined). A forward carries the original's
+// attachments unless files is false. The message says it was sent by itself (auto, RFC 3834).
+// Answers what api.send takes.
 export async function ruleMessage({ mode, message, body, quoted, to = [], text = "", files = true }) {
   await loadAccounts();
   const acct = accounts.find(a => a.isPrimary) || accounts[0];
@@ -385,7 +387,8 @@ export async function ruleMessage({ mode, message, body, quoted, to = [], text =
   const from = { name: acct.sendingName || "", email: acct.email };
   const parts = answerParts(mode, message, body, await inlineStyles(quoted || ""));
   const sig = acct.signatureActive && acct.signature ? `<div><br></div><div class="ymsig">${acct.signature}</div>` : "";
-  const own = mode === "reply" ? `<div>${textToHtml(text)}</div>` : "";
+  // the reply's text, or a forward's note above what it forwards
+  const own = mode === "reply" || String(text).trim() ? `<div>${textToHtml(text)}</div>` : "";
   const f = defaultFont();
   const { html, inline } = extractInline(`<div style="font-family:${f.family};font-size:${f.size}px">${editorSafe(`${own}${sig}<div><br></div>${parts.quoteHtml}`)}</div>`, new Set());
   const sender = message.headers?.from?.[0];

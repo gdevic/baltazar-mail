@@ -2,6 +2,7 @@
 // a seeded round trip of condition trees), checking rules, matching and what it costs, what a run would
 // do, the guards on replies and forwards, and the rules file. node tools/rules-test.mjs
 process.env.TZ = "Europe/Zagreb";
+import fs from "node:fs";
 import * as R from "../ext/rules.js";
 import { RULE_FIELDS, parse, check as checkQuery } from "../ext/query.js";
 // a search's check, with a dialect that takes every value the search knows
@@ -22,21 +23,23 @@ const GOLDEN = [
   ["from:@github.com -subject:security", "from:@github.com -subject:security", all({ f: "from", op: "domain", v: "github.com" }, { f: "subject", op: "has", not: true, v: "security" })],
   ["list:* OR from:{news@a.com @b.org}", "list:* OR from:{news@a.com @b.org}", any({ f: "list", op: "exists" }, { f: "from", op: "in", v: ["news@a.com", "@b.org"] })],
   ["(from:boss OR to:boss) older:7d is:unread", "(from:boss OR to:boss) older:7d is:unread", all(any({ f: "from", op: "has", v: "boss" }, { f: "to", op: "has", v: "boss" }), { f: "age", op: "older", v: { n: 7, unit: "d" } }, { f: "status", op: "is", v: "unread" })],
-  ["subject:/^\\[JIRA-\\d+\\]/i header.X-Priority:=1", "subject:/^\\[JIRA-\\d+\\]/i header.x-priority:=1", all({ f: "subject", op: "re", v: { p: "^\\[JIRA-\\d+\\]", i: true } }, { f: "header", op: "is", h: "x-priority", v: "1" })],
-  ['subject:"Build * failed" -(sender:people OR me:only)', 'subject:"Build * failed" -(sender:people OR me:only)', all({ f: "subject", op: "wild", v: "Build * failed" }, { g: "any", not: true, kids: [{ f: "sender", op: "is", v: "people" }, { f: "me", op: "is", v: "only" }] })],
+  ["subject:/^\\[JIRA-\\d+\\]/i header:X-Priority:=1", "subject:/^\\[JIRA-\\d+\\]/i header:x-priority:=1", all({ f: "subject", op: "re", v: { p: "^\\[JIRA-\\d+\\]", i: true } }, { f: "header", op: "is", h: "x-priority", v: "1" })],
+  ['subject:"Build * failed" -(sender:people OR tocc:=me)', 'subject:"Build * failed" -(sender:people OR tocc:=me)', all({ f: "subject", op: "wild", v: "Build * failed" }, { g: "any", not: true, kids: [{ f: "sender", op: "is", v: "people" }, { f: "tocc", op: "only" }] })],
   ["alex picture OR has:attachment", "(alex picture) OR has:attachment", any(all({ f: "any", op: "has", v: "alex" }, { f: "any", op: "has", v: "picture" }), { f: "attachment", op: "exists" })],
   ["larger:2MB smaller:100kb larger:1.5M smaller:1000", "larger:2MB smaller:100KB larger:1536KB smaller:1000B", all({ f: "size", op: "gt", v: 2097152 }, { f: "size", op: "lt", v: 102400 }, { f: "size", op: "gt", v: 1572864 }, { f: "size", op: "lt", v: 1000 })],
   ["invoice or receipt not draft", "invoice OR (receipt -draft)", any({ f: "any", op: "has", v: "invoice" }, all({ f: "any", op: "has", v: "receipt" }, { f: "any", op: "has", not: true, v: "draft" }))],
   ['"or" and "AND" Not', null, null],
   ['"or" and "AND" "Not"', '"or" "AND" "Not"', all({ f: "any", op: "has", v: "or" }, { f: "any", op: "has", v: "AND" }, { f: "any", op: "has", v: "Not" })],
-  ['from:ana@x.com from:*ana@x.com* from:"me" to:me -cc:me from:=me', 'from:ana@x.com from:*ana@x.com* from:"me" to:me -cc:me from:=me', all({ f: "from", op: "is", v: "ana@x.com" }, { f: "from", op: "has", v: "ana@x.com" },
+  ['from:ana@x.com from:*ana@x.com* from:"me" to:me -cc:me from:="me"', 'from:ana@x.com from:*ana@x.com* from:"me" to:me -cc:me from:="me"', all({ f: "from", op: "is", v: "ana@x.com" }, { f: "from", op: "has", v: "ana@x.com" },
     { f: "from", op: "has", v: "me" }, { f: "to", op: "me" }, { f: "cc", op: "me", not: true }, { f: "from", op: "is", v: "me" })],
   ["subject:Re* attachment:*.pdf from:*noreply* subject:a*b* filetype:x*", "subject:Re* attachment:*.pdf from:noreply subject:a*b* filetype:x*", all({ f: "subject", op: "starts", v: "Re" }, { f: "attachment", op: "ends", v: ".pdf" },
     { f: "from", op: "has", v: "noreply" }, { f: "subject", op: "wild", v: "a*b*" }, { f: "filetype", op: "starts", v: "x" })],
   ["Re* *.pdf", "Re* *.pdf", all({ f: "any", op: "wild", v: "Re*" }, { f: "any", op: "wild", v: "*.pdf" })],
   ['folder:"Projects/FPGA" folder:spam folder:"spam"', 'folder:Projects/FPGA folder:spam folder:"spam"', all({ f: "folder", op: "is", v: { path: "Projects/FPGA" } }, { f: "folder", op: "is", v: { type: "BULK" } }, { f: "folder", op: "is", v: { path: "spam" } })],
   ["from:(a OR b)", "from:a OR from:b", any({ f: "from", op: "has", v: "a" }, { f: "from", op: "has", v: "b" })],
-  ["header.list-id:(x OR y)", "header.list-id:x OR header.list-id:y", any({ f: "header", op: "has", h: "list-id", v: "x" }, { f: "header", op: "has", h: "list-id", v: "y" })],
+  ["header:list-id:(x OR y)", "header:list-id:x OR header:list-id:y", any({ f: "header", op: "has", h: "list-id", v: "x" }, { f: "header", op: "has", h: "list-id", v: "y" })],
+  ["header:Received:from:mx header:x-spam-flag:* subject:re:hi", 'header:received:"from:mx" header:x-spam-flag:* subject:"re:hi"',
+    all({ f: "header", op: "has", h: "received", v: "from:mx" }, { f: "header", op: "exists", h: "x-spam-flag" }, { f: "subject", op: "has", v: "re:hi" })],
   ['"foo:bar"', '"foo:bar"', all({ f: "any", op: "has", v: "foo:bar" })],
   ["x\\*y", "x\\*y", all({ f: "any", op: "has", v: "x*y" })],
   ["x*y", "x*y", all({ f: "any", op: "wild", v: "x*y" })],
@@ -53,6 +56,8 @@ const GOLDEN = [
   ["-(a b)", "-(a b)", all({ g: "all", not: true, kids: [{ f: "any", op: "has", v: "a" }, { f: "any", op: "has", v: "b" }] })],
   ["((a))", "a", all({ f: "any", op: "has", v: "a" })],
   ["--a", '-"-a"', all({ f: "any", op: "has", not: true, v: "-a" })],
+  ["tocc:=me to:=ME -cc:=me recipient:=me from:=me replyto:=me", "tocc:=me to:=me -cc:=me recipient:=me from:me replyto:me", all({ f: "tocc", op: "only" }, { f: "to", op: "only" }, { f: "cc", op: "only", not: true },
+    { f: "recipient", op: "only" }, { f: "from", op: "me" }, { f: "replyto", op: "me" })],
   ["tocc:me recipient:@x.org replyto:=a@b.com", "tocc:me recipient:@x.org replyto:a@b.com", all({ f: "tocc", op: "me" }, { f: "recipient", op: "domain", v: "x.org" }, { f: "replyto", op: "is", v: "a@b.com" })],
   ["sender:unknown -tocc:me list:dev.example.org", "sender:unknown -tocc:me list:dev.example.org", null],
   ["http://x.com", '"http://x.com"', all({ f: "any", op: "has", v: "http://x.com" })],
@@ -70,8 +75,9 @@ const errs = [["is:bogus", 3, /is:bogus is not a condition/], ['"unclosed', 0, /
   ["header:x", 7, /needs the header's name/], ["=x", 0, /cannot take "is"/], ["sender:boss", 7, /takes people/], ["from:{}", 5, /names nothing/], ["subject:/a/g", 8, /only the flag i/],
   ["a form:alex", 2, /^form: is not a field; did you mean from:\?$/], ["re: hi", 0, /^re: is not a field; to look for the text, put it in quotes$/], ["size:>2MB", 0, /^size: is not a field; for size, write larger:2MB or smaller:100KB$/], ["subject: hello", 0, /needs its value right after the colon/],
   ["(a OR b c", 0, /this \( is not closed/], ["a b) c", 3, /this \) closes nothing/], ["a OR", 2, /OR needs something after it/], ["or a", 0, /or needs something before it/],
-  ["from:x and", 7, /and needs something after it/], ["a not", 2, /not needs something after it/], ["a ()", 2, /the parentheses hold nothing/], ["from.x:y", 0, /only header\. takes a name/],
-  ["me:to", 3, /to:me, cc:me, -tocc:me/], ["larger:2XB", 7, /not a size/], ["size:>2MB", 0, /size: is not a field/], ["filetype:*", 9, /a \* alone matches everything/],
+  ["from:x and", 7, /and needs something after it/], ["a not", 2, /not needs something after it/], ["a ()", 2, /the parentheses hold nothing/], ["from.x:y", 0, /^from\.x: is not a field; only header: takes a name, as header:list-id:$/],
+  ["header.list-id:x", 0, /^header\.list-id: is not a field; write header:list-id:$/], ["header:x-spam-flag", 7, /needs the header's name and a colon after it/], ["header:list-id: x", 0, /^header:list-id: needs its value right after the colon/],
+  ["me:only", 0, /^me: is not a field; for mail to you alone, write tocc:=me; for mail to you, to:me$/], ["larger:2XB", 7, /not a size/], ["size:>2MB", 0, /size: is not a field/], ["filetype:*", 9, /a \* alone matches everything/],
   ["a OR OR b", 2, /OR needs something after it/], ["x subject:/a/g form:y", 10, /only the flag i/]];
 for (const [text, at, re] of errs) { const e = R.parseText(text).error; ok(`error for ${text}`, e && e.at === at && e.end > e.at && re.test(e.text), JSON.stringify(e)); }
 ok("a web address is text, not a field", !R.parseText("http://x.com/a").error);
@@ -138,10 +144,14 @@ check("a rule doing nothing", problemsOf({ if: "x" }), ["Say what the rule does:
 check("a move with no folder, and one to a folder gone", problemsOf({ then: [{ do: "move" }] }), ["Choose a folder to move to"]);
 check("a folder gone", problemsOf({ when: { arrive: [{ id: "99", path: "Old" }] }, then: [{ do: "move", to: { id: "98", path: "Gone/Away" } }] }), ['The folder "Old" is gone: choose another', 'The folder "Gone/Away" is gone: choose another']);
 check("two filing actions", problemsOf({ then: [{ do: "archive" }, { do: "delete" }] }), ["Two actions file the message (move, archive, delete, spam): keep one"]);
+check("the view a rule is shown in", [norm({ advanced: true, then: [{ do: "archive" }] }).rule.advanced, norm({ advanced: "yes", then: [{ do: "archive" }] }).rule.advanced], [true, undefined]);
 check("labels where there are none", problemsOf({ then: [{ do: "label", to: "GitHub" }] }), ["Yahoo has no labels: move the message instead"]);
 check("labels where there are", problemsOf({ then: [{ do: "label", to: "GitHub" }] }, { labels: true }), []);
 check("forward and reply checked", problemsOf({ then: [{ do: "forward", to: "ana@x.com, nobody, Bo <BO@Y.org>" }, { do: "reply", text: " " }] }), ['"nobody" is not an address', "Write the reply's text"]);
 check("forward addresses kept", norm({ then: [{ do: "forward", to: "ana@x.com, Bo <BO@Y.org>, ana@x.com" }] }).rule.then[0], { do: "forward", to: ["ana@x.com", "bo@y.org"], files: true });
+check("a forward's note, kept only when there is one", [norm({ then: [{ do: "forward", to: "ana@x.com", text: "FYI\r\nsee below" }] }).rule.then[0].text, norm({ then: [{ do: "forward", to: "ana@x.com", text: "  " }] }).rule.then[0].text],
+  ["FYI\nsee below", undefined]);
+check("a forward with a note, in a sentence", R.sentence(norm({ then: [{ do: "forward", to: "ana@x.com", text: "FYI" }] }).rule), "When you run it, for every message, forward it to ana@x.com with a note.");
 check("no sending from Sent", problemsOf({ when: { arrive: ["sent"] }, then: [{ do: "reply", text: "hi" }] }), ["A rule on Sent cannot forward or reply: all its mail is yours"]);
 check("no moving into Sent", problemsOf({ then: [{ do: "move", to: "Sent" }] }), ["A rule cannot move mail into Sent or Drafts"]);
 check("a bad pattern", problemsOf({ if: { g: "all", kids: [{ f: "subject", op: "re", v: { p: "(a" } }] }, then: [{ do: "archive" }] }).map(t => t.replace(/:.*/, "")), ["/(a/ is not a pattern"]);
@@ -171,6 +181,15 @@ check("names of the language's own are not fields or actions", problemsOf({ if: 
   ['"toString" is not something a condition looks at', '"constructor" is not an action']);
 check("a label is the user's own", problemsOf({ then: [{ do: "label", to: "trash" }] }, { labels: true }), ["A label is one of your own: Inbox, Spam, Trash and the like are not labels"]);
 check("an id from another account that names no folder here is not kept", norm({ then: [{ do: "move", to: { id: "31", path: "Receipts" } }] }, { sameAccount: false }).rule.then[0].to, { id: null, path: "Receipts", type: null });
+{
+  const w = (when, more = {}) => norm({ when, then: [{ do: "archive" }], ...more }).rule;
+  check("a rule's folders and whether it watches them", [w({ arrive: ["Inbox"] }).when, w({ arrive: ["Inbox"], manual: true }).when, w({ arrive: [] }).when, w({ arrive: ["Inbox"], manual: "yes" }).when],
+    [{ arrive: [{ id: "1", path: "Inbox", type: "INBOX" }] }, { arrive: [{ id: "1", path: "Inbox", type: "INBOX" }], manual: true }, { arrive: [], manual: true }, { arrive: [{ id: "1", path: "Inbox", type: "INBOX" }] }]);
+  check("which rules act on new mail", [w({ arrive: ["Inbox"] }), w({ arrive: ["Inbox"], manual: true }), w({ arrive: [] })].map(R.watches), [true, false, false]);
+  check("a rule run only when asked, in a sentence", R.sentence(w({ arrive: ["Inbox", "GitHub"], manual: true })), "When you run it on Inbox and GitHub, for every message, archive it.");
+  check("one on Sent cannot send, watching or not", problemsOf({ when: { arrive: ["sent"], manual: true }, then: [{ do: "reply", text: "hi" }] }), ["A rule on Sent cannot forward or reply: all its mail is yours"]);
+  check("a rule run only when asked never finds old mail too old", R.onlyOld(w({ arrive: ["Inbox"], manual: true }, { if: "older:30d" }), 14 * 86400e3, new Date(2026, 10, 27).getTime()), false);
+}
 check("a folder named twice is watched once", norm({ when: { arrive: ["Inbox", "inbox", { id: "1" }] }, then: [{ do: "archive" }] }).rule.when.arrive, [{ id: "1", path: "Inbox", type: "INBOX" }]);
 
 // ---------- matching, and what it costs ----------
@@ -206,7 +225,9 @@ await verdict("an exception that holds", rule("from:@github.com", { unless: "lis
 await verdict("headers a row carries are not loaded", rule("list:ci.example.org"), row({ headers: { ...row().headers, all: { "list-id": "CI <ci.example.org>" } } }), true, []);
 await verdict("the sender's place in Contacts", rule("sender:others -sender:pinned"), row(), true, ["local"]);
 await verdict("cheapest first", rule("text:secret OR sender:others"), row(), true, ["local"]);
-await verdict("addressed to me", rule("me:only to:me -cc:me -from:me tocc:me recipient:me"), row(), true, []);
+await verdict("addressed to me", rule("tocc:=me to:=me to:me -cc:me -from:me tocc:me recipient:me recipient:=me -cc:=me"), row(), true, []);
+await verdict("addressed to me and another", rule("tocc:=me"), row({ headers: { ...row().headers, cc: [{ email: "ana@x.com" }] } }), false, []);
+await verdict("addressed to no one is not only to me", rule("tocc:=me"), row({ headers: { ...row().headers, to: [] } }), false, []);
 await verdict("not my own mail", rule("from:me"), row(), false, []);
 await verdict("an inline picture is no attachment", rule("attachment:logo"), row(), false, []);
 await verdict("attachment types and names", rule("filetype:plain attachment:{log.txt x} has:attachment"), row(), true, []);
@@ -245,8 +266,8 @@ check("what a rule costs", [...R.needs(rule("from:a text:b list:c sender:people 
   const it = p.items[0];
   check("the rules that matched, up to Stop", it.hits.map(r => r.name), ["A", "B", "C"]);
   check("the first to file it decides", [it.dest.rule.name, it.dest.a.do], ["A", "move"]);
-  check("a later filing is noted as left", it.left.map(l => [l.rule.name, l.a.do, l.why]), [["B", "archive", 'already filed by "A"']]);
-  check("read goes by the last rule to set it", [it.read.rule.name, it.read.value], ["C", false]);
+  check("a later filing, and a later mark that would undo one, are noted as left", it.left.map(l => [l.rule.name, l.a.do, l.why]), [["B", "archive", 'already filed by "A"'], ["C", "read", 'already marked read by "B"']]);
+  check("read goes by the higher rule to set it", [it.read.rule.name, it.read.value], ["B", true]);
   check("star and notify", [it.star.value, it.notify.map(r => r.name)], [true, ["C"]]);
   check("a rule for every message takes the other", p.items.map(i => [i.m.id, i.hits.map(r => r.name)]), [["m1", ["A", "B", "C"]], ["m2", ["D"]]]);
   const p3 = await R.plan([A], [row({ id: "m3", headers: { ...row().headers, from: [{ email: "x@y.z" }] } })], loader());
@@ -315,6 +336,17 @@ check("an outline", R.outline(R.parseText("(from:boss OR to:me) larger:1MB -(lis
 check("an outline of one condition", R.outline(R.parseText("-(a OR b)").tree), [{ depth: 0, text: "None of these:" }, { depth: 1, text: 'it mentions "a"' }, { depth: 1, text: 'it mentions "b"' }]);
 check("words for me", ["from", "to", "cc", "tocc", "recipient", "replyto"].map(f => R.sentence(norm({ if: `-${f}:me`, then: [{ do: "archive" }] }).rule).replace(/^When you run it, if (.*), archive it\.$/, "$1")),
   ["it is not your own mail", "it is not addressed to you", "it does not copy you (Cc)", "you are not in its To or Cc", "you are not one of its recipients", "its Reply-To is not you"]);
+check("words for only me", ["to", "cc", "tocc", "recipient"].map(f => R.sentence(norm({ if: `${f}:=me`, then: [{ do: "archive" }] }).rule).replace(/^When you run it, if (.*), archive it\.$/, "$1")),
+  ["you are its only To", "you are its only Cc", "it is addressed only to you", "you are its only recipient"]);
+check("mail to the user alone, as kept before", norm({ if: { g: "all", kids: [{ f: "me", op: "is", v: "only", not: true }] }, then: [{ do: "archive" }] }).rule.if, all({ f: "tocc", op: "only", not: true }));
+
+// ---------- a rule on new mail that asks for older mail ----------
+{
+  const DAY = 86400e3, old = (ifs, unless = "", arrive = ["Inbox"]) => R.onlyOld(norm({ when: { arrive }, if: ifs, unless, then: [{ do: "archive" }] }).rule, 14 * DAY, NOW);
+  check("older than new mail can be", [old("older:30d from:x"), old("-newer:1m"), old("before:2026-11-01"), old("-after:2026-10-01"), old("from:x", "newer:30d"), old("from:x", "newer:30d OR is:starred")], [true, true, true, true, true, true]);
+  check("what new mail can still meet", [old("older:1w"), old("older:30d OR is:unread"), old("before:2026-11-20"), old("after:2026-01-01"), old("-older:30d"), old("from:x", "newer:30d is:starred"), old("older:30d", "", [])],
+    [false, false, false, false, false, false, false]);
+}
 
 // ---------- the guide ----------
 {
@@ -324,6 +356,18 @@ check("words for me", ["from", "to", "cc", "tocc", "recipient", "replyto"].map(f
   ok("every example in the guide reads", !bad.length, bad.join(" | "));
   const unsearched = rows.filter(r => r.search).flatMap(r => r.write).filter(w => { try { check0(parse(w)); return false; } catch { return true; } });
   ok("the search's examples are searches", !unsearched.length, unsearched.join(" | "));
+}
+
+// ---------- docs/rules.md, the map of every choice ----------
+{
+  const doc = fs.readFileSync(new URL("../docs/rules.md", import.meta.url), "utf8");
+  const simple = Object.values(R.FIELDS).flatMap(F => ["address", "text", "size", "age", "date"].includes(F.kind) ? F.ops.map(op => R.OP_WORDS[op].join(" / ")) : ["is / is not"]);
+  const missing = [...Object.values(R.FIELDS).map(F => `| ${F.label} |`), ...new Set(simple.map(w => `| ${w} |`)), ...Object.values(R.ACTIONS).map(A => `| ${A.label} |`)].filter(w => !doc.includes(w));
+  ok("docs/rules.md names every field, operator and action", !missing.length, missing.join(" "));
+  // the code in the text that names a field (the diagram aside), but the bare field names
+  const written = [...doc.replace(/^```[^]*?^```$/gm, "").matchAll(/`([^`\n]*)`/g)].map(m => m[1]).filter(w => w.includes(":") && !/^(header:NAME|[a-z]+):$/.test(w) && !/^Name </.test(w));
+  const bad = written.filter(w => R.parseText(w).error);
+  ok("every example in docs/rules.md reads", !bad.length, bad.join(" | "));
 }
 
 // ---------- a scan narrowed by the provider's search ----------
