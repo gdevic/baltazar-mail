@@ -76,7 +76,11 @@ async function launch(opts = {}) {
   // Knobs a test turns to provoke server behaviour. patchRaw(source, url) edits message sources (url: the address asked, which names the message). offline refuses every Yahoo request. patchBody(id, message, simpleBody) edits a
   // message body before it is answered. handler({ name, envelope, top, uri, post, req })
   // may answer a batch call itself: return { responses } or { error }, or nothing to fall through.
-  const mock = { failSaves: 0, failMoves: 0, listDelay: 0, failSends: 0, hiddenFetched: false, convFail: false, deckBinary: false, thumbFull: false, handler: null, patchBody: null, patchRaw: null, offline: false, probes: [], images: [], parts: [], flags: new Map(), ...opts.mock };
+  // renew: Yahoo asks to confirm the sign-in, sending the mail API's requests on to its sign-in
+  // site, which only a page gets through; its start page still answers, and goes there as Yahoo's
+  // own page does when its requests are sent there. "all" sends the start page there as well.
+  // logins: each request that reached the sign-in site, and whether a page made it.
+  const mock = { failSaves: 0, failMoves: 0, listDelay: 0, failSends: 0, hiddenFetched: false, convFail: false, deckBinary: false, thumbFull: false, handler: null, patchBody: null, patchRaw: null, offline: false, renew: false, logins: [], probes: [], images: [], parts: [], flags: new Map(), ...opts.mock };
   const folders = structuredClone(FOLDERS);
   const goneElsewhere = new Set();   // messages another device removed; list queries leave them out
   // GitHub's release API, asked once a day for the newest version
@@ -86,13 +90,26 @@ async function launch(opts = {}) {
     return route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ tag_name: "v99.0.0" }) });
   });
   await ctx.route("https://ecp.yusercontent.com/**", route => (mock.images.push({ url: route.request().url(), from: route.request().frame()?.url() || "" }), route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64") })));
+  // A page sent to Yahoo's sign-in site comes back to mail.yahoo.com with the session renewed; a
+  // request of the extension's own is stopped, as the browser stops one bound for a host the
+  // extension may not reach.
+  await ctx.route("https://login.yahoo.com/**", route => {
+    const page = route.request().isNavigationRequest();
+    mock.logins.push({ page });
+    if (!page) return route.abort();
+    mock.renew = false;
+    return route.fulfill({ status: 302, headers: { location: "https://mail.yahoo.com/c/n/?reason=n8_cloud" }, body: "" });
+  });
   await ctx.route("https://mail.yahoo.com/**", async route => {
     const req = route.request();
     if (mock.offline) return route.abort("internetdisconnected");
+    const login = "https://login.yahoo.com/?.src=ym&.done=https%3A%2F%2Fmail.yahoo.com%2Fc%2Fn%2F%3Freason%3Dn8_cloud";
+    if (mock.renew && (mock.renew === "all" || req.url() !== "https://mail.yahoo.com/")) return route.fulfill({ status: 302, headers: { location: login }, body: "" });
+    if (mock.renew) return route.fulfill({ contentType: "text/html", body: `<html><script>window.AppBootstrapData={"appId":"YMailCLDNovation","mailWssid":"w1","primaryMailbox":{"email":"me@yahoo.com","id":"MB1"}};location.href=${JSON.stringify(login)}</script></html>` });
     // probe addresses planted in test mail: any request for one is a leak with the user's cookies
     if (req.url().includes("/probe-")) { mock.probes.push({ url: req.url(), from: req.frame()?.url() || "", cookie: !!req.headers().cookie }); return route.fulfill({ status: 404, body: "" }); }
     if (req.url().includes("hidden-in-alt")) mock.hiddenFetched = true;
-    if (req.url() === "https://mail.yahoo.com/") return route.fulfill({ contentType: "text/html", body: '<html><script>window.AppBootstrapData={"appId":"YMailCLDNovation","mailWssid":"w1","primaryMailbox":{"email":"me@yahoo.com","id":"MB1"}}</script></html>' });
+    if (req.url() === "https://mail.yahoo.com/" || req.url().startsWith("https://mail.yahoo.com/c/n/")) return route.fulfill({ contentType: "text/html", body: '<html><script>window.AppBootstrapData={"appId":"YMailCLDNovation","mailWssid":"w1","primaryMailbox":{"email":"me@yahoo.com","id":"MB1"}}</script></html>' });
     const name = new URL(req.url()).searchParams.get("name");
     const post = req.postData() || "";
     const headers = req.headers();

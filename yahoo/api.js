@@ -20,10 +20,13 @@ const ALL_MAIL = "-folderType:(TRASH)-folderType:(BULK)";
 // What the shared client shows and limits for this provider. title is the name the page shows,
 // since the extension's own name stays plain Baltazar Mail (Yahoo's brand rules keep its marks out
 // of an app name); name is used in sentences ("Yahoo could not be reached"); signIn fills the
-// sign-in panel; trademark is the attribution Settings shows under the version.
+// sign-in panel, and renew the panel and the notice when Yahoo asks to confirm a sign-in (see
+// signIn); trademark is the attribution Settings shows under the version.
 export const PROVIDER = {
   id: "yahoo", name: "Yahoo", title: "Baltazar Mail for Yahoo™",
-  signIn: { text: "No Yahoo Mail™ session found in this browser.", link: { href: "https://mail.yahoo.com/", label: "Sign in at mail.yahoo.com" }, button: "retry" },
+  signIn: { text: "No Yahoo Mail™ session found in this browser.", link: null, button: "Sign in",
+    waiting: "Yahoo's window is open. It closes by itself once you are signed in.",
+    renew: { text: "Yahoo™ asks you to confirm your sign-in.", notice: "Yahoo asks you to confirm your sign-in." } },
   trademark: "Yahoo™ and Yahoo Mail™ are trademarks of Yahoo Inc. Baltazar Mail is not created by, affiliated with, or endorsed by Yahoo Inc.",
 };
 // Where the reader and the print page may load message images from: Yahoo's image proxy.
@@ -84,12 +87,29 @@ function atom(term, neg = false) {
 }
 export const dialect = { atom };
 
+// code: "renew" when Yahoo asks to confirm the sign-in (see detour), "closed" when the user closed
+// Yahoo's window before the sign-in was done, "" for no session at all.
 export class NotSignedIn extends Error {
-  constructor() { super("Not signed in to Yahoo Mail"); this.name = "NotSignedIn"; }
+  constructor(code = "") { super(code === "renew" ? "Yahoo asks to confirm the sign-in" : "Not signed in to Yahoo Mail"); this.name = "NotSignedIn"; this.code = code; }
+}
+
+// Yahoo renews a session now and then by sending requests on to its sign-in site, its mail API's
+// among them. A page of Yahoo's follows there and back; a request of this extension may not leave
+// mail.yahoo.com, so the browser stops it and fetch fails as though the network were down. A batch
+// therefore follows no redirect (see attempt). Any other request that fails so is asked again,
+// as a GET that follows no redirect: a redirect is Yahoo asking to confirm the sign-in, which only
+// a page of its own can do (see signIn); no answer is the network's. Requests that fail together
+// share one such ask.
+let probing = null;
+function detour(url) {
+  if (globalThis.navigator?.onLine === false) return null;
+  return probing ||= fetch(url, { credentials: "include", cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(TIMEOUTS.first) })
+    .then(r => { r.body?.cancel().catch(() => {}); return r.type === "opaqueredirect" ? new NotSignedIn("renew") : null; }, () => null)
+    .finally(() => { probing = null; });
 }
 
 // Every request has a deadline (TIMEOUTS), past which it fails as a Timeout.
-const timed = deadlined("Yahoo");
+const timed = deadlined("Yahoo", { detour });
 
 let session = null;
 async function forgetSession() { session = null; await chrome.storage.session.remove("ymSession"); }
@@ -136,8 +156,59 @@ export async function bootstrap(force = false) {
   signingIn = p; signingInForced = force;
   return p;
 }
-// The sign-in panel's button: a fresh read of the session page.
-export const signIn = () => bootstrap(true);
+// The sign-in button. A session that works is taken at once. Otherwise Yahoo's own page opens in
+// a small window of its own, where Yahoo confirms the sign-in or the user signs in, and the session
+// is tried each time a page of mail.yahoo.com finishes loading, there or in any other tab; the
+// window closes itself once it works. Closing the window first ends the sign-in as
+// NotSignedIn("closed"). A press while the window is open brings it to the front and waits for the
+// same sign-in.
+export async function signIn() {
+  if (shown) return inWindow();
+  try { return await working(); }
+  catch (e) { if (!(e instanceof NotSignedIn)) throw e; }
+  return inWindow();
+}
+// The session read afresh, once the mail API takes it too: the page can read while Yahoo still
+// sends the API's requests to its sign-in site.
+async function working() {
+  const s = await bootstrap(true);
+  await folders();
+  return s;
+}
+const WINDOW = { width: 520, height: 680 };
+let shown = null;   // the sign-in under way in a window: { id, done }
+function inWindow() {
+  if (shown) { if (shown.id != null) chrome.windows.update(shown.id, { focused: true }).catch(() => {}); return shown.done; }
+  const me = shown = { id: null, done: null };
+  me.done = new Promise((resolve, reject) => {
+    let reading = false, again = false, over = false;
+    const end = (s, e) => {
+      if (over) return;
+      over = true;
+      chrome.tabs.onUpdated.removeListener(loaded);
+      chrome.windows.onRemoved.removeListener(closed);
+      if (shown === me) shown = null;
+      if (me.id != null) chrome.windows.remove(me.id).catch(() => {});
+      if (e) reject(e); else resolve(s);
+    };
+    // A page still on its way through Yahoo's sign-in leaves the session not working; the next one
+    // is waited for.
+    const read = async () => {
+      if (reading) { again = true; return; }
+      reading = true;
+      try { end(await working()); } catch { /* not signed in yet */ }
+      reading = false;
+      if (again && !over) { again = false; read(); }
+    };
+    const loaded = (tabId, info, tab) => { if (info.status === "complete" && tab?.url?.startsWith(ORIGIN + "/")) read(); };
+    const closed = id => { if (id === me.id) { me.id = null; end(null, new NotSignedIn("closed")); } };
+    chrome.tabs.onUpdated.addListener(loaded);
+    chrome.windows.onRemoved.addListener(closed);
+    chrome.windows.create({ url: ORIGIN + "/", type: "popup", focused: true, ...WINDOW })
+      .then(w => { if (over) chrome.windows.remove(w.id).catch(() => {}); else me.id = w.id; }, e => end(null, e));
+  });
+  return me.done;
+}
 async function readSession(force) {
   if (!force) {
     const stored = (await chrome.storage.session.get("ymSession")).ymSession;
@@ -172,8 +243,12 @@ async function attempt(name, requests, files, headers, tries) {
   const t0 = performance.now();
   const bytes = (files || []).reduce((n, f) => n + (f.size || 0), 0);
   const again = !files?.length && requests.every(reads);
-  const { resp, body: text } = await timed(name, `${BATCH}?${qs}`, { method: "POST", body: fd, credentials: "include", headers },
+  // A batch is answered with JSON; one Yahoo answers with a redirect is being sent on to its
+  // sign-in site (see detour), which says at once that the sign-in is to be confirmed, and leaves
+  // the browser no stopped address to report.
+  const { resp, body: text } = await timed(name, `${BATCH}?${qs}`, { method: "POST", body: fd, credentials: "include", headers, redirect: "manual" },
     TIMEOUTS.batch + Math.ceil(bytes / 1048576) * TIMEOUTS.perMB, r => r.text(), { again, first: TIMEOUTS.first });
+  if (resp.type === "opaqueredirect") throw new NotSignedIn("renew");
   const ms = Math.round(performance.now() - t0);
   if ((resp.status === 401 || resp.status === 403) && tries.auth) {
     await forgetSession();

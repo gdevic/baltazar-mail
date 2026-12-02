@@ -1648,6 +1648,58 @@ scenario("a connection lost for a minute is told as the network's, tried every 1
   expect(!back.notice && back.subject !== before, "the try that gets through clears the notice and opens the message: " + JSON.stringify(back));
 }, { allow: /ERR_INTERNET_DISCONNECTED|Blocked script execution in 'about:blank'/ });
 
+// Yahoo asking to confirm the sign-in sends its mail API's requests on to its sign-in site, where
+// only a page can go, while its start page still answers. That is told at once as what it is, not
+// as a lost connection, and with no blocked address in the console: the mailbox stays, and a notice
+// offers Sign in, which opens Yahoo's page in a small window of its own that closes itself once the
+// mail API works again, not merely the page; the message that could not be opened then opens.
+// RENEWAL: what the browser reports when the start page is sent there as well.
+const RENEWAL = /login\.yahoo\.com|CORS|ERR_FAILED|Failed to fetch/;
+scenario("Yahoo asking to confirm the sign-in shows a notice whose Sign in opens a window that closes itself", async ({ page, ctx, mock }, expect) => {
+  const before = await page.locator("#r-subject").textContent();
+  mock.renew = true;
+  await page.locator("#rows .row").nth(1).click();
+  await page.waitForFunction(() => !document.getElementById("notice").classList.contains("hidden"), null, { timeout: 5000 }).catch(() => {});
+  const asked = { notice: await notice(page), info: await page.locator("#notice").evaluate(n => n.classList.contains("info")), button: await page.locator("#notice-text button").evaluate(b => b.className),
+    app: await page.locator("#app").isVisible(), reader: await page.locator("#reader-empty").textContent(), waiting: await page.locator("#st-wait").isVisible() };
+  const opened = ctx.waitForEvent("page");
+  await page.locator("#notice-text button").click();
+  const popup = await opened;
+  await popup.waitForEvent("close", { timeout: 8000 }).catch(() => {});
+  await page.waitForFunction(b => !document.getElementById("reader-head").classList.contains("hidden") && document.getElementById("r-subject").textContent !== b, before, { timeout: 8000 }).catch(() => {});
+  const done = { closed: popup.isClosed(), notice: await notice(page), subject: await page.locator("#r-subject").textContent(), logins: mock.logins };
+  expect(asked.notice === "Yahoo asks you to confirm your sign-in. Sign in" && asked.info && asked.button === "" && asked.app && asked.reader === "The message opens once you are signed in." && !asked.waiting,
+    "a notice with a Sign in button, the mailbox kept, no wait for a connection: " + JSON.stringify(asked));
+  expect(done.closed && !done.notice && done.subject !== before && done.logins.some(l => l.page), "Yahoo's window confirms the sign-in, closes itself, and the message opens: " + JSON.stringify(done));
+});
+
+scenario("a sign-in confirmed in another tab clears its notice at the next mail check", async ({ page, mock }, expect) => {
+  mock.renew = true;
+  await page.waitForFunction(() => !document.getElementById("notice").classList.contains("hidden"), null, { timeout: 9000 }).catch(() => {});
+  const asked = await notice(page);
+  mock.renew = false;
+  await page.waitForFunction(() => document.getElementById("notice").classList.contains("hidden"), null, { timeout: 9000 }).catch(() => {});
+  const after = { notice: await notice(page), status: await page.locator("#st-msg").textContent() };
+  expect(asked === "Yahoo asks you to confirm your sign-in. Sign in", "a mail check finds the sign-in to confirm: " + asked);
+  expect(!after.notice, "the next check finds it confirmed and the notice goes: " + JSON.stringify(after));
+}, { settings: { pollSec: 5 } });
+
+// With the start page sent to the sign-in site too, the start finds that as soon as the page
+// cannot be read.
+scenario("a sign-in to confirm at start shows the panel, whose Sign in loads the mailbox", async ({ page, ctx, mock }, expect) => {
+  await page.waitForSelector("#signin-none:not(.hidden)", { timeout: 8000 }).catch(() => {});
+  const shown = { text: await page.locator("#signin-text").textContent(), button: await page.locator("#retry").textContent(), link: await page.locator("#signin-link").isVisible() };
+  const opened = ctx.waitForEvent("page");
+  await page.click("#retry");
+  const popup = await opened;
+  const waiting = await page.locator("#signin-wait").textContent();
+  await popup.waitForEvent("close", { timeout: 8000 }).catch(() => {});
+  await page.waitForSelector("#rows .row", { timeout: 10000 }).catch(() => {});
+  expect(shown.text === "Yahoo™ asks you to confirm your sign-in." && shown.button === "Sign in" && !shown.link, "the panel says what Yahoo asks, with one button: " + JSON.stringify(shown));
+  expect(waiting === "Yahoo's window is open. It closes by itself once you are signed in.", "it says the window is open while it is: " + waiting);
+  expect(popup.isClosed() && await page.locator("#app").isVisible() && await page.locator("#rows .row").count() > 0 && mock.logins.some(l => l.page), "the window closes itself and the mailbox loads: " + JSON.stringify(mock.logins));
+}, { mock: { renew: "all" }, noWait: true, allow: RENEWAL });
+
 scenario("folders failing after sign-in can be retried, and polling starts", async ({ page, calls, mock }, expect) => {
   const shown = { panel: await page.locator("#signin-fail").isVisible(), text: await page.locator("#fail-text").textContent() };
   expect(shown.panel && /Could not load your mailbox/.test(shown.text), "a folder failure at start shows the reason: " + JSON.stringify(shown));

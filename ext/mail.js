@@ -204,13 +204,13 @@ const plainSubject = s => noBidi(s || "(no subject)").replace(/\^_/g, "");
 // What the user must not miss (something failed or did not happen) appears in a notice above the
 // status bar until dismissed; routine progress stays in the status line. A notice given a key is
 // also cleared by clearNotice(key) once its cause is resolved. Errors offer a copyable report; an
-// action ({ label, run }) is a link after the text.
+// action ({ label, run }) is a link after the text, or with button set a button.
 let noticeKey = null, noticeReport = "";
 function notify(text, { info = false, key = null, err = null, what = "", detail = "", action = null } = {}) {
   status(detail ? `${text} ${detail}` : text);
   const tech = document.createElement("span");
   tech.className = "tech"; tech.textContent = detail;
-  const act = action && Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: action.label, onclick: action.run });
+  const act = action && Object.assign(document.createElement("button"), { type: "button", className: action.button ? "" : "link", textContent: action.label, onclick: action.run });
   $("notice-text").replaceChildren(text, ...(detail ? [" ", tech] : []), ...(act ? [" ", act] : []));
   $("notice").classList.toggle("info", info);
   noticeKey = key;
@@ -245,7 +245,7 @@ const FAILED = {
   spam: "Could not mark the messages as spam.", notspam: "Could not mark the messages as not spam.",
   create: "Could not create the folder.", rename: "Could not rename the folder.", "move folder": "Could not move the folder.",
   "delete folder": "Could not delete the folder.", empty: "Could not empty the folder.", "mark all read": "Could not mark the folder read.",
-  "sign out": "Could not sign out.", files: "Could not list the folder's attachments.",
+  "sign in": "Could not sign in.", "sign out": "Could not sign out.", files: "Could not list the folder's attachments.",
   rules: "Could not run the rules.", "rule send": "A message a rule was to send was not sent.", export: "Could not write the file.", import: "Could not read the file.",
 };
 // A lost connection (api.Offline) in words: no network at all, or one the provider does not answer
@@ -253,14 +253,15 @@ const FAILED = {
 const noConnection = e => e.offline ? "No connection: this computer is offline." : `No connection to ${api.PROVIDER.name}: the network or ${api.PROVIDER.name} is not answering.`;
 const cause = e => e instanceof api.Offline ? noConnection(e) : e instanceof TypeError && /fetch/i.test(e.message) ? `The request could not be made (${e.message}).` : e.message;
 
-// Errors that mean "no session" show the sign-in panel; a lost connection its own notice (see
-// offline), with again to load once it is back what could not be loaded; others a notice, or with
-// quiet (a background check that simply runs again) only the status line. A quiet one, and a lost
-// connection, go to the console as information: the browser's extension page lists console errors
-// and warnings as the extension's own, and a dropped connection or a computer waking from sleep is
-// neither.
+// Errors that mean "no session" show the sign-in panel, or while the mailbox is on screen and the
+// provider asks only to confirm the sign-in, a notice of their own (see renew); a lost connection
+// its own notice (see offline). Both take again, to load once that is over what could not be
+// loaded. Others show a notice, or with quiet (a background check that simply runs again) only the
+// status line. A quiet one, and a lost connection, go to the console as information: the
+// browser's extension page lists console errors and warnings as the extension's own, and a dropped
+// connection or a computer waking from sleep is neither.
 function handleError(e, what, { quiet = false, again = null } = {}) {
-  if (e instanceof api.NotSignedIn) { showSignIn(e); return; }
+  if (e instanceof api.NotSignedIn) { if (e.code === "renew" && state.signedIn) renew(what, again); else showSignIn(e); return; }
   if (e instanceof api.Offline) { console.info(what, e); offline(e, what, again); return; }
   if (quiet) { console.info(what, e); status(`${what}: ${cause(e)}`); }
   else { console.error(what, e); notify(FAILED[what] || `Something went wrong (${what}).`, { detail: cause(e), err: e, what }); }
@@ -316,6 +317,44 @@ function connected() {
   pollNow();
 }
 api.link?.watch(() => { if (!api.link.lost) connected(); });
+
+// ---------- a sign-in to confirm ----------
+// The provider asks to confirm the sign-in while the mailbox is on screen (NotSignedIn with code
+// "renew"): the mailbox stays as it is, and a notice offers the sign-in button, which opens the
+// provider's own page in a window of its own (api.signIn) that closes itself once the session
+// works; pressed again while the window is open, it brings the window to the front. A mail check
+// that finds the session working (renewed in another tab) ends it as well.
+// Either way, what could not be loaded meanwhile is loaded then. renewing: a sign-in is to be
+// confirmed, whether or not its notice is still the one shown.
+let renewing = false;
+function renew(what, again) {
+  if (again) reloads.set(what, again);
+  // what the user did and could not be done, as offline() names it
+  const failed = again || what === "poll" ? "" : FAILED[what] || "";
+  if (renewing && noticeKey === "renew" && !failed) return;
+  renewing = true;
+  const s = api.PROVIDER.signIn;
+  notify(failed ? `${failed} ${s.renew.notice}` : s.renew.notice, { info: true, key: "renew", action: { label: s.button, run: confirmSignIn, button: true } });
+}
+async function confirmSignIn() {
+  status(api.PROVIDER.signIn.waiting);
+  let s = null;
+  try { s = await api.signIn(); }
+  catch (e) { if (e instanceof api.NotSignedIn) status(""); else handleError(e, "sign in"); }
+  if (s) renewed(s);
+}
+// s: the session now read, when the sign-in button read it; another account than the one on
+// screen loads its own mailbox.
+function renewed(s = null) {
+  if (!renewing) return;
+  renewing = false;
+  clearNotice("renew");
+  if (s?.email && s.email !== $("account").textContent) { start(); return; }
+  status(`signed in to ${api.PROVIDER.name} again`);
+  const again = [...reloads.values()]; reloads.clear();
+  for (const f of again) f();
+  pollNow();
+}
 
 // ---------- folders ----------
 function renderFolders() {
@@ -1524,10 +1563,13 @@ function messageGone(id) {
 
 function showReaderError(e, what, again = null) {
   handleError(e, what, { again });
-  if (e instanceof api.NotSignedIn) return;
+  const renewal = e instanceof api.NotSignedIn && e.code === "renew" && state.signedIn;
+  if (e instanceof api.NotSignedIn && !renewal) return;
   currentBody = null; readerRow = null;      // the previous message must not come back on a redraw, or print
-  $("reader-empty").textContent = e instanceof api.Offline ? `${noConnection(e)} The message opens by itself once the connection is back.` : `Error ${what}: ${e.message}`;
+  $("reader-empty").textContent = renewal ? "The message opens once you are signed in."
+    : e instanceof api.Offline ? `${noConnection(e)} The message opens by itself once the connection is back.` : `Error ${what}: ${e.message}`;
   $("reader-empty").classList.remove("hidden");
+  $("r-attach").classList.add("hidden");
   $("reader-head").classList.add("hidden");
   $("r-body").classList.add("hidden");
 }
@@ -3195,6 +3237,7 @@ async function poll() {
   polling = true; lastPoll = Date.now();
   try {
     await loadFolders(true);
+    renewed();
     // rules file new mail before the list is refreshed for it, unless they take a while
     await Promise.race([rulerun.arrived(), pause(4000)]);
     await actOnChanges();
@@ -3248,7 +3291,21 @@ function showSignIn(e) {
   $("signin-none").classList.remove("hidden"); $("signin-fail").classList.add("hidden");
   $("signin").classList.remove("hidden");
   $("app").classList.add("hidden");
+  if (renewing) { renewing = false; clearNotice("renew"); }
   if (api.setup) drawSignIn({ error: e }).catch(err => console.error("sign-in page", err));
+  else $("signin-text").textContent = e?.code === "renew" ? api.PROVIDER.signIn.renew.text : api.PROVIDER.signIn.text;
+}
+// The sign-in button of a provider without a setup guide: it says it is waiting while the
+// provider's window is open (api.signIn), a press meanwhile brings the window to the front, and a
+// window closed before the sign-in leaves the panel as it was.
+async function signInHere() {
+  const wait = $("signin-wait");
+  wait.textContent = api.PROVIDER.signIn.waiting || "";
+  wait.classList.toggle("hidden", !wait.textContent);
+  let failed = null;
+  try { await api.signIn(); } catch (e) { failed = e; }
+  wait.classList.add("hidden");
+  if (!(failed instanceof api.NotSignedIn)) start();
 }
 
 // The sign-in page of a provider with a setup guide (api.setup): the guide while there is no
@@ -3598,7 +3655,7 @@ document.title = APP;
 $("brand").textContent = APP;
 $("app-trademark").textContent = api.PROVIDER.trademark;
 fillSignIn();
-$("retry").onclick = () => api.setup ? pressSignIn() : api.signIn().then(start, start);
+$("retry").onclick = () => api.setup ? pressSignIn() : signInHere();
 $("signin-trouble").onclick = () => {
   const help = $("signin-help"), show = help.classList.contains("hidden");
   if (show && signInView) drawHelp(help, signInView.help);

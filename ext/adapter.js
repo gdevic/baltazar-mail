@@ -138,15 +138,19 @@ export async function untilThrough(provider, attempt, again) {
 // is lost (see above). first, for such a request: it is given up, the first time, when no answer
 // has begun within that time, and asked again at once, which leaves a dead connection soon; an
 // answer that has begun has the whole deadline to arrive. Every try is noted when it ends.
-export const deadlined = provider => (what, url, init, ms, read, { quiet = false, again = false, first = 0 } = {}) => {
+// detour, of a provider that sends the browser away to renew a sign-in: asked with the address of
+// a request that could not be made, it answers the error to fail with when the provider caused
+// that (the browser stops a redirect to a host the extension may not reach, and fetch fails as
+// though the network were down), or null when the network did.
+export const deadlined = (provider, { detour = null } = {}) => (what, url, init, ms, read, { quiet = false, again = false, first = 0 } = {}) => {
   let early = again ? first : 0;
   return untilThrough(provider, async () => {
     const f = early; early = 0;
-    try { return await ask(provider, what, url, init, ms, read, quiet, f); }
-    catch (e) { if (e instanceof Timeout && e.early) return ask(provider, what, url, init, ms, read, quiet, 0); throw e; }
+    try { return await ask(provider, what, url, init, ms, read, quiet, f, detour); }
+    catch (e) { if (e instanceof Timeout && e.early) return ask(provider, what, url, init, ms, read, quiet, 0, detour); throw e; }
   }, again);
 };
-async function ask(provider, what, url, init, ms, read, quiet, first) {
+async function ask(provider, what, url, init, ms, read, quiet, first, detour) {
   const whole = AbortSignal.timeout(ms), early = first > 0 && first < ms ? new AbortController() : null;
   const signal = early ? AbortSignal.any([whole, early.signal]) : whole, t0 = Date.now();
   let late = null, how = "failed";
@@ -156,7 +160,13 @@ async function ask(provider, what, url, init, ms, read, quiet, first) {
   try {
     let resp;
     try { resp = await fetch(url, { ...init, signal }); }
-    catch (e) { if (e instanceof TypeError && !signal.aborted) { how = "unsent"; throw new Unsent(e); } throw e; }
+    catch (e) {
+      if (!(e instanceof TypeError) || signal.aborted) throw e;
+      answered();
+      const instead = detour && await detour(url);
+      if (instead) { how = "detour"; gotThrough(); throw instead; }
+      how = "unsent"; throw new Unsent(e);
+    }
     answered(); gotThrough();
     const body = await read(resp);
     how = resp.status;

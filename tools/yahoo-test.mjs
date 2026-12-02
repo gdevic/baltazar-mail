@@ -2,7 +2,7 @@
 import { createRequire } from "node:module";
 // The adapter imports the shared modules beside it, so it is tested as built.
 createRequire(import.meta.url)("./build.js").build("yahoo");
-const { parseBootstrap, normalizeFolders, isMessageId, isInlineRef, isListed, saveRequest, TIMEOUTS, Timeout, folders, send, rawMessage, bootstrap, NotSignedIn, conversation, refsOf, headers } = await import("../dist/baltazar-mail-yahoo/api.js");
+const { parseBootstrap, normalizeFolders, isMessageId, isInlineRef, isListed, saveRequest, TIMEOUTS, Timeout, folders, send, rawMessage, bootstrap, signIn, NotSignedIn, link, conversation, refsOf, headers } = await import("../dist/baltazar-mail-yahoo/api.js");
 
 let fail = 0;
 const ok = (cond, what) => { if (!cond) { fail++; console.log("FAIL", what); } };
@@ -157,6 +157,70 @@ ok(throws({ ...base, refs: [{ messageId: "a/b", partId: "2" }] }), "bad attachme
   ok(s === JSON.stringify({ id: "c@x.com", parent: "b@x.com", refs: ["a@x.com", "b@x.com"] }), "a bare id, a comment, a folded header: " + s);
   const t = JSON.stringify([refsOf({ headers: {} }), refsOf({}), refsOf({ headers: { messageIdRfc822: "not an id", inReplyTo: "", referenceList: [] } })]);
   ok(t === JSON.stringify(Array(3).fill({ id: "", parent: "", refs: [] })), "nothing named: " + t);
+}
+
+// Yahoo asking to confirm the sign-in sends requests on to its sign-in site, which the browser
+// stops, so fetch fails as though the network were down. A batch follows no redirect, so one sent
+// there fails at once as NotSignedIn("renew"). Any other request that fails so is asked again, the
+// same address as a GET that follows no redirect: a redirect is the same sign-in to confirm, and
+// with no answer to either the network is down.
+{
+  const boot = '<script>window.AppBootstrapData={"appId":"A","mailWssid":"W","primaryMailbox":{"id":"M","email":"e@x"}}</script>';
+  const redirected = { type: "opaqueredirect", status: 0, body: null, text: async () => "" };
+  const isBatch = url => String(url).startsWith("https://mail.yahoo.com/c/ws/v3/batch");
+  const okFolders = () => new Response(JSON.stringify({ result: { responses: [{ id: "GetFolders", httpCode: 200, response: { result: { folders: [], accounts: [] } } }] }, error: null }));
+  let asks = [];
+  link.waits = false;
+  globalThis.fetch = async (url, init = {}) => { asks.push([isBatch(url) ? "batch" : String(url), init.method || "GET", init.redirect || "follow"]); return isBatch(url) ? redirected : new Response(boot); };
+  await bootstrap(true);
+  asks = [];
+  const r0 = await folders().then(() => "ok", e => e instanceof NotSignedIn ? e.code : e.name);
+  ok(r0 === "renew" && JSON.stringify(asks) === '[["batch","POST","manual"]]', "a batch sent on to the sign-in site is a sign-in to confirm, at once: " + JSON.stringify({ r0, asks }));
+  asks = [];
+  globalThis.fetch = async (url, init = {}) => { asks.push([String(url), init.method || "GET", init.redirect || "follow"]); if (init.redirect === "manual") return redirected; throw new TypeError("Failed to fetch"); };
+  const r = await bootstrap(true).then(() => "ok", e => e instanceof NotSignedIn ? e.code : e.name);
+  ok(r === "renew" && JSON.stringify(asks) === '[["https://mail.yahoo.com/","GET","follow"],["https://mail.yahoo.com/","GET","manual"]]', "a session page sent elsewhere is asked again and found a sign-in to confirm: " + JSON.stringify({ r, asks }));
+  asks = [];
+  globalThis.fetch = async (url, init = {}) => { asks.push(init.redirect || "follow"); throw new TypeError("Failed to fetch"); };
+  const r2 = await bootstrap(true).then(() => "ok", e => e.name);
+  ok(r2 === "Offline" && asks.join() === "follow,manual", "with no answer at all it is the network: " + JSON.stringify({ r2, asks }));
+  // the sign-in button: Yahoo's page in a small window of its own, the session tried each time a
+  // page of mail.yahoo.com finishes loading, and the window closed once the mail API takes it, not
+  // merely once the page reads; closing it first ends the sign-in unfinished
+  const on = () => { const fns = new Set(); return { fns, addListener: f => fns.add(f), removeListener: f => fns.delete(f) }; };
+  const made = [], removed = [], updated = on(), gone = on();
+  Object.assign(globalThis.chrome, {
+    windows: { create: async o => { made.push(o); return { id: 7, tabs: [{ id: 70 }] }; }, remove: async id => { removed.push(id); }, update: async () => {}, onRemoved: gone },
+    tabs: { onUpdated: updated },
+  });
+  let renewed = false;
+  globalThis.fetch = async url => { if (String(url) === "https://mail.yahoo.com/") return new Response(boot); if (isBatch(url)) return renewed ? okFolders() : redirected; throw new Error("unexpected " + url); };
+  const tick = () => new Promise(r => setTimeout(r, 30));
+  const loaded = url => { for (const f of [...updated.fns]) f(70, { status: "complete" }, { url }); };
+  const p = signIn();
+  await tick();
+  const opened = { made: made.length, type: made[0]?.type, url: made[0]?.url };
+  loaded("https://mail.yahoo.com/");
+  await tick();
+  const still = removed.length;
+  renewed = true;
+  loaded("https://login.yahoo.com/account/challenge");
+  await tick();
+  const notMail = removed.length;
+  loaded("https://mail.yahoo.com/c/n/?reason=n8_cloud");
+  const s = await p;
+  ok(opened.made === 1 && opened.type === "popup" && opened.url === "https://mail.yahoo.com/", "Yahoo's page opens in a window of its own: " + JSON.stringify(opened));
+  ok(still === 0 && notMail === 0 && s.mailboxId === "M" && removed.join() === "7" && !updated.fns.size && !gone.fns.size,
+    "it stays while the page reads but the mail API is sent on, and closes itself once the API takes the session: " + JSON.stringify({ still, notMail, s, removed, listening: [updated.fns.size, gone.fns.size] }));
+  renewed = false;
+  const p2 = signIn();
+  await tick();
+  const again = signIn();
+  await tick();
+  for (const f of [...gone.fns]) f(7);
+  const r3 = await Promise.all([p2, again].map(q => q.then(() => "ok", e => e.code)));
+  ok(made.length === 2 && r3.join() === "closed,closed", "a second press waits for the same window, and closing it ends the sign-in: " + JSON.stringify({ windows: made.length, r3 }));
+  link.waits = true;
 }
 console.log(fail ? `${fail} FAIL` : "PASS");
 process.exit(fail ? 1 : 0);

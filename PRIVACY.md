@@ -19,6 +19,8 @@ Baltazar Mail (the Yahoo Mail edition), using the Yahoo™ sign-in already in yo
 | `cloud-apis.mail.yahoo.com` | attachment thumbnails, images embedded in messages, and Yahoo's text extraction for documents |
 | `*.yusercontent.com` | images in messages, which Yahoo routes through this proxy; Yahoo fetches each from its sender's server, so a picture shown can still tell the sender that, and when, the message was read, though not your IP address |
 
+When Yahoo asks you to confirm your sign-in, or the browser has no Yahoo session, the Sign in button opens Yahoo's own page at `mail.yahoo.com` in a small window of its own, where Yahoo's pages work as in any tab and you sign in to Yahoo itself. The extension cannot read that window or what you type there; it closes the window once your Yahoo session works again, and never opens it by itself.
+
 When a document format has no viewer in the extension (for example PowerPoint), the Yahoo extension's preview asks Yahoo's own document converter to render it. The file is already stored at Yahoo; nothing is sent elsewhere.
 
 Baltazar Mail for Gmail, with the Google™ sign-in you give it:
