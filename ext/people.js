@@ -83,7 +83,9 @@ const NO_PIN = "Unhide it first: a hidden address cannot be pinned";
 //   undo can take back (touches: the keys of the contacts it changed; auto: made by the app
 //   itself, not the user, so it leaves what could be redone but for changes to the same
 //   contacts; see history.js), note() -> what to say above the list while the book is still being built, or "",
-//   rule(people) -> a new rule for mail from them ({ email, name }), in Rules }
+//   rule(people) -> a new rule for mail from them ({ email, name }), in Rules, uncover() -> a
+//   message being written put away (to Drafts when changed) so that the person's page shows;
+//   false when it could not be saved and stays }
 let hooks = null;
 // match: the pile shown, filtered and in order, the pinned people first (band: how many of them);
 // rows: as much of it as is listed; counts: what each pile has of the filter's matches; cur: the
@@ -125,7 +127,8 @@ export function init(h) {
       if (!st.marked.size && st.cursor >= 0 && st.cursor !== i) mark(st.rows[st.cursor].email, true);
       mark(st.rows[i].email); select(i); return;
     }
-    clearMarks(); select(i);
+    // a click on the row shows the person's page, putting away a message being written
+    clearMarks(); select(i); hooks.uncover();
   };
   rows.ondblclick = e => { const i = at(e); if (i >= 0 && !e.target.closest(".pe, .pk, .tr")) { select(i); act("mail"); } };
   rows.oncontextmenu = e => {
@@ -358,7 +361,7 @@ async function act(what) {
     }
     case "pin": case "unpin": case "hide": case "unhide": await change(what, t, st.cursor); break;
     case "delete": await remove(t, st.cursor); break;
-    case "rename": if (n === 1) startRename(t[0]); else hooks.status("one contact is renamed at a time"); break;
+    case "rename": if (n > 1) hooks.status("one contact is renamed at a time"); else if (await hooks.uncover()) startRename(t[0]); break;
     case "rule": if (n <= RULE_MAX) hooks.rule(t.map(named)); else hooks.status(`a rule can name ${RULE_MAX} addresses at most`); break;
     case "clear": clearMarks(); break;
   }

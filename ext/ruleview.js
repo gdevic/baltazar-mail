@@ -11,12 +11,16 @@
 // whether it acts on their new mail or only when run), If and Except if (conditions in groups;
 // or, for those who prefer it, the same as text in the rule language, rules.js), Then (actions,
 // and Stop). Each change is kept as it is made, as an entry of the app's undo history
-// (hooks.undoable): a choice at once, typed text once it rests, or, in a rule that is on (which a
-// half-typed value would run), once the box is left or Enter is pressed. A rule that cannot run
-// yet says why on its row and above its editor, and does not run. Test shows the messages of a
-// folder the rule would act on, with nothing changed; Run now acts on the rule's folders, or on
-// one the user chooses for a rule that has none, once the user has seen what it would do. A rule
-// that forwards or replies is switched on only once the user has said so.
+// (hooks.undoable): a choice at once, typed text once it rests. Only the user switches a rule on:
+// every rule made starts off, and a change to what a rule that is on does switches it off, so that
+// the user reads it before it runs again. A rule that cannot run yet says why on its row and above
+// its editor, and cannot be switched on. Test shows the messages of a folder the rule would act
+// on, with nothing changed; Run now acts on the rule's folders, or on one the user chooses for a
+// rule that has none, once the user has seen what it would do. A rule that forwards or replies is
+// switched on only once the user has said so.
+// Showing a rule's editor (a click on its row, Enter, making, copying, renaming or testing it) puts
+// away a message being written, as opening a message does (hooks.uncover); switching, deleting,
+// moving and marking rules leave it.
 // The view is left and come back to as it was: its tab, the rules selected and the place in the
 // list last for the session.
 
@@ -53,7 +57,9 @@ const SHOWN_MAX = 60;            // names listed on the page of a large selectio
 //   shown in its folder), date(epoch seconds), trash (the trash bin as markup), folderName(f),
 //   undoable(entry), confirm(text), grammar(anchor, pick(example)) (the language's help, its
 //   examples put in where pick says), mine(ref) (the folder a reference names), labels
-//   (the mail service has labels), exportRules(ids) (those rules written to a file) }
+//   (the mail service has labels), exportRules(ids) (those rules written to a file),
+//   uncover() (a message being written put away, to Drafts when changed, so the editor shows;
+//   false when it could not be saved and stays) }
 let hooks = null;
 // list: the rules as rulerun.list answers them ({ rule, problems }); cur: the id of the rule under
 // the cursor; marked: the ids of the rules marked, anchor: where a Shift-click marks from;
@@ -76,7 +82,7 @@ export function init(h) {
   const rows = $("ru-rows"), at = e => { const el = e.target.closest(".rrow"); return el ? Number(el.dataset.i) : -1; };
   rows.onclick = e => {
     const act = e.target.closest(".arow");
-    if (act) { const i = Number(act.dataset.i), a = st.activity[i]; if (!a) return; if (e.target.closest("[data-rule]")) { openTab("rules"); selectId(a.rule); } else { pickAct(i); openAct(a); } return; }
+    if (act) { const i = Number(act.dataset.i), a = st.activity[i]; if (!a) return; if (e.target.closest("[data-rule]")) { openTab("rules"); selectId(a.rule); hooks.uncover(); } else { pickAct(i); openAct(a); } return; }
     const i = at(e); if (i < 0) return;
     // the switch and the bin act on every rule selected when the row is one of them, and
     // otherwise on the row's own rule, the selection left as it is
@@ -89,9 +95,11 @@ export function init(h) {
       if (!st.marked.size && st.cursor >= 0 && st.cursor !== i) st.marked.add(st.list[st.cursor].rule.id);
       mark(x.rule.id); select(i); return;
     }
+    // a click on the row shows its rule; one on the handle, which drags it, does not
     clearMarks(); select(i);
+    if (!e.target.closest(".rh")) hooks.uncover();
   };
-  rows.ondblclick = e => { const i = at(e); if (i >= 0 && !e.target.closest(".rs, .tr, .rh") && !e.shiftKey && !e.ctrlKey && !e.metaKey) { select(i); editorFocus(); } };
+  rows.ondblclick = e => { const i = at(e); if (i >= 0 && !e.target.closest(".rs, .tr, .rh") && !e.shiftKey && !e.ctrlKey && !e.metaKey) { select(i); showRule(); } };
   rows.oncontextmenu = e => {
     const i = at(e); if (i < 0) return;
     e.preventDefault();
@@ -125,8 +133,8 @@ export function init(h) {
   box.addEventListener("focusin", () => { st.inList = false; });
   // the language's help opens with the caret left where it is, for an example to go in there
   box.addEventListener("mousedown", e => { if (e.target.closest("[data-help]")) e.preventDefault(); });
-  // Enter in a one-line box keeps what was typed (in a rule that is on, nothing typed is kept before);
-  // F1 in the conditions' text shows the language
+  // Enter in a one-line box, or leaving it, keeps what was typed at once; F1 in the conditions' text
+  // shows the language
   box.addEventListener("keydown", e => {
     if (e.key === "Enter" && !e.isComposing && e.target.matches?.("input[data-k]") && typing) { e.preventDefault(); commit(); }
     if (e.key === "F1" && e.target.matches?.("textarea.ru-text")) { e.preventDefault(); grammar(e.target); }
@@ -210,19 +218,24 @@ const runTip = rules => {
   const one = rules.length === 1, own = rules.every(r => r.when.arrive.length);
   return `Run ${one ? "it" : "them"} ${own ? `on ${one ? "its" : "their"} folders now` : "now on a folder you choose"}; it says what ${one ? "it" : "they"} would do first`;
 };
+// Why a rule (as the list has it, { rule, problems }) cannot be switched on: its first problem, or
+// "" when it can.
+const stuckWhy = x => x.problems[0]?.text || "";
 // What a row's handle, switch and bin say they do: to its own rule, or to every rule selected
 // when the row is one of several (many: how many are selected with it).
-const tips = (r, many) => ({
+const tips = (x, many) => ({
   drag: many > 1 ? `Drag to move the ${many} selected rules together (Alt+↑, Alt+↓)` : "Drag to change the order the rules run in (Alt+↑, Alt+↓)",
-  sw: `${r.on ? "Switch off" : "Switch on"}${many > 1 ? ` the ${many} selected rules` : ""} (Space)`,
+  sw: many <= 1 && stuckWhy(x) ? `Cannot be switched on: ${stuckWhy(x)}` : `${x.rule.on ? "Switch off" : "Switch on"}${many > 1 ? ` the ${many} selected rules` : ""} (Space)`,
   bin: many > 1 ? `Delete the ${many} selected rules (Del)` : "Delete this rule (Del)",
 });
+// A rule's switch: on or off, and drawn as unavailable when it cannot be switched on.
+const switchHtml = (x, attrs = "") => `<span class="rs${x.rule.on ? " on" : ""}${stuckWhy(x) ? " na" : ""}" role="switch" aria-checked="${x.rule.on}"${stuckWhy(x) ? ' aria-disabled="true"' : ""} aria-label="On"${attrs}></span>`;
 function rowHtml(x, i) {
-  const r = x.rule, bad = x.problems.length, live = r.on && !bad, marked = st.marked.has(r.id), tip = tips(r, marked ? st.marked.size : 1), [how, runs] = trigger(r);
-  const label = [r.name, r.on ? (bad ? "cannot run yet" : "on") : "off", R.summary(r, { name: nameOf })].map(noBidi).join(", ");
+  const r = x.rule, bad = x.problems.length, live = r.on && !bad, marked = st.marked.has(r.id), tip = tips(x, marked ? st.marked.size : 1), [how, runs] = trigger(r);
+  const label = [r.name, bad ? "off, cannot run yet" : r.on ? "on" : "off", R.summary(r, { name: nameOf })].map(noBidi).join(", ");
   return `<div class="rrow${i === st.cursor ? " sel" : ""}${marked ? " marked" : ""}${live ? "" : " off"}" id="rrow-${i}" data-i="${i}" data-id="${attr(r.id)}" role="option" aria-selected="${st.marked.size ? marked : i === st.cursor}" aria-label="${esc(label)}" draggable="true">` +
     `<span class="rh" title="${tip.drag}">${ICON.handle}</span>` +
-    `<span class="rs${r.on ? " on" : ""}" role="switch" aria-checked="${r.on}" aria-label="On" title="${tip.sw}"></span>` +
+    switchHtml(x, ` title="${esc(tip.sw)}"`) +
     `<span class="rn">${esc(r.name)}</span>` +
     `<span class="rsum" title="${esc(R.sentence(r, { name: nameOf }))}">${esc(R.summary(r, { name: nameOf }))}</span>` +
     `<span class="rt">${bad ? `<span class="rw" title="${esc(x.problems[0].text)}">!</span>` : ""}<span title="${esc(runs)}">${ICON[how]}</span></span>` +
@@ -272,7 +285,7 @@ const current = () => st.list.find(x => x.rule.id === st.cur) || null;
 function paint() {
   for (const el of $("ru-rows").querySelectorAll(".rrow")) {
     const x = st.list[Number(el.dataset.i)]; if (!x) continue;
-    const on = st.marked.has(x.rule.id), tip = tips(x.rule, on ? st.marked.size : 1);
+    const on = st.marked.has(x.rule.id), tip = tips(x, on ? st.marked.size : 1);
     el.classList.toggle("marked", on);
     el.setAttribute("aria-selected", String(st.marked.size ? on : Number(el.dataset.i) === st.cursor));
     el.querySelector(".rh")?.setAttribute("title", tip.drag); el.querySelector(".rs")?.setAttribute("title", tip.sw); el.querySelector(".tr")?.setAttribute("title", tip.bin);
@@ -322,25 +335,29 @@ async function done(entry, said) {
   if (said) hooks.status(said);
   await load();
 }
-// A rule made (a template's, or one for a message, a search or a contact). One that is complete
-// as made would run at once, before the user has read it: it starts off.
+// A rule made (a template's, or one for a message, a search or a contact), shown to be finished.
+// It starts off: the user switches it on once it says what they want.
 async function create(raw) {
-  const ready = raw.on !== false && !run.check(raw).problems.length;
-  const { rule, entry } = await run.save(ready ? { ...raw, on: false } : raw, { label: `make rule "${noBidi(R.normalize(raw).rule.name)}"` });
+  const { rule, entry } = await run.save({ ...raw, on: false }, { label: `make rule "${noBidi(R.normalize(raw).rule.name)}"` });
   st.tab = "rules"; st.cur = rule.id; st.draft = null;
-  await done(entry, ready ? `made rule "${rule.name}", switched off: switch it on when it says what you want` : `made rule "${rule.name}"`);
+  await done(entry, `made rule "${rule.name}": switch it on when it says what you want`);
   selectId(rule.id);
-  editorFocus(true);
+  await showRule(true);
 }
-// Rules switched on or off together; switching on a rule that sends mail asks first.
+// Rules switched on or off together. A rule that cannot run yet is not switched on, and the status
+// line says why; switching on a rule that sends mail asks first.
 async function switchRules(rules, on) {
-  const change = rules.filter(r => r.on !== on);
-  if (!change.length) return;
+  const want = rules.filter(r => r.on !== on);
+  if (!want.length) return;
+  const why = r => on ? run.check(r).problems[0]?.text.replace(/^./, c => c.toLowerCase()) : "";
+  const stuck = want.filter(why), change = want.filter(r => !why(r));
+  if (!change.length) { hooks.status(stuck.length === 1 ? `${stuck[0].name} cannot be switched on: ${why(stuck[0])}` : `none of these rules can be switched on yet: ${stuck[0].name}: ${why(stuck[0])}`); return; }
   const sending = on ? change.filter(r => R.mailsOut(r)) : [];
   if (sending.length && !hooks.confirm(rules.length === 1 ? SEND_ON : sendsOn(sending))) return;
   const entry = await run.switchOn(change.map(r => r.id), on);
   if (change.some(r => r.id === st.draft?.id)) st.draft = null;
-  await done(entry, change.length === 1 ? `${change[0].name} is ${on ? "on" : "off"}` : `${plural(change.length, "rule")} switched ${on ? "on" : "off"}`);
+  const left = stuck.length ? `; ${plural(stuck.length, "rule")} that cannot run yet ${stuck.length === 1 ? "stays" : "stay"} off` : "";
+  await done(entry, `${change.length === 1 ? `${change[0].name} is ${on ? "on" : "off"}` : `${plural(change.length, "rule")} switched ${on ? "on" : "off"}`}${left}`);
 }
 // Rules deleted together; the cursor, when it was on one of them, goes to the next rule left.
 async function removeRules(rules) {
@@ -363,10 +380,11 @@ async function arrange(ids, how) {
 }
 async function duplicate(rule) {
   const at = st.list.findIndex(x => x.rule.id === rule.id) + 1;
-  const { rule: copy, entry } = await run.save({ ...own(rule), id: undefined, made: undefined, name: `${rule.name} (copy)`.slice(0, R.MAX.name), on: R.mailsOut(rule) ? false : rule.on }, { at, label: `copy rule "${noBidi(rule.name)}"` });
+  const { rule: copy, entry } = await run.save({ ...own(rule), id: undefined, made: undefined, name: `${rule.name} (copy)`.slice(0, R.MAX.name), on: false }, { at, label: `copy rule "${noBidi(rule.name)}"` });
   st.cur = copy.id; st.draft = null;
-  await done(entry, `copied ${rule.name}`);
+  await done(entry, `copied ${rule.name}: the copy is off until you switch it on`);
   selectId(copy.id);
+  hooks.uncover();
 }
 function newMenu(x, y) {
   hooks.menu(x, y, R.TEMPLATES.map(t => [t.key, t.label, "", t.key === "blank" ? "A rule with nothing in it yet" : "A rule for this, to finish in the editor"]), key => create(R.TEMPLATES.find(t => t.key === key).make()));
@@ -376,11 +394,11 @@ function rowMenu(x, y) {
   const t = targets(); if (!t.length) return;
   const { top, bottom } = ends(t), r = t[0].rule;
   const items = t.length > 1 ? [
-    ["on", "Switch on", "", "", t.every(v => v.rule.on)], ["off", "Switch off", "", "", !t.some(v => v.rule.on)], null,
+    ["on", "Switch on", "", t.every(v => v.rule.on || stuckWhy(v)) && t.some(v => !v.rule.on) ? "None of the rules that are off can run yet" : "", t.every(v => v.rule.on || stuckWhy(v))], ["off", "Switch off", "", "", !t.some(v => v.rule.on)], null,
     ["run", "Run now...", "", runTip(t.map(v => v.rule)), t.every(v => v.problems.length)],
     ["export", "Export...", "", "Write these rules to a file; Import and merge on the Rules menu reads it back"], null,
   ] : [
-    ["rename", "Rename", "F2"], ["toggle", r.on ? "Switch off" : "Switch on", "Space"], null,
+    ["rename", "Rename", "F2"], ["toggle", r.on ? "Switch off" : "Switch on", "Space", !r.on && stuckWhy(t[0]) ? `Cannot be switched on: ${stuckWhy(t[0])}` : "", !r.on && !!stuckWhy(t[0])], null,
     ["run", "Run now...", "", runTip([r]), !!t[0].problems.length], ["test", "Test", "", "List the messages it would act on, changing nothing", !!t[0].problems.some(p => p.where === "if" || p.where === "unless")],
     ["dup", "Duplicate"], ["export", "Export...", "", "Write this rule to a file; Import and merge on the Rules menu reads it back"], null,
   ];
@@ -394,11 +412,11 @@ async function act(what) {
   const t = targets(); if (!t.length) return;
   const rules = t.map(x => x.rule), one = t.length === 1 ? rules[0] : null;
   switch (what) {
-    case "rename": if (one) editorFocus(false, "name"); else hooks.status("one rule is renamed at a time"); break;
+    case "rename": if (one) await showRule(false, "name"); else hooks.status("one rule is renamed at a time"); break;
     case "toggle": await switchRules(rules, rules.some(r => !r.on)); break;
     case "on": case "off": await switchRules(rules, what === "on"); break;
     case "run": await runNow(t); break;
-    case "test": if (one) await test(); break;
+    case "test": if (one && await hooks.uncover()) await test(); break;
     case "dup": if (one) await duplicate(one); break;
     case "export": hooks.exportRules(rules.map(r => r.id)); break;
     case "top": case "up": case "down": case "bottom": await arrange(rules.map(r => r.id), what); break;
@@ -437,10 +455,13 @@ async function runOver(rules, out, refs) {
 const clone = x => structuredClone(x);
 const getNode = (rule, path) => path.split(".").reduce((n, k, i) => i === 0 ? n[k] : n?.kids?.[Number(k)], rule);
 const parentOf = path => path.split(".").slice(0, -1).join(".");
-let typing = null;               // a typed value not kept yet: its timer, or true while it waits for the box to be left
+let typing = null;               // the timer of a typed value not kept yet
+let offing = false;              // the change switching a rule off is being kept
 // The rule as the editor has it kept: at once for a choice, after TYPING for typed text. A part
 // the editor did not change is kept as stored, so a change made meanwhile elsewhere (another tab,
-// an undo, an assistant) to another part of the rule stays.
+// an undo, an assistant) to another part of the rule stays. The switch is never the editor's: a
+// change to what a rule that is on does switches it off, for the user to read it before switching
+// it on again.
 async function commit(redraw = false) {
   clearTimeout(typing); typing = null;
   const d = st.draft; if (!d) return;
@@ -448,17 +469,25 @@ async function commit(redraw = false) {
   const next = own(d);
   if (stored && base && base.id === d.id && JSON.stringify(stored) !== st.saved)
     for (const k of Object.keys(next)) if (JSON.stringify(next[k]) === JSON.stringify(base[k])) next[k] = stored[k];
-  const { rule, problems, entry } = await run.save(next);
+  next.on = stored ? stored.on : d.on;
+  const off = !!(next.on && stored && R.does(run.check(next).rule) !== R.does(stored));
+  if (off) next.on = false;
+  const { rule, problems, entry } = await run.save(next, off ? { label: `change rule "${noBidi(stored.name)}" and switch it off` } : {});
   if (entry) hooks.undoable(entry);
+  if (off && entry) hooks.status(`${rule.name} switched off: switch it on when it says what you want`);
   const x = st.list.find(y => y.rule.id === rule.id);
   if (x) Object.assign(x, { rule, problems });
-  if (st.draft?.id === rule.id) st.saved = JSON.stringify(rule);
+  if (st.draft?.id === rule.id) { st.saved = JSON.stringify(rule); st.draft.on = rule.on; }
   const row = st.list.indexOf(x);
   if (row >= 0 && $(`rrow-${row}`)) $(`rrow-${row}`).outerHTML = rowHtml(x, row);
   if (redraw) page(true); else if (x) paintHead(x);
 }
-// Typed text kept once it rests; in a rule that is on, once its box is left or Enter is pressed.
-const later = () => { clearTimeout(typing); typing = st.draft?.on ? true : setTimeout(() => commit(), TYPING); };
+// Typed text kept once it rests; in a rule that is on, the first change at once, which switches it off.
+function later() {
+  clearTimeout(typing); typing = null;
+  if (current()?.rule.on && !offing) { offing = true; commit().finally(() => { offing = false; }); return; }
+  typing = setTimeout(() => commit(), TYPING);
+}
 // A typed value not kept yet is kept now (the view is left, another rule is selected).
 function flush() { return typing ? commit() : null; }
 
@@ -492,9 +521,12 @@ function paintHead(x) {
   const all = [...unread, ...problems];
   const s = box.querySelector(".ru-sentence"); if (s) s.textContent = R.sentence(r, { name: nameOf });
   const p = box.querySelector(".ru-problems");
-  const head = problems.length ? (r.on ? "This rule cannot run yet:" : "Before it can run:") : "Not kept:";
+  const head = problems.length ? "Before it can be switched on:" : "Not kept:";
   if (p) { p.innerHTML = all.length ? `<b>${head}</b> ${all.map(q => esc(q.text)).join("; ")}.` : ""; p.classList.toggle("hidden", !all.length); }
   for (const sec of box.querySelectorAll(".ru-sec[data-sec]")) sec.classList.toggle("bad", all.some(q => q.where === sec.dataset.sec));
+  // the switch as the rule is kept: off once a change has switched it off, unavailable while it cannot run
+  const sw = box.querySelector(".ru-on");
+  if (sw && x && sw.dataset.state !== `${x.rule.on}/${stuckWhy(x)}`) { const had = sw.contains(document.activeElement); sw.outerHTML = onHtml(x); if (had) box.querySelector(".ru-on .rs")?.focus(); }
   const cost = box.querySelector(".ru-cost");
   if (cost) {
     const n = R.needs(r), old = run.onlyOld(checked) ? "New mail is never as old as these conditions ask, so on new mail this rule finds nothing: choose Only when you run it." : "";
@@ -502,10 +534,12 @@ function paintHead(x) {
       : n.has("headers") ? "Reading each message's headers can take one request a message." : ""].filter(Boolean).join(" ");
   }
 }
+// The editor's own switch, with the words On or Off.
+const onHtml = x => `<span class="ru-on" data-r="toggle" data-state="${esc(`${x.rule.on}/${stuckWhy(x)}`)}" title="${esc(stuckWhy(x) ? `Cannot be switched on: ${stuckWhy(x)}` : `${x.rule.on ? "Switch off" : "Switch on"} (Space)`)}">${switchHtml(x, ' tabindex="0"')}${x.rule.on ? "On" : "Off"}</span>`;
 function cardHtml(x) {
   const r = x.rule;
   return `<div class="ru-card"><div class="ru-top"><div class="ru-name" tabindex="0" data-r="rename" title="Rename (F2)">${esc(r.name)}</div>` +
-    `<span class="ru-on" data-r="toggle" title="${r.on ? "Switch off" : "Switch on"} (Space)"><span class="rs${r.on ? " on" : ""}" role="switch" aria-checked="${r.on}" aria-label="On" tabindex="0"></span>${r.on ? "On" : "Off"}</span></div>` +
+    `${onHtml(x)}</div>` +
     `<div class="ru-sentence"></div><div class="ru-problems hidden" aria-live="polite"></div>` +
     `<div class="p-actions"><button data-r="test" title="List the messages it would act on, changing nothing">Test</button><button data-r="run" title="${runTip([r])}">Run now...</button></div></div>`;
 }
@@ -515,7 +549,7 @@ function manyHtml(t) {
   const n = t.length, can = t.filter(x => !x.problems.length).length;
   const off = (no, why) => no ? ` disabled title="${why}"` : "";
   return `<div class="ru-card"><div class="p-name">${plural(n, "rule")} selected</div>` +
-    `<div class="p-actions">${t.some(x => !x.rule.on) ? `<button data-r="on" title="Switch them all on (Space)">Switch on</button>` : ""}` +
+    `<div class="p-actions">${t.some(x => !x.rule.on) ? `<button data-r="on"${off(t.every(x => x.rule.on || stuckWhy(x)), "None of the rules that are off can run yet") || ' title="Switch them all on (Space)"'}>Switch on</button>` : ""}` +
       `${t.some(x => x.rule.on) ? `<button data-r="off" title="Switch them all off${t.every(x => x.rule.on) ? " (Space)" : ""}">Switch off</button>` : ""}` +
       `<button data-r="run"${off(!can, n === 1 ? "It cannot run yet" : "None of them can run yet") || ` title="${runTip(t.map(x => x.rule))}${can < n ? ` (${plural(n - can, "rule")} that cannot run yet left out)` : ""}"`}>Run now...</button>` +
       `<span class="sep"></span><button data-r="clear" title="Select no rule (Esc)">Clear selection</button></div>` +
@@ -581,10 +615,10 @@ function condsHtml(which) {
   const title = which === "if" ? `If<span class="seg ru-mode" role="group" aria-label="Conditions as"><button data-mode="simple"${advanced ? "" : ' class="on"'} title="Choose conditions from rows">Simple</button><button data-mode="advanced"${advanced ? ' class="on"' : ""} title="Write the conditions, with groups and all the language has">Advanced</button></span><button class="ru-help" data-help title="The rule language (F1 in the text)">?</button>` : "Except if";
   const head = `<div class="ru-sec" data-sec="${which}" data-path="${which}"><h3>${title}</h3>`;
   if (advanced) {
-    return head + `<textarea data-k="text" class="ru-text" rows="2" spellcheck="false" placeholder="${which === "if" ? "from:@github.com subject:build -is:read   (empty: every message)" : "list:* OR sender:people   (empty: no exception)"}">${esc(R.printText(tree))}</textarea>` +
+    return head + `<textarea data-k="text" class="ru-text" rows="2" spellcheck="false" placeholder="${which === "if" ? "from:@github.com subject:build -is:read" : "list:* OR sender:people   (empty: no exception)"}">${esc(R.printText(tree))}</textarea>` +
       `<div class="ru-err hidden" role="alert" title="Show where"></div><div class="ru-reads">${readsHtml(tree)}</div>${which === "if" ? '<div class="ru-cost ru-hint"></div>' : ""}</div>`;
   }
-  const none = which === "if" ? `<div class="ru-hint">Every message, with no condition.</div>` : `<div class="ru-hint">No exception.</div>`;
+  const none = which === "if" ? `<div class="ru-hint">No condition yet.</div>` : `<div class="ru-hint">No exception.</div>`;
   const rows = !tree ? `${none}<div class="ru-adds"><a href="#" class="ru-add" data-add="cond">+ ${which === "if" ? "condition" : "exception"}</a></div>`
     : R.flat(tree) ? groupHtml(tree, which)
     : `${outlineHtml(tree)}<div class="ru-line ru-hint">These conditions are grouped: Simple shows them but cannot change them. <button data-mode="advanced">Edit in Advanced</button></div>`;
@@ -684,6 +718,8 @@ function restoreFocus(key) {
   const sec = box.querySelector(`.ru-sec[data-path="${CSS.escape(key.path.split(".")[0])}"]`);
   (el || sec?.querySelector("select, input, textarea, button, a[href]"))?.focus();
 }
+// The rule's editor shown, a message being written put away first, with the keyboard in it.
+async function showRule(fill = false, what = "") { if (await hooks.uncover()) editorFocus(fill, what); }
 // The keyboard in the editor: on its first control the rule still needs (fill), on its name
 // (name), or on its first control.
 function editorFocus(fill = false, what = "") {
@@ -745,10 +781,11 @@ function onEditorClick(e) {
     });
   }
 }
-// Typed text: applied to the editor's copy at once, kept once it rests.
+// Typed text: applied to the editor's copy at once, kept once it rests. A date counts as typed: its
+// year, typed a digit at a time, is a date at each digit.
 function onEditorInput(e) {
   const el = e.target, k = el.dataset.k; if (!k || !st.draft) return;
-  if (el.tagName === "SELECT" || el.type === "checkbox" || el.type === "radio" || el.type === "date") return;
+  if (el.tagName === "SELECT" || el.type === "checkbox" || el.type === "radio") return;
   if (k === "text") { textInput(el); return; }
   apply(el);
   if (el.list?.id?.startsWith("ru-people")) suggest(el);
@@ -758,11 +795,9 @@ function onEditorInput(e) {
 // A choice: applied and kept at once, and the editor drawn again for what it changes.
 function onEditorChange(e) {
   const el = e.target, k = el.dataset.k; if (!k || !st.draft) return;
-  if (!(el.tagName === "SELECT" || el.type === "checkbox" || el.type === "radio" || el.type === "date")) return;
+  if (!(el.tagName === "SELECT" || el.type === "checkbox" || el.type === "radio")) return;
   if (k === "text") return;
-  const before = st.draft.on;
   apply(el);
-  if (k === "do" && R.mailsOut(st.draft) && before && !R.mailsOut(current().rule) && !hooks.confirm(SEND_ON.replace("Switch it on?", "Keep it on?"))) st.draft.on = false;
   commit(true);
 }
 function apply(el) {
@@ -934,10 +969,10 @@ export function onKey(e) {
     case "k": case "ArrowUp": e.preventDefault(); move(-1); return true;
     case "Home": e.preventDefault(); select(0); return true;
     case "End": e.preventDefault(); select(st.list.length - 1); return true;
-    case "Enter": case "o": if (!x && !any) return false; e.preventDefault(); editorFocus(); return true;
+    case "Enter": case "o": if (!x && !any) return false; e.preventDefault(); showRule(); return true;
     case "x": if (st.cursor >= 0) mark(st.list[st.cursor].rule.id); return true;
     case " ": if (!any) return false; e.preventDefault(); act("toggle"); return true;
-    case "F2": if (!any) return false; e.preventDefault(); if (grouped()) hooks.status("one rule is renamed at a time"); else startRename(); return true;
+    case "F2": if (!any) return false; e.preventDefault(); if (grouped()) hooks.status("one rule is renamed at a time"); else showRule(false, "name"); return true;
     case "#": case "Delete": if (!any) return false; e.preventDefault(); act("delete"); return true;
     case "n": { e.preventDefault(); const r = $("ru-new").getBoundingClientRect(); newMenu(r.left, r.bottom); return true; }
   }

@@ -2794,6 +2794,8 @@ const peopleHooks = {
   undoable: pushUndo,
   note: contactsNote,
   rule: people => openRules({ make: rules.fromPeople(people) }),
+  // a person's page shown in the reader's place puts the message being written away, as opening a message does
+  uncover: () => compose.close(true),
 };
 // What Contacts says above its list while the book's first build is under way; "" once it is built.
 // A provider that paces the build (api.LIMITS.scanAfter) takes a long while over it.
@@ -3625,7 +3627,7 @@ function importRules(replace) {
       if (r.entry) pushUndo(r.entry);
       const c = r.counts, said = [[c.added, "added"], [c.changed, "changed"], [c.removed, "removed"]].filter(x => x[0]).map(x => `${x[0].toLocaleString()} ${x[1]}`).join(", ");
       const what = `${replace ? "replaced the rules with" : "merged"} ${named}: ${said || "nothing to change, the rules already say what it says"}`;
-      const extra = [r.off ? `${plural(r.off, "rule")} came in switched off: a folder ${r.off === 1 ? "it names" : "they name"} is not here; choose another and switch ${r.off === 1 ? "it" : "them"} on.` : "",
+      const extra = [r.off ? `${plural(r.off, "rule")} came in switched off: ${r.off === 1 ? "it needs" : "they need"} something fixed first (as a folder not here), which the ! on ${r.off === 1 ? "its row" : "each row"} says; then switch ${r.off === 1 ? "it" : "them"} on.` : "",
         r.sends ? `${plural(r.sends, "rule")} that ${r.sends === 1 ? "forwards or replies came" : "forward or reply came"} in switched off: switch ${r.sends === 1 ? "it" : "them"} on in Rules once ${r.sends === 1 ? "it says" : "they say"} what you want.` : "",
         r.errors.length ? `${plural(r.errors.length, "entry")} could not be read.` : ""].filter(Boolean).join(" ");
       if (extra) notify(`${what[0].toUpperCase()}${what.slice(1)}. ${extra}`, { info: true }); else status(what);
@@ -3690,7 +3692,7 @@ ruleview.init({
   date: fmtDate, trash: TRASH_ICON, folderName, undoable: pushUndo, confirm: text => confirm(text),
   grammar: (anchor, pick) => langHelp("rules", anchor, pick),
   mine: ref => rules.resolve(ref, state.folders), labels: !!api.label,
-  exportRules,
+  exportRules, uncover: () => compose.close(true),
 });
 $("rules-link").onclick = () => openRules();
 // Ctrl+wheel over a contact's recent messages zooms them, not the tab.
@@ -3708,6 +3710,8 @@ compose.init({
   onClose: () => { hideReaderForCompose(false); $("list").focus(); if (folderType(state.byId.get(state.view.folderId)) === "DRAFT") loadList("refresh"); },
   // a discarded draft's rows go at once; the refresh on close ran before the delete
   onDiscarded: ids => { removeLocal(ids); if (folderType(state.byId.get(state.view.folderId)) === "DRAFT") loadList("refresh"); },
+  // Drafts' count follows a draft saved or discarded at once, as a move's counts do; the next poll confirms it
+  draftsChanged: n => { bumpFolder(folderByType("DRAFT")?.id, n, 0); updateFolderCounts(); },
   scheduleSend,
 });
 $("more-btn").onclick = () => loadList("more");

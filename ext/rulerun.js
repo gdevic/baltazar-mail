@@ -140,11 +140,11 @@ export async function remove(ids) {
   return { label: `delete ${named(was)}`, count: was.length, touches: was.map(r => `r:${r.id}`),
     undo: () => setList(l => restore(l, Object.fromEntries(was.map(r => [r.id, r])), before)), redo: () => setList(gone) };
 }
-// Rules switched on or off together; those already so are left as they are. Answers the entry,
-// null when none changed.
+// Rules switched on or off together; those already so are left as they are, and so is a rule that
+// cannot run (only one that can is on). Answers the entry, null when none changed.
 export async function switchOn(ids, on) {
   await load();
-  const want = new Set(ids), was = store.list.filter(r => want.has(r.id) && r.on !== on);
+  const want = new Set(ids), was = store.list.filter(r => want.has(r.id) && r.on !== on && !(on && check(r).problems.length));
   if (!was.length) return null;
   const now = Date.now(), next = Object.fromEntries(was.map(r => [r.id, R.normalize({ ...r, on, changed: now }, opts()).rule]));
   const put = rules => setList(l => l.map(r => rules[r.id] || r));
@@ -188,10 +188,10 @@ export async function exportText(ids = null) {
   return R.fileText(ids ? store.list.filter(r => ids.includes(r.id)) : store.list, { account: hooks.account(), provider: api.PROVIDER?.id || "" });
 }
 // A file read in: merged (the file's rules in place of those with their ids, and added) or in place
-// of the list (replace, refused when a rule in it does not read). A rule whose folders are not
-// found here comes in off, and says why; so does one that forwards or replies, which only the user
-// switches on, unless the same rule is on here already. Answers { counts, errors, off, sends,
-// entry } or { fatal }.
+// of the list (replace, refused when a rule in it does not read). A rule that cannot run here (a
+// folder it names is not found) comes in off, as every such rule is; so does one that forwards or
+// replies, which only the user switches on, unless the same rule is on here already. Answers
+// { counts, errors, off (rules on in the file that cannot run here), sends, entry } or { fatal }.
 export async function importText(text, { replace = false, name = "the file" } = {}) {
   await load();
   const f = R.parseFile(text);
@@ -202,7 +202,7 @@ export async function importText(text, { replace = false, name = "the file" } = 
   let off = 0, sends = 0;
   const incoming = f.rules.map(raw => {
     const { rule, problems } = R.normalize(raw, opts({ sameAccount }));
-    if (rule.on && problems.some(p => p.kind === "folder")) { rule.on = false; off++; }
+    if (raw.on !== false && problems.length) off++;
     else if (rule.on && R.mailsOut(rule) && !store.list.some(r => r.on && r.id === rule.id && R.sameRule({ ...r, made: 0 }, { ...rule, made: 0 }))) { rule.on = false; sends++; }
     return rule;
   });
@@ -228,15 +228,22 @@ export async function using(ids) {
   }
   return names;
 }
-// Folder references follow renames (by id); a folder that is gone leaves its rules not ready. Each
-// rule is brought up to date as it is stored then, so an edit saved meanwhile stays.
+// Folder references follow renames (by id); a folder that is gone switches off the rules that
+// name it, which say so. Each rule is brought up to date as it is stored then, so an edit saved
+// meanwhile stays.
 export async function foldersChanged() {
   await load();
   if (!hooks.folders().length) return;
   const next = store.list.map(r => R.normalize(r, opts()).rule);
-  if (JSON.stringify(next) !== JSON.stringify(store.list)) await setList(l => l.map(r => R.normalize(r, opts()).rule));
-  // what can run has changed with the folders, also where nothing stored has
-  else for (const fn of [...watchers]) { try { fn(); } catch { /* a watcher's own trouble */ } }
+  if (JSON.stringify(next) === JSON.stringify(store.list)) {
+    // what can run has changed with the folders, also where nothing stored has
+    for (const fn of [...watchers]) { try { fn(); } catch { /* a watcher's own trouble */ } }
+    return;
+  }
+  const was = new Set(store.list.filter(r => r.on).map(r => r.id));
+  await setList(l => l.map(r => R.normalize(r, opts()).rule));
+  const off = store.list.filter(r => was.has(r.id) && !r.on);
+  if (off.length) hooks.notify(`${off.length === 1 ? `Rule ${quote(off[0])} was` : `${plural(off.length, "rule")} were`} switched off: ${(check(off[0]).problems[0]?.text || "a folder is gone").split(": ")[0].replace(/^./, c => c.toLowerCase())}. Fix ${off.length === 1 ? "it" : "them"} in Rules and switch ${off.length === 1 ? "it" : "them"} on.`, { info: true, key: "rules-folders" });
 }
 // The rules of another account in this browser are this one's now: folders found by type and
 // path, what the runner kept of the other account forgotten, and the rules that forward or reply

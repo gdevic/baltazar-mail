@@ -139,8 +139,14 @@ const norm = (raw, opts = {}) => R.normalize(raw, { folders: FOLDERS, labels: fa
   check("with no problems", problems, []);
   ok("a bad id is replaced", /^r-[a-z0-9]{8}$/.test(norm({ id: "x" }).rule.id) && norm({ id: "x" }).rule.id !== norm({ id: "x" }).rule.id);
 }
-const problemsOf = (raw, opts) => norm(raw, opts).problems.map(p => p.text);
+// a rule's problems apart from its conditions, which it is given unless it names its own
+const problemsOf = (raw, opts) => norm({ if: "x", ...raw }, opts).problems.map(p => p.text);
 check("a rule doing nothing", problemsOf({ if: "x" }), ["Say what the rule does: add an action"]);
+check("a rule with no condition", [problemsOf({ if: null, then: [{ do: "archive" }] }), problemsOf({ if: "", then: [{ do: "archive" }] })],
+  [["Say which messages it acts on: add a condition"], ["Say which messages it acts on: add a condition"]]);
+check("conditions that do not read are said once", problemsOf({ if: "from:", then: [{ do: "archive" }] }).length, 1);
+check("only a rule that can run is on", [norm({ on: true, if: "x", then: [{ do: "archive" }] }).rule.on, norm({ on: true, then: [{ do: "archive" }] }).rule.on,
+  norm({ on: true, if: "x", then: [{ do: "move" }] }).rule.on], [true, false, false]);
 check("a move with no folder, and one to a folder gone", problemsOf({ then: [{ do: "move" }] }), ["Choose a folder to move to"]);
 check("a folder gone", problemsOf({ when: { arrive: [{ id: "99", path: "Old" }] }, then: [{ do: "move", to: { id: "98", path: "Gone/Away" } }] }), ['The folder "Old" is gone: choose another', 'The folder "Gone/Away" is gone: choose another']);
 check("two filing actions", problemsOf({ then: [{ do: "archive" }, { do: "delete" }] }), ["Two actions file the message (move, archive, delete, spam): keep one"]);
@@ -151,7 +157,7 @@ check("forward and reply checked", problemsOf({ then: [{ do: "forward", to: "ana
 check("forward addresses kept", norm({ then: [{ do: "forward", to: "ana@x.com, Bo <BO@Y.org>, ana@x.com" }] }).rule.then[0], { do: "forward", to: ["ana@x.com", "bo@y.org"], files: true });
 check("a forward's note, kept only when there is one", [norm({ then: [{ do: "forward", to: "ana@x.com", text: "FYI\r\nsee below" }] }).rule.then[0].text, norm({ then: [{ do: "forward", to: "ana@x.com", text: "  " }] }).rule.then[0].text],
   ["FYI\nsee below", undefined]);
-check("a forward with a note, in a sentence", R.sentence(norm({ then: [{ do: "forward", to: "ana@x.com", text: "FYI" }] }).rule), "When you run it, for every message, forward it to ana@x.com with a note.");
+check("a forward with a note, in a sentence", R.sentence(norm({ then: [{ do: "forward", to: "ana@x.com", text: "FYI" }] }).rule), "When you run it, with no condition yet, forward it to ana@x.com with a note.");
 check("no sending from Sent", problemsOf({ when: { arrive: ["sent"] }, then: [{ do: "reply", text: "hi" }] }), ["A rule on Sent cannot forward or reply: all its mail is yours"]);
 check("no moving into Sent", problemsOf({ then: [{ do: "move", to: "Sent" }] }), ["A rule cannot move mail into Sent or Drafts"]);
 check("a bad pattern", problemsOf({ if: { g: "all", kids: [{ f: "subject", op: "re", v: { p: "(a" } }] }, then: [{ do: "archive" }] }).map(t => t.replace(/:.*/, "")), ["/(a/ is not a pattern"]);
@@ -186,7 +192,7 @@ check("an id from another account that names no folder here is not kept", norm({
   check("a rule's folders and whether it watches them", [w({ arrive: ["Inbox"] }).when, w({ arrive: ["Inbox"], manual: true }).when, w({ arrive: [] }).when, w({ arrive: ["Inbox"], manual: "yes" }).when],
     [{ arrive: [{ id: "1", path: "Inbox", type: "INBOX" }] }, { arrive: [{ id: "1", path: "Inbox", type: "INBOX" }], manual: true }, { arrive: [], manual: true }, { arrive: [{ id: "1", path: "Inbox", type: "INBOX" }] }]);
   check("which rules act on new mail", [w({ arrive: ["Inbox"] }), w({ arrive: ["Inbox"], manual: true }), w({ arrive: [] })].map(R.watches), [true, false, false]);
-  check("a rule run only when asked, in a sentence", R.sentence(w({ arrive: ["Inbox", "GitHub"], manual: true })), "When you run it on Inbox and GitHub, for every message, archive it.");
+  check("a rule run only when asked, in a sentence", R.sentence(w({ arrive: ["Inbox", "GitHub"], manual: true })), "When you run it on Inbox and GitHub, with no condition yet, archive it.");
   check("one on Sent cannot send, watching or not", problemsOf({ when: { arrive: ["sent"], manual: true }, then: [{ do: "reply", text: "hi" }] }), ["A rule on Sent cannot forward or reply: all its mail is yours"]);
   check("a rule run only when asked never finds old mail too old", R.onlyOld(w({ arrive: ["Inbox"], manual: true }, { if: "older:30d" }), 14 * 86400e3, new Date(2026, 10, 27).getTime()), false);
 }
@@ -315,11 +321,12 @@ check("the templates in words", R.TEMPLATES.map(t => R.sentence(norm(t.make()).r
   "When new mail arrives in Inbox, if the sender is someone you have written to, star it.",
   "When new mail arrives in Inbox, if the sender is a pinned contact, notify you.",
   "When new mail arrives in Inbox, if the sender is not someone you have written to, move it to a folder you choose.",
-  "When new mail arrives in Inbox, for every message, forward it to addresses you give.",
+  'When new mail arrives in Inbox, if the sender has "", forward it to addresses you give.',
   "When new mail arrives in Inbox, if it is addressed to you, reply with your text, at most once every 4 days to each sender.",
-  "When new mail arrives in Inbox, for every message, do nothing yet.",
+  "When new mail arrives in Inbox, with no condition yet, do nothing yet.",
 ]);
-check("templates that send start off", R.TEMPLATES.filter(t => norm(t.make()).rule.on === false).map(t => t.key), ["forward", "away"]);
+check("templates that send, or are still to be finished, come out off", R.TEMPLATES.filter(t => norm(t.make()).rule.on === false).map(t => t.key), ["from", "list", "screen", "forward", "away", "blank"]);
+check("every template but Blank says which messages", R.TEMPLATES.filter(t => !t.make().if).map(t => t.key), ["blank"]);
 check("a rule from a message of a list", R.fromMessage(row(), { "list-id": ["CI builds <ci.example.org>"] }).if, all({ f: "list", op: "has", v: "ci.example.org" }));
 check("its name", R.fromMessage(row(), { "list-id": ["CI builds <ci.example.org>"] }).name, "CI builds");
 check("a rule from a person's message", R.fromMessage(row({ headers: { ...row().headers, from: [{ name: "Ana", email: "Ana@X.com" }] } }), {}).if, all({ f: "from", op: "is", v: "ana@x.com" }));

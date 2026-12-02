@@ -327,6 +327,8 @@ input.p-name { display: block; box-sizing: border-box; width: calc(100% + 10px);
 .rs.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 45%, var(--bg3)); }
 .rs.on::after { left: calc(100% - 1px - 8 * var(--fu)); background: var(--fg); }
 .rs:focus-visible { outline: 1px solid var(--sel-line); outline-offset: 1px; }
+/* a rule that cannot run yet cannot be switched on: the switch is there, its tooltip says why */
+.rs.na { opacity: .45; cursor: not-allowed; }
 .arow { display: grid; grid-template-columns: calc(58 * var(--fu)) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 2fr); gap: 8px; align-items: center; height: var(--row-h); padding: 0 8px; white-space: nowrap; cursor: pointer; }
 .arow > span { overflow: hidden; text-overflow: ellipsis; }
 .arow .dt { color: var(--fg3); font-family: var(--mono); font-size: calc(11 * var(--fu)); }

@@ -409,7 +409,7 @@ function folderRef(x, opts, say) {
   if (!opts.folders) return ref;
   const f = resolve(ref, opts.folders, opts);
   // an id from another account would name another folder here, so it is not kept
-  if (!f) { say(`The folder "${ref.path || TYPE_WORD[ref.type] || ref.id}" is gone: choose another`, "folder"); return opts.sameAccount ? ref : { ...ref, id: null }; }
+  if (!f) { say(`The folder "${ref.path || TYPE_WORD[ref.type] || ref.id}" is gone: choose another`); return opts.sameAccount ? ref : { ...ref, id: null }; }
   return { id: f.id, path: f.name, type: typeOf(f) };
 }
 const refKey = r => r.id ?? (r.type || r.path.toLowerCase());
@@ -543,13 +543,13 @@ function action(a, opts, say) {
 }
 // A rule made whole and safe from whatever shape it came in (the editor, a file, an assistant):
 // unknown keys dropped, values made what they must be, folders resolved, and each thing that keeps
-// it from running said in words. opts: { folders (the account's, to resolve against; none leaves
-// references as they are), sameAccount, labels (the provider has labels), provider (its name), now }.
+// it from running said in words. A rule with any of those is off: only a rule that can run is on.
+// opts: { folders (the account's, to resolve against; none leaves references as they are),
+// sameAccount, labels (the provider has labels), provider (its name), now }.
 export function normalize(raw, given = {}) {
   const opts = { folders: null, sameAccount: true, labels: false, provider: "This mail service", now: Date.now(), ...given };
   const problems = [];
-  // kind "folder": a folder a rule names is not found (an import switches such a rule off)
-  const sayIn = where => (text, kind) => { if (!problems.some(p => p.text === text)) problems.push(kind ? { where, text, kind } : { where, text }); };
+  const sayIn = where => text => { if (!problems.some(p => p.text === text)) problems.push({ where, text }); };
   raw = raw && typeof raw === "object" ? raw : {};
   const w = raw.when && typeof raw.when === "object" ? raw.when : {};
   const rule = {
@@ -572,10 +572,13 @@ export function normalize(raw, given = {}) {
   rule.if = conditions(raw.if, "if", opts, sayIn("if"), count);
   rule.unless = conditions(raw.unless, "unless", opts, sayIn("unless"), count);
   for (const a of (Array.isArray(raw.then) ? raw.then : []).slice(0, MAX.actions)) { const n = action(a, opts, sayIn("then")); if (n) rule.then.push(n); }
+  // a rule says which messages it acts on: one for all of them names a condition they all meet
+  if (!rule.if && !problems.some(p => p.where === "if")) sayIn("if")("Say which messages it acts on: add a condition");
   const then = sayIn("then");
   if (!rule.then.length) then("Say what the rule does: add an action");
   if (rule.then.filter(a => ACTIONS[a.do].moves).length > 1) then("Two actions file the message (move, archive, delete, spam): keep one");
   if (mailsOut(rule) && rule.when.arrive.some(r => r.type === "SENT")) sayIn("when")("A rule on Sent cannot forward or reply: all its mail is yours");
+  if (problems.length) rule.on = false;
   return { rule, problems };
 }
 
@@ -711,7 +714,7 @@ export function evaluate(n, m, have, ctx, pending = new Set()) {
   } else r = condVerdict(n, m, have, ctx, pending);
   return r === null ? null : (n.not ? !r : r);
 }
-// If and not Except if, as one tree; null for a rule that takes every message.
+// If and not Except if, as one tree; null for a rule with no condition (which does not run).
 function whole(rule) {
   const kids = [];
   if (rule.if) kids.push(rule.if);
@@ -912,7 +915,7 @@ const whenWords = (rule, name) => watches(rule) ? `When new mail arrives in ${an
 // folder (the folder pane's name); plain text, which the page escapes.
 export function sentence(rule, { name = refName } = {}) {
   const acts = rule.then.map(a => actWords(a, name));
-  const s = `${whenWords(rule, name)}, ${rule.if ? `if ${treeWords(rule.if, name)}` : "for every message"}${rule.unless ? `, unless ${treeWords(rule.unless, name)}` : ""}, ${acts.length ? and(acts) : "do nothing yet"}.`;
+  const s = `${whenWords(rule, name)}, ${rule.if ? `if ${treeWords(rule.if, name)}` : "with no condition yet"}${rule.unless ? `, unless ${treeWords(rule.unless, name)}` : ""}, ${acts.length ? and(acts) : "do nothing yet"}.`;
   return rule.stop ? `${s} The rules below do not run on it.` : s;
 }
 // Whether Simple's rows show a part of a rule: one list of conditions, all or any of them.
@@ -999,7 +1002,7 @@ const SHORT = { archive: "archive", delete: "delete", spam: "spam", notify: "not
 export function summary(rule, { name = refName } = {}) {
   const acts = rule.then.map(a => SHORT[a.do] || (a.do === "move" ? `move to ${name(a.to)}` : a.do === "label" ? `label ${name(a.to)}` : a.do === "read" ? (a.value ? "mark read" : "mark unread")
     : a.do === "star" ? (a.value ? "star" : "unstar") : a.do === "forward" ? `forward to ${a.to.join(", ") || "..."}` : "reply"));
-  const ifs = printText(rule.if) || "every message", unless = rule.unless ? ` except ${printText(rule.unless)}` : "";
+  const ifs = printText(rule.if) || "no condition yet", unless = rule.unless ? ` except ${printText(rule.unless)}` : "";
   return `${ifs}${unless} → ${acts.join(", ") || "nothing yet"}`;
 }
 
@@ -1007,7 +1010,8 @@ export function summary(rule, { name = refName } = {}) {
 const INBOX = { type: "INBOX" };
 const one = c => ({ g: "all", kids: [c] });
 // Starting points for New rule: each makes a rule that is complete but for what only the user can
-// say (a folder, an address), so its problems say what to fill in. One that sends starts off.
+// say (a folder, an address, which mail), so its problems say what to fill in. Every rule made
+// starts off: the user switches it on, having read it.
 export const TEMPLATES = [
   { key: "from", label: "Move mail from someone to a folder", make: (who = "") => ({ name: who ? `From ${who}` : "From someone", when: { arrive: [INBOX] }, if: one({ f: "from", op: who.includes("@") ? "is" : "has", v: who }), then: [{ do: "move", to: null }] }) },
   { key: "list", label: "Move mailing lists and newsletters to a folder", make: () => ({ name: "Mailing lists", when: { arrive: [INBOX] }, if: one({ f: "list", op: "exists" }), then: [{ do: "move", to: null }] }) },
@@ -1015,7 +1019,7 @@ export const TEMPLATES = [
   { key: "people", label: "Star mail from people I have written to", make: () => ({ name: "People I write to", when: { arrive: [INBOX] }, if: one({ f: "sender", op: "is", v: "people" }), then: [{ do: "star", value: true }] }) },
   { key: "pinned", label: "Notify me of mail from pinned contacts", make: () => ({ name: "Pinned contacts", when: { arrive: [INBOX] }, if: one({ f: "sender", op: "is", v: "pinned" }), then: [{ do: "notify" }] }) },
   { key: "screen", label: "Screen senders I have never written to", make: () => ({ name: "Screen new senders", when: { arrive: [INBOX] }, if: one({ f: "sender", op: "is", v: "people", not: true }), then: [{ do: "move", to: null }] }) },
-  { key: "forward", label: "Forward mail to another address", make: () => ({ name: "Forward", on: false, when: { arrive: [INBOX] }, if: null, then: [{ do: "forward", to: [], files: true }] }) },
+  { key: "forward", label: "Forward mail to another address", make: () => ({ name: "Forward", on: false, when: { arrive: [INBOX] }, if: one({ f: "from", op: "has", v: "" }), then: [{ do: "forward", to: [], files: true }] }) },
   { key: "away", label: "Reply while I am away", make: () => ({ name: "Away", on: false, when: { arrive: [INBOX] }, if: one({ f: "to", op: "me" }), then: [{ do: "reply", text: "", once: 4 }] }) },
   { key: "blank", label: "Blank rule", make: () => ({ name: "New rule", when: { arrive: [INBOX] }, if: null, then: [] }) },
 ];
@@ -1070,6 +1074,10 @@ export function parseFile(text) {
   if (data.rules.length > MAX.rules) errors.push({ at: MAX.rules + 1, text: `only the first ${MAX.rules} rules are read` });
   return { rules, errors, account: String(data.account || ""), provider: String(data.provider || "") };
 }
+// What a rule does, apart from its name, its switch, when it changed and how the editor shows it:
+// a change to it switches a rule that is on off, for the user (or an assistant) to read it before
+// it is switched on again.
+export const does = r => JSON.stringify([r.when, r.if, r.unless, r.then, r.stop]);
 // A rule's stored form, apart from when it was last changed, for telling a rule a file or an edit
 // gives from the one kept.
 export const sameRule = (a, b) => !!a && !!b && JSON.stringify({ ...a, changed: 0 }) === JSON.stringify({ ...b, changed: 0 });

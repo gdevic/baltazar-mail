@@ -12,7 +12,7 @@ const $ = id => document.getElementById(id);
 const fmt = a => a?.name ? `${a.name} <${a.email}>` : (a?.email || "");
 const fmtList = l => (l || []).map(fmt).join(", ");
 
-let hooks = null;          // { status, notify, clearNotice, folderByType, settings, saveSetting, onClose, onDiscarded(ids), scheduleSend }
+let hooks = null;          // { status, notify, clearNotice, folderByType, settings, saveSetting, onClose, onDiscarded(ids), scheduleSend, draftsChanged(n) (a draft put in Drafts, 1, or taken out, -1, for its count) }
 // Composer problems share one notice, cleared once the message saves, sends or closes.
 const warn = (text, err) => hooks.notify(text, { key: "compose", err, what: "compose" });
 let saveError = null;      // the error of the last failed draft save, for the notice's report
@@ -1240,6 +1240,7 @@ async function saveNow(silent = false, { tick = false } = {}) {
   try { d = collect(false, { chipsOnly: tick }); } catch (e) { if (!silent) warn(e.message); return e.message; }
   if (!d.draftFolderId) { warn("There is no Drafts folder to save the message in."); return "no Drafts folder"; }
   dirty = tick && typingAddress();   // edits made while the save is in flight mark the message again
+  const first = !mine.savedId;        // the first save puts a new draft in Drafts; later ones replace it
   // References to parts of the previous save that the provider refuses or drops: saved again, uploading
   const p = api.saveDraft(d).catch(e => { if (!d.ownRefs) throw e; return { partial: true }; })
     .then(r => r.partial && d.ownRefs ? (forgetStored(mine), api.saveDraft({ ...d, ...uploadAll(mine) })) : r);
@@ -1251,6 +1252,7 @@ async function saveNow(silent = false, { tick = false } = {}) {
     mine.csid = r.message?.csid || mine.csid;
     remember(mine, r.message);
     recordFormat(mine.csid, d.html != null);
+    if (first && mine.savedId) hooks.draftsChanged(1);
     if (draft === mine) { hooks.clearNotice("compose"); hooks.status("draft saved", r.ms); }
     return "";
   } catch (e) {
@@ -1333,6 +1335,7 @@ async function discard() {
   try {
     await api.deleteForever([id]);
     forgetFormat(mine.csid);
+    hooks.draftsChanged(-1);
     hooks.status("draft discarded");
     hooks.onDiscarded([...new Set([id, mine.openedFrom].filter(Boolean))]);
   } catch (e) { warn(`The saved draft could not be deleted: ${e.message}`, e); }

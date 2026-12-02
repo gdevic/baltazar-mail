@@ -7,7 +7,7 @@ Rule
 ├── When ──── In ──── one or more folders
 │        ├─── (•) As new mail arrives
 │        └─── ( ) Only when you run it
-├── If ────── conditions, all or any of them
+├── If ────── one or more conditions, all or any of them
 │        └─── a condition ──── field ──── operator ──── value
 ├── Except if ── conditions, as in If
 ├── Then ──── one or more actions, each with what it needs
@@ -25,6 +25,8 @@ A rule with Sent among its folders cannot forward or reply. A rule set to As new
 ## If and Except if
 
 Each rule is shown in Simple or Advanced, the switch beside If, and keeps the one you chose for it; it applies to If and Except if together.
+
+A rule says which messages it acts on: its If has one condition at least. For every message, give one that every message meets, as Size larger than 0 KB (`larger:0`).
 
 In **Simple**, each condition is a row of three choices: the field, the operator and the value. With two rows or more, **Match all / any of these** says how they combine. Except if is a second list of the same rows: the rule leaves alone a message that meets it.
 
@@ -134,7 +136,11 @@ In Advanced, the system folders are the words `inbox`, `sent`, `drafts`, `archiv
 | Reply with | the reply's text, and how many days at least between replies to one sender (1 to 365, 4 at first) |
 | Notify me | nothing: the message is listed in a green bar at the top of the mail tab |
 
-A rule files a message one way at most: Move to, Archive, Delete and Mark as spam exclude each other. A rule that forwards or replies is switched on only once you say so, sends through the undo-send queue, at most 10 messages an hour and 50 a day, and never replies to a mailing list, automated mail or your own.
+A rule files a message one way at most: Move to, Archive, Delete and Mark as spam exclude each other. A rule that forwards or replies asks before it is switched on, sends through the undo-send queue, at most 10 messages an hour and 50 a day, and never replies to a mailing list, automated mail or your own.
+
+## On and off
+
+Only you switch a rule on, and only once it can run: a rule that still needs something (the **!** on its row says what) cannot be switched on. Every rule starts off, a copy too. A change to what a rule that is on does switches it off, so that you read it before it runs again; a new name, Simple or Advanced, and its place in the list leave it on. A rule whose folder is gone is switched off, and says so.
 
 ## Order
 

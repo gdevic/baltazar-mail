@@ -2879,10 +2879,12 @@ async function plantRules(h, rules, state = null) {
   await h.page.reload();
   await h.page.waitForSelector("#rows .row", { timeout: 15000 });
 }
+// A rule as stored, for every message by default: a condition every message in the mock meets.
+const EVERY = { g: "all", kids: [{ f: "from", op: "has", not: true, v: "nobody@none.invalid" }] };
 const RULE = (id, over = {}) => ({ v: 1, id, name: "Rule " + id, on: true, when: { arrive: [{ id: "1", path: "Inbox", type: "INBOX" }] },
-  if: null, unless: null, then: [{ do: "move", to: { id: "31", path: "Projects", type: null } }], stop: false, made: 1, changed: 1, ...over });
+  if: EVERY, unless: null, then: [{ do: "move", to: { id: "31", path: "Projects", type: null } }], stop: false, made: 1, changed: 1, ...over });
 
-scenario("a rule made from a message waits for its folder, is tested without a change, and runs as one undo entry that Activity strikes out when undone", async (h, expect) => {
+scenario("a rule made from a message waits for its folder, cannot be switched on until then, is tested without a change, and runs as one undo entry that Activity strikes out when undone", async (h, expect) => {
   const { page, calls } = h, r = {};
   // right-click a message › Create rule from message: the sender, and a folder still to choose
   await page.locator("#rows .row").first().click({ button: "right" });
@@ -2897,6 +2899,10 @@ scenario("a rule made from a message waits for its folder, is tested without a c
   await statusSays(page, /cannot run yet/);
   r.refused = await page.locator("#st-msg").textContent();
   page.off("dialog", unexpected);
+  // nor is it switched on: its switch, unavailable but still there to click, says why
+  await page.locator("#ru-rows .rrow .rs").click({ force: true });
+  await statusSays(page, /cannot be switched on/);
+  r.stuck = { status: await page.locator("#st-msg").textContent(), rows: await ruleRows(page), sw: await page.locator("#ru-rows .rrow .rs").evaluate(e => [e.getAttribute("aria-disabled"), e.title]) };
   // the folder chosen, the rule is ready
   await page.locator('#rule button[data-pick="act"]').click();
   await page.locator("#move-list div", { hasText: "Projects" }).first().click();
@@ -2923,7 +2929,9 @@ scenario("a rule made from a message waits for its folder, is tested without a c
   expect(r.made.sentence === "When new mail arrives in Inbox, if it is from s1@x.com, move it to a folder you choose." && r.made.rows.length === 1 && r.made.rows[0][1] && /Choose a folder/.test(r.made.rows[0][2]) &&
     /^Undo: make rule "Sender 1" \(z\)$/.test(r.made.undo) && /Choose a folder to move to/.test(r.made.problems) && r.made.focus === "act", "the rule is made from the sender, and says what it still needs, with the keyboard on it: " + JSON.stringify(r.made));
   expect(/cannot run yet: choose a folder to move to/i.test(r.refused) && !r.unexpected, "a rule that cannot run is not run: " + JSON.stringify([r.refused, r.unexpected]));
-  expect(r.ready.sentence === "When new mail arrives in Inbox, if it is from s1@x.com, move it to Projects." && !r.ready.rows[0][1] && /^Undo: change rule "Sender 1" \(z\)$/.test(r.ready.undo), "with its folder it is ready: " + JSON.stringify(r.ready));
+  expect(r.stuck.status === "Sender 1 cannot be switched on: choose a folder to move to" && r.stuck.rows[0][1] && JSON.stringify(r.stuck.sw) === '["true","Cannot be switched on: Choose a folder to move to"]',
+    "its switch does not switch it on, and says why: " + JSON.stringify(r.stuck));
+  expect(r.ready.sentence === "When new mail arrives in Inbox, if it is from s1@x.com, move it to Projects." && r.ready.rows[0][1] && !r.ready.rows[0][2] && /^Undo: change rule "Sender 1" \(z\)$/.test(r.ready.undo), "with its folder it can run, and stays off for the user to switch on: " + JSON.stringify(r.ready));
   expect(/^1 message of the 8 messages in Inbox matches\.$/i.test(r.tested.said) && r.tested.rows === 1 && r.tested.moved === 0, "Test lists the match and changes nothing: " + JSON.stringify(r.tested));
   expect(/^Run "Sender 1" on Inbox now\?\n\nIt would move 1 message to Projects\.$/.test(r.ran.asked) && r.ran.moved === 1 && /MSG1_1/.test(r.ran.call) && /^Undo: rule "Sender 1": "Subject 1-1" from Sender 1: move to Projects \(z\)$/.test(r.ran.undo),
     "Run now asks with what it would do, and is one undo entry: " + JSON.stringify(r.ran));
@@ -3086,7 +3094,7 @@ scenario("rules are exported to a file, merged into the list and put in its plac
 
 scenario("an away reply goes once to each sender, never to a mailing list, and waits like the user's own sends", async (h, expect) => {
   const { page, calls } = h, r = {};
-  await plantRules(h, [RULE("r-away", { name: "Away", if: null, then: [{ do: "reply", text: "I am away until Monday.", once: 4 }] })]);
+  await plantRules(h, [RULE("r-away", { name: "Away", then: [{ do: "reply", text: "I am away until Monday.", once: 4 }] })]);
   await until(page, () => chrome.storage.local.get("ruleState").then(s => !!s.ruleState?.watch?.["1"]), 8000);
   const now = Math.floor(Date.now() / 1000);
   const mk = (i, from, subject) => ({ ...msg(i, "1"), id: `MSG1_${i}`, headers: { ...msg(i, "1").headers, subject, from: [{ name: from, email: from }], date: String(now - (60 - i)) } });
@@ -3164,6 +3172,84 @@ scenario("keys in Rules: n makes a rule, Space switches it, Alt+arrows order the
   expect(JSON.stringify(r.moved.rows) === '["Beta","Alpha"]' && r.moved.undo === 'Undo: move rule "Beta" up (z)', "Alt+↑ moves it up: " + JSON.stringify(r.moved));
   expect(JSON.stringify(r.deleted) === '["Alpha"]' && JSON.stringify(r.back) === '["Beta","Alpha"]', "Del deletes and z brings it back in its place: " + JSON.stringify([r.deleted, r.back]));
   expect(r.left, "Esc leaves Rules: " + JSON.stringify(r.left));
+}, { settings: { pollSec: 600 } });
+
+scenario("a change to a rule that is on switches it off at once and says so, and z brings it back on; one that cannot run cannot be switched on; a new name leaves it on", async (h, expect) => {
+  const { page } = h, r = {};
+  await plantRules(h, [RULE("r-aaaa", { name: "Alpha", if: { g: "all", kids: [{ f: "subject", op: "has", v: "invoice" }] } })]);
+  await page.locator("#list").focus(); await page.keyboard.press("g"); await page.keyboard.press("r");
+  await page.waitForSelector("#rule .ru-card");
+  const head = () => page.locator("#rule .ru-on").evaluate(e => [e.textContent, e.querySelector(".rs").classList.contains("na"), e.title]);
+  const said = () => page.locator("#st-msg").textContent();
+  // a new name changes nothing the rule does
+  await page.locator("#list").focus(); await page.keyboard.press("F2");
+  await page.keyboard.type("Invoices"); await page.keyboard.press("Enter");
+  await statusSays(page, /^renamed to Invoices/); await page.waitForTimeout(300);
+  r.renamed = { rows: await ruleRows(page), head: await head() };
+  // one letter typed in a condition's value switches it off at once
+  await page.locator("#rule .ru-cond input.ru-v").click(); await page.keyboard.press("End"); await page.keyboard.type("s");
+  await statusSays(page, /switched off/);
+  r.typed = { rows: await ruleRows(page), head: await head(), status: await said(), undo: await undoTip(page) };
+  // z brings it back as it was, on
+  await page.locator("#list").focus(); await page.keyboard.press("z");
+  await statusSays(page, /^undone: change rule/); await page.waitForTimeout(400);
+  r.undone = { rows: await ruleRows(page), head: await head(), sentence: await sentence(page) };
+  // another field chosen leaves the value empty: off, and the switch says why it cannot be switched on
+  await page.locator('#rule .ru-cond select[data-k="f"]').selectOption("from");
+  await statusSays(page, /switched off/); await page.waitForTimeout(300);
+  r.chosen = { rows: await ruleRows(page), head: await head(), row: await page.locator("#ru-rows .rrow .rs").getAttribute("aria-disabled") };
+  await page.locator("#rule .ru-on").click();
+  await statusSays(page, /cannot be switched on/);
+  r.clicked = { status: await said(), rows: await ruleRows(page) };
+  await page.locator("#list").focus(); await page.keyboard.press(" ");
+  await page.waitForTimeout(300);
+  r.space = { status: await said(), rows: await ruleRows(page) };
+  expect(JSON.stringify(r.renamed.rows) === '[["Invoices",false,""]]' && r.renamed.head[0] === "On", "a new name leaves the rule on: " + JSON.stringify(r.renamed));
+  expect(JSON.stringify(r.typed.rows) === '[["Invoices",true,""]]' && JSON.stringify(r.typed.head) === '["Off",false,"Switch on (Space)"]' &&
+    r.typed.status === "Invoices switched off: switch it on when it says what you want" && r.typed.undo === 'Undo: change rule "Invoices" and switch it off (z)',
+    "the first letter typed switches it off, and says so: " + JSON.stringify(r.typed));
+  expect(JSON.stringify(r.undone.rows) === '[["Invoices",false,""]]' && r.undone.head[0] === "On" && /subject has "invoice",/.test(r.undone.sentence), "z brings back the rule as it was, on: " + JSON.stringify(r.undone));
+  expect(JSON.stringify(r.chosen.rows) === '[["Invoices",true,"Give a value for From"]]' && JSON.stringify(r.chosen.head) === '["Off",true,"Cannot be switched on: Give a value for From"]' && r.chosen.row === "true",
+    "a rule that cannot run shows its switch unavailable, with why: " + JSON.stringify(r.chosen));
+  expect(r.clicked.status === "Invoices cannot be switched on: give a value for From" && r.clicked.rows[0][1] && r.space.status === r.clicked.status && r.space.rows[0][1],
+    "clicking its switch, or Space, says why and leaves it off: " + JSON.stringify([r.clicked, r.space]));
+}, { settings: { pollSec: 600 } });
+
+scenario("showing a contact or a rule puts away the message being written, as opening a message does, Drafts counting it at once; switching or marking a rule leaves it", async (h, expect) => {
+  const { page, calls } = h, r = {};
+  await plantRules(h, [RULE("r-aaaa", { name: "Alpha" }), RULE("r-bbbb", { name: "Beta" })]);
+  await page.waitForFunction(() => /^Contacts:/.test(document.getElementById("st-msg").textContent), null, { timeout: 15000 }).catch(() => {});   // the book is built
+  const writing = () => page.locator("#compose").isVisible();
+  const lastSaved = () => msgOf(saves(calls).at(-1))?.message?.headers?.subject;
+  const drafts = async () => Number(await page.locator("#folder-list .folder", { hasText: "Draft" }).first().locator(".ct").textContent() || 0);
+  const draftsBefore = await drafts();
+  // Contacts opened while writing keeps the message; a click on a person shows their page
+  await newMessage(page, { subject: "First thought", text: "half done" });
+  await page.locator("#contacts-link").click();
+  await page.waitForSelector("#app.contacts-view #p-rows .prow", { timeout: 5000 }).catch(() => {});
+  r.contacts = { writing: await writing() };
+  await page.locator("#p-rows .prow").first().locator(".pm").click();
+  await composerHidden(page);
+  Object.assign(r.contacts, { after: await writing(), status: await page.locator("#st-msg").textContent(), saved: lastSaved(), page: await page.locator("#person").isVisible(), drafts: await drafts() - draftsBefore });
+  // Rules opened while writing keeps it too, and so do a rule's switch, marking and its handle
+  await page.locator("#compose-btn").click(); await page.waitForSelector("#compose:not(.hidden)");
+  await page.fill("#c-subject", "Second thought"); await page.locator("#c-editor").focus(); await page.keyboard.type("more");
+  await page.locator("#rules-link").click();
+  await page.waitForSelector("#ru-rows .rrow");
+  r.rules = { writing: await writing() };
+  await page.locator('#ru-rows .rrow[data-id="r-bbbb"] .rs').click(); await page.waitForTimeout(400);
+  await page.locator('#ru-rows .rrow[data-id="r-aaaa"] .rn').click({ modifiers: ["Control"] }); await page.waitForTimeout(300);
+  await page.locator('#ru-rows .rrow[data-id="r-aaaa"] .rh').click(); await page.waitForTimeout(300);
+  Object.assign(r.rules, { kept: await writing(), rows: await ruleRows(page) });
+  // a click on a rule shows it, the message saved to Drafts first
+  await page.locator('#ru-rows .rrow[data-id="r-bbbb"] .rn').click();
+  await composerHidden(page);
+  Object.assign(r.rules, { after: await writing(), status: await page.locator("#st-msg").textContent(), saved: lastSaved(), shown: await page.locator("#rule .ru-name").textContent().catch(() => ""), drafts: await drafts() - draftsBefore });
+  expect(r.contacts.writing && !r.contacts.after && r.contacts.status === "message saved to Drafts" && r.contacts.saved === "First thought" && r.contacts.page && r.contacts.drafts === 1,
+    "a click on a person puts the message away to Drafts and shows their page: " + JSON.stringify(r.contacts));
+  expect(r.rules.writing && r.rules.kept && JSON.stringify(r.rules.rows.map(x => x[1])) === "[false,true]", "the switch, marking and the handle leave the message: " + JSON.stringify(r.rules));
+  expect(!r.rules.after && r.rules.status === "message saved to Drafts" && r.rules.saved === "Second thought" && r.rules.shown === "Beta" && r.rules.drafts === 2,
+    "a click on a rule puts the message away to Drafts and shows the rule: " + JSON.stringify(r.rules));
 }, { settings: { pollSec: 600 } });
 
 scenario("a rule whose folder is gone does not run, and says why; deleting a folder names the rules that use it", async (h, expect) => {

@@ -1,7 +1,8 @@
 // Golden values for the rules runner (ext/rulerun.js) over a mailbox held in memory: new mail found
 // once and only once (the first bookmark of a folder, mail a run could not check, mail filed by
 // hand or by a rule), sender: conditions before Contacts is built, the folders after one that
-// failed, rules from a file or another account that forward or reply coming in off, a cancelled
+// failed, rules that cannot run kept off (a folder gone switching them off), rules from a file or
+// another account that forward or reply coming in off, a cancelled
 // rule send giving its place back, Run now and Test on a rule with no folder, a rule run only when
 // asked left out of new mail and run on its folders, and whose a run's undo entry is. The adapter, Contacts and the composer are stand-ins
 // (tools/fixtures/rulerun-stubs.mjs), put in place of the modules rulerun.js imports.
@@ -64,6 +65,8 @@ async function fresh({ account = "me@y.com" } = {}) {
   return { run, did, hooks, use: a => { account = a; } };
 }
 const STAR = { name: "Boss", when: { arrive: [INBOX] }, if: "from:boss@y.com", then: [{ do: "star", value: true }] };
+// a condition every message here meets, for a rule meant for all of them
+const EVERY = "-from:nobody@none.invalid";
 
 // ---------- new mail ----------
 {
@@ -132,7 +135,7 @@ const STAR = { name: "Boss", when: { arrive: [INBOX] }, if: "from:boss@y.com", t
   box.folders["1"] = [msg("old", HOUR)];
   box.folders["2"] = [msg("oldb", HOUR)];
   await run.save({ ...STAR, if: "from:boss@y.com", then: [{ do: "move", to: BOSS }] });
-  await run.save({ name: "Boss mail", when: { arrive: [BOSS] }, if: null, then: [{ do: "star", value: true }] });
+  await run.save({ name: "Boss mail", when: { arrive: [BOSS] }, if: EVERY, then: [{ do: "star", value: true }] });
   await run.start(); await settle();
   box.folders["1"].push(msg("b1", MIN, "boss@y.com"));
   run.changed("1"); await run.arrived(); await settle();
@@ -148,7 +151,7 @@ const STAR = { name: "Boss", when: { arrive: [INBOX] }, if: "from:boss@y.com", t
   box.folders["1"] = [msg("old", HOUR)];
   box.folders["2"] = [msg("oldb", HOUR)];
   await run.save({ ...STAR, if: "list:*" });
-  await run.save({ name: "Boss", when: { arrive: [BOSS] }, if: null, then: [{ do: "star", value: true }] });
+  await run.save({ name: "Boss", when: { arrive: [BOSS] }, if: EVERY, then: [{ do: "star", value: true }] });
   await run.start(); await settle();
   box.folders["1"].push(msg("bad", MIN));
   box.hdrs = new Proxy({}, { get: (t, id) => { if (id === "bad") throw new Error("the service refused it"); return undefined; } });
@@ -157,10 +160,23 @@ const STAR = { name: "Boss", when: { arrive: [INBOX] }, if: "from:boss@y.com", t
   check("a folder whose check fails leaves the folders after it checked", did.star, ["good"]);
 }
 
+// ---------- what keeps a rule off ----------
+{
+  const { run, did, hooks } = await fresh();
+  const { rule } = await run.save({ ...STAR, on: true, then: [{ do: "move", to: BOSS }] });
+  const { rule: bad } = await run.save({ name: "Unfinished", on: true, when: { arrive: [INBOX] }, if: "list:*", then: [{ do: "move", to: null }] });
+  check("a rule that cannot run is kept off", [rule.on, bad.on], [true, false]);
+  check("and is not switched on", [await run.switchOn([bad.id], true), (await run.list()).map(x => x.rule.on)], [null, [true, false]]);
+  hooks.folders = () => FOLDERS.filter(f => f.id !== "2");
+  await run.foldersChanged();
+  check("a folder gone switches off the rules that name it, and says so", [(await run.list()).map(x => x.rule.on), did.notes],
+    [[false, false], ['Rule "Boss" was switched off: the folder "Boss" is gone. Fix it in Rules and switch it on.']]);
+}
+
 // ---------- rules that send ----------
 {
   const { run } = await fresh();
-  const fwd = { id: "r-fwd00001", name: "Forward", on: true, when: { arrive: [INBOX] }, if: null, then: [{ do: "forward", to: ["x@outside.com"], files: true }] };
+  const fwd = { id: "r-fwd00001", name: "Forward", on: true, when: { arrive: [INBOX] }, if: EVERY, then: [{ do: "forward", to: ["x@outside.com"], files: true }] };
   const file = JSON.stringify({ format: "baltazar-mail-rules", version: 1, account: "me@y.com", rules: [fwd, { ...fwd, id: "r-fwd00002", name: "Again" }] });
   const r = await run.importText(file);
   check("a rule from a file that forwards comes in off", [r.sends, (await run.list()).map(x => x.rule.on)], [2, [false, false]]);
@@ -173,12 +189,12 @@ const STAR = { name: "Boss", when: { arrive: [INBOX] }, if: "from:boss@y.com", t
   const file = JSON.stringify({ format: "baltazar-mail-rules", version: 1, account: "other@y.com", rules: [{ id: "r-move0001", name: "To Receipts", when: { arrive: [INBOX] }, if: "from:shop", then: [{ do: "move", to: { id: "2", path: "Receipts" } }] }] });
   await run.importText(file);
   const [x] = await run.list();
-  check("a folder id from another account is not kept", [x.rule.then[0].to.id, x.rule.on, x.problems.map(p => p.kind)], [null, false, ["folder"]]);
+  check("a folder id from another account is not kept", [x.rule.then[0].to.id, x.rule.on, x.problems.map(p => p.text)], [null, false, ['The folder "Receipts" is gone: choose another']]);
 }
 {
   const { run, did, use } = await fresh();
   await run.start(); await settle();
-  await run.save({ name: "Forward", when: { arrive: [INBOX] }, if: null, then: [{ do: "forward", to: ["x@outside.com"], files: true }] });
+  await run.save({ name: "Forward", when: { arrive: [INBOX] }, if: EVERY, then: [{ do: "forward", to: ["x@outside.com"], files: true }] });
   await run.switchOn([(await run.list())[0].rule.id], true);
   use("other@y.com");
   await run.useAccount("other@y.com");
@@ -187,7 +203,7 @@ const STAR = { name: "Boss", when: { arrive: [INBOX] }, if: "from:boss@y.com", t
 {
   const { run, did } = await fresh();
   box.folders["1"] = [msg("old", HOUR)];
-  await run.save({ name: "Away", when: { arrive: [INBOX] }, if: null, then: [{ do: "reply", text: "Away.", once: 4 }] });
+  await run.save({ name: "Away", when: { arrive: [INBOX] }, if: EVERY, then: [{ do: "reply", text: "Away.", once: 4 }] });
   await run.switchOn([(await run.list())[0].rule.id], true);
   await run.start(); await settle();
   box.folders["1"].push(msg("q1", MIN, "ana@z.com"));
