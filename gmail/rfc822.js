@@ -49,14 +49,19 @@ function encodedWords(s, lead = 1) {
   return chunks.map(c => `=?utf-8?B?${base64(Uint8Array.from(c))}?=`).join(`${CRLF} `);
 }
 // ASCII header text folded at its spaces to keep lines short (RFC 5322 asks for 78 at most);
-// a word longer than a line goes whole.
+// a word longer than a line goes whole. A fold goes before the spaces that come ahead of a word,
+// so they start the next line with it: no line is white space alone, which is not allowed, and
+// unfolding, which removes only the CRLF, gives the text back unchanged.
 function foldText(s, lead) {
-  let out = "", line = lead;
-  for (const word of s.split(" ")) {
-    if (line > lead && line + 1 + word.length > 78) { out += `${CRLF} ${word}`; line = 1 + word.length; }
-    else { out += (line > lead ? " " : "") + word; line += (line > lead ? 1 : 0) + word.length; }
+  const [head, ...words] = s.split(" ");
+  let out = head, line = lead + head.length, gap = "";
+  for (const word of words) {
+    gap += " ";
+    if (!word) continue;
+    if (line + gap.length + word.length > 78) { out += CRLF; line = 0; }
+    out += gap + word; line += gap.length + word.length; gap = "";
   }
-  return out;
+  return out + gap;
 }
 const headerText = (s, lead) => ASCII.test(s) ? foldText(s, lead) : encodedWords(s, lead);
 

@@ -78,6 +78,21 @@ const headersOf = raw => { const h = {}; for (const line of text(raw).split("\r\
   ok(!lines.some(l => l.length > 78) && !lines.some(l => /=\?/.test(l) && l.length > 76) && parts.some(p => p.filename === name) && /filename\*1\*=/.test(text(raw)) && /type="text\/html"/.test(text(raw)),
     "short header lines, the name read back, multipart/related names its type: " + JSON.stringify(lines.filter(l => l.length > 76).map(l => l.length)));
 }
+// an ASCII subject is folded at its spaces and unfolds, by removing only the CRLF, to itself:
+// short words right after a fold, spaces in a row or at the end, a word longer than a line
+{
+  const subjects = ["Re: Notes from the quarterly planning session on Thursday, moved to a new room in B wing", "ab cd ef ".repeat(20).trim(),
+    "Two  spaces  between  the  words  of  a  subject  long  enough  to  fold  more  than  once  over  here  ", "See " + "y".repeat(100) + " and then a few more words after the long one so that it folds again"];
+  for (const subject of subjects) {
+    const lines = text(await build({ from: { email: "me@x.com" }, to: [{ email: "a@x.com" }], subject, text: "" })).split("\r\n\r\n")[0].split("\r\n");
+    const i = lines.findIndex(l => l.startsWith("Subject: "));
+    let j = i + 1;
+    while (j < lines.length && /^[ \t]/.test(lines[j])) j++;
+    const folded = lines.slice(i, j);
+    ok(folded.length > 1 && folded.join("").slice(9) === subject && folded.every(l => l.trimEnd().length <= 78 || !l.replace(/^Subject: /, "").trim().includes(" ")) && !folded.slice(1).some(l => !l.trim()),
+      "an ASCII subject folds and unfolds to itself: " + JSON.stringify(folded));
+  }
+}
 // an address is written only when it is one address
 {
   const refused = async m => { try { await build({ from: { email: "me@x.com" }, subject: "s", text: "", ...m }); return ""; } catch (e) { return e.message; } };
