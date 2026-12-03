@@ -45,6 +45,7 @@ const { FX } = require("./gmail-mock.js");
   await consoleTab.close(); await page.bringToFront();
   // on to the paste step: keys typed into the box are not shortcuts, and each wrong value says why
   await page.locator(".g-step.now .g-next").click();
+  await page.waitForSelector('.g-step.now[data-step="paste"]', { timeout: 5000 });
   results.pasteStep = await guideState();
   await page.locator("#g-paste-in").focus();
   await page.keyboard.type("c,?t");
