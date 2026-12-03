@@ -556,6 +556,21 @@ const { FX } = require("./gmail-mock.js");
     f.saved = await page.evaluate(async () => Object.values((await chrome.storage.local.get("folderFiles")).folderFiles || {}).map(a => Object.keys(a)));
   }
 
+  // marked unread in Inbox, a message that Projects labels too is unread there as well, as Gmail
+  // counts it, so the next check of the mail does not take it for new mail in Projects
+  {
+    gmail.addMessage({ id: "lab1", labels: ["INBOX", "Label_1"], subject: "Labelled", from: "\"Agent\" <agent@x.com>", cc: "", html: "<p>Filed.</p>", inline: [], date: Math.floor(Date.now() / 1000) });
+    await page.locator("#folder-list .folder", { hasText: "Inbox" }).first().click();
+    const row = page.locator("#rows .row", { hasText: "Labelled" }).first();
+    await row.waitFor({ timeout: 8000 }).catch(() => {});
+    await row.click({ modifiers: ["Control"] });
+    await page.locator("#list").focus(); await page.keyboard.press("u");
+    await page.waitForFunction(() => /^marked 1 message unread/.test(document.getElementById("st-msg").textContent), null, { timeout: 8000 }).catch(() => {});
+    const marked = gmail.messages.get("lab1").labelIds.includes("UNREAD");
+    await page.waitForTimeout(6500);   // a check of the mail, every 5 s here
+    results.labelled = { marked, dots: await page.locator("#folder-list .folder").evaluateAll(els => els.filter(e => e.classList.contains("fresh")).map(e => e.querySelector(".nm").textContent)) };
+  }
+
   // sign out: asked first, and Cancel changes nothing; once confirmed the token is revoked and
   // forgotten, and the sign-in page comes back
   await page.locator("#list").focus(); await page.keyboard.press(",");
@@ -676,6 +691,7 @@ const { FX } = require("./gmail-mock.js");
     "a folder's attachments are listed from its search rows, each named with its subfolder, also one whose message is in Inbox too: " + JSON.stringify(fl));
   expect(fl.subject === "Subject v-3" && fl.viewer.name === "report.pdf" && /2 of 9/.test(fl.viewer.meta) && fl.viewer.fetched && !fl.off.pane && fl.off.title === "Travel",
     "a file's message on a click, its preview, and Esc back to the folder's messages: " + JSON.stringify([fl.subject, fl.viewer, fl.off]));
+  expect(results.labelled.marked && !results.labelled.dots.length, "a message marked unread in Inbox is not new mail in its label: " + JSON.stringify(results.labelled));
   expect(JSON.stringify(fl.saved) === '[["Label_4"]]' && JSON.stringify(results.signOut.files) === "{}",
     "the folder keeps its Subfolders choice until the account is signed out: " + JSON.stringify([fl.saved, results.signOut.files]));
   const sk = results.signOutDeclined;

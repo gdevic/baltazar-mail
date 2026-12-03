@@ -3289,6 +3289,48 @@ scenario("showing a contact or a rule puts away the message being written, as op
     "a click on a rule puts the message away to Drafts and shows the rule: " + JSON.stringify(r.rules));
 }, { settings: { pollSec: 600 } });
 
+scenario("the user's own changes are not taken for new mail: an undone delete, and a move made while a check is out", async (h, expect) => {
+  const { page, folders } = h;
+  const inbox = folders.find(f => f.id === "1"), trash = folders.find(f => f.id === "4"), projects = folders.find(f => f.id === "31");
+  const dots = () => page.locator("#folder-list .folder").evaluateAll(els => els.filter(e => e.classList.contains("fresh")).map(e => e.querySelector(".nm").textContent));
+  // what the mail service counts once n unread messages went from one folder to another
+  const shift = (from, to, n = 1) => { from.unread -= n; from.total -= n; to.unread += n; to.total += n; };
+  // an unread message deleted, Trash opened, and the delete undone: Inbox's unread is as it was
+  await page.locator("#rows .row.unread").first().click({ modifiers: ["Control"] });
+  await page.locator("#list").focus(); await page.keyboard.press("Delete");
+  await page.waitForFunction(() => /^deleted 1 message/.test(document.getElementById("st-msg").textContent), null, { timeout: 8000 }).catch(() => {});
+  shift(inbox, trash);
+  await folder(page, "Trash");
+  shift(trash, inbox);
+  await page.locator("#list").focus(); await page.keyboard.press("z");
+  await page.waitForFunction(() => /^undone/.test(document.getElementById("st-msg").textContent), null, { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(800);
+  const undone = await dots();
+  // a check whose folder answer is held while an unread message moves to Projects, then the next
+  // check: the held answer, asked for before the move, does not take the move's counts back
+  await folder(page, "Inbox");
+  let held = null, release;
+  const out = new Promise(done => { release = done; });
+  h.mock.handler = async ({ name, top }) => {
+    if (name !== "mailbox.sync" || held) return;
+    held = folders.map(f => ({ ...f }));
+    await out;
+    return { responses: [{ id: top.id, httpCode: 200, response: { result: { folders: held, accounts: [] } } }] };
+  };
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  for (let i = 0; i < 50 && !held; i++) await page.waitForTimeout(100);
+  await page.locator("#rows .row.unread").first().click({ modifiers: ["Control"] });
+  await page.locator("#list").focus(); await page.keyboard.press("v"); await page.keyboard.type("Projects"); await page.keyboard.press("Enter");
+  await page.waitForFunction(() => /^moved 1 message/.test(document.getElementById("st-msg").textContent), null, { timeout: 8000 }).catch(() => {});
+  shift(inbox, projects);
+  release();
+  await page.waitForTimeout(3500);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.waitForTimeout(1500);
+  const moved = await dots();
+  expect(!undone.length && held && !moved.length, "no folder is dotted: " + JSON.stringify({ undone, held: !!held, moved }));
+}, { settings: { markReadSec: null } });
+
 scenario("new mail dots the folder it came to while that folder is not in front (a closed parent for a folder inside) and the tab's icon; opening the folder clears it, and a reload keeps it", async (h, expect) => {
   const { page, folders } = h, r = {};
   const dots = () => page.locator("#folder-list .folder").evaluateAll(els => els.filter(e => e.classList.contains("fresh")).map(e => [e.querySelector(".nm").textContent, e.querySelector(".nd").title]));

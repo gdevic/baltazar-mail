@@ -796,8 +796,13 @@ async function actOnChanges() {
 }
 
 let lastFoldersShown = "", lastTree = "", lastStarredCount = 0;
-async function loadFolders(silent = false) {
+async function loadFolders(silent = false, { poll = false } = {}) {
+  const asked = acted;
   const r = await api.folders();
+  // A poll's answer asked for before an action began knows nothing of the counts the action
+  // changed, and would take them back, so that the next poll took them for new mail: it is passed
+  // over whole, and the next poll sees all that changed.
+  if (poll && asked !== acted && state.folders.length) return [];
   // the counts on screen: the last answer's, or what an action has made them since (bumpFolder);
   // at the first check, those kept from the last session, for the mail that came meanwhile
   const onScreen = new Map(state.folders.map(f => [f.id, `${f.total}/${f.unread}`]));
@@ -1981,10 +1986,7 @@ function applyFlags(ids, flags) {
     m.flags = { ...(m.flags || {}), ...flags };
     const el = rowEl(i);
     if (el) { el.classList.toggle("unread", !m.flags.read); paintFlags(el, m); }
-    if ("read" in flags && wasUnread !== !m.flags.read) {
-      const f = state.byId.get(m.folder?.id);
-      if (f) f.unread = Math.max(0, (f.unread || 0) + (m.flags.read ? -1 : 1));
-    }
+    if ("read" in flags && wasUnread !== !m.flags.read) for (const id of countedIn(m)) bumpFolder(id, 0, m.flags.read ? -1 : 1);
   });
   updateFolderCounts(); updateToolbar();
 }
@@ -2019,17 +2021,21 @@ function bumpFolder(id, dTotal, dUnread) {
   f.total = Math.max(0, (f.total || 0) + dTotal);
   f.unread = Math.max(0, (f.unread || 0) + dUnread);
 }
+// The folders whose unread count holds a message: its own, and every label of it that the folder
+// pane lists, since Gmail counts unread mail by label (a Yahoo row has no labels).
+const countedIn = m => [...new Set([m.folder?.id, ...(m.labelIds || [])])].filter(id => state.byId.has(id));
 
 // ---------- serialisation ----------
 // All mutations, undo and redo run one at a time; repeats while busy are dropped, not queued, and
 // the status line says what the one that runs is waiting for, where the adapter tells (waitNote).
 // Each one makes list loads already in flight stale, so they cannot undo its changes; a folder's
 // first page among them is loaded again afterwards, or the folder would stay empty.
-let busy = false;
+// acted counts the actions begun, so that a poll can tell a folder answer asked for before one.
+let busy = false, acted = 0;
 async function run(fn) {
   if (busy) { const why = waitNote(true); status(why ? `busy: ${why}` : "busy, try again in a moment"); return; }
   const firstPage = state.loading;
-  busy = true; ++state.listToken; updateToolbar();
+  busy = true; ++acted; ++state.listToken; updateToolbar();
   const refreshing = state.refreshing;       // a refresh in flight, which this makes stale
   state.refreshing = null;
   try { await fn(); } finally {
@@ -2269,8 +2275,14 @@ async function setFlagRows(given, flag, value) {
   const rows = current(given), before = rows.filter(m => m.flags).map(m => [!!m.flags[flag], m.id]);
   const r = await change(rows.map(m => m.id), value);
   const okSet = new Set(r.ok), done = rows.filter(m => okSet.has(m.id));
-  // a message outside the list: its folder's unread count, which applyFlags keeps for the list's rows
-  if (isRead) for (const m of done) if (m.flags && !inList(m.id) && !!m.flags.read !== value) bumpFolder(m.folder?.id, 0, value ? -1 : 1);
+  // The unread counts a change from read state from to read state to makes, now and on an undo or
+  // redo: applyFlags keeps them for the list's rows, and here for a message outside the list.
+  const recount = (ids, to, from) => {
+    if (!isRead) return;
+    if (to !== from) for (const m of done) if (m.flags && ids.includes(m.id) && !inList(m.id)) for (const f of countedIn(m)) bumpFolder(f, 0, to ? -1 : 1);
+    applyFlags(ids, { read: to });
+  };
+  if (isRead) for (const [on, g] of groupBy(before.filter(([, id]) => okSet.has(id)))) recount(g, value, on);
   applyFlags(r.ok, { [flag]: value });
   if (!isRead) refreshStarredCount();
   else for (const id of r.ok) if (value) keptUnread.delete(id); else keptUnread.add(id);
@@ -2282,11 +2294,16 @@ async function setFlagRows(given, flag, value) {
     about: (verb, tail = "") => aboutMessages(named, r.ok.length, verb, tail),
     undo: async () => {
       const out = [];
-      for (const [on, g] of groupBy(before.filter(([, id]) => okSet.has(id)))) out.push(await change(g, on));
+      for (const [on, g] of groupBy(before.filter(([, id]) => okSet.has(id)))) { const res = await change(g, on); out.push(res); recount(res.ok, on, value); }
       note(id => was.has(id) ? was.get(id) : value);
       return out;
     },
-    redo: async () => { const out = await change(r.ok, value); note(() => value); return out; } };
+    redo: async () => {
+      const out = await change(r.ok, value), again = new Set(out.ok);
+      for (const [on, g] of groupBy(before.filter(([, id]) => again.has(id)))) recount(g, value, on);
+      note(() => value);
+      return out;
+    } };
 }
 
 // To a folder. Null when every message is in it already.
@@ -2328,6 +2345,14 @@ async function moveRows(given, dest) {
   place(() => dest.id);
   // A provider that can take back exactly what its move changed says how (undo); otherwise each
   // message moves back to the folder it came from. A redo's own answer undoes the redo.
+  // Either changes the counts as the move did, for the messages it moved (res), out of the folder
+  // away(o) gives into the one to(o) gives; a message is unread as the list shows it, or else as
+  // it was when it moved.
+  const recount = (res, away, to) => {
+    const ok = new Set([res].flat(2).flatMap(x => x?.ok || []));
+    for (const o of done) if (ok.has(o.id)) { const m = state.messages.find(x => x.id === o.id), u = (m ? !m.flags?.read : o.unread) ? 1 : 0; bumpFolder(away(o), -1, -u); bumpFolder(to(o), 1, u); }
+    updateFolderCounts();
+  };
   let last = r;
   return { ...r, done: moved, moved: done.length, reopen: openWas && okSet.has(openWas) ? openWas : null, touches: done.map(o => `m:${o.id}:folder`),
     about: (verb, tail = "") => aboutMessages(said, done.length, verb, tail),
@@ -2338,10 +2363,11 @@ async function moveRows(given, dest) {
         for (const [to, g] of groupBy(known.map(o => [o.from, o.id]))) out.push(await api.move(g, to));
         if (known.length < done.length) notify(`${done.length - known.length} message(s) had no known origin folder and stayed in ${dest.name}`, { info: true });
       }
+      recount(out, () => dest.id, o => o.from);
       came(); place(id => origin.get(id));
       return out.flat();
     },
-    redo: async () => { last = await api.move(done.map(o => o.id), dest.id, { from }); went(); place(() => dest.id); return last; } };
+    redo: async () => { last = await api.move(done.map(o => o.id), dest.id, { from }); recount(last, o => o.from, () => dest.id); went(); place(() => dest.id); return last; } };
 }
 
 // A label added or taken off (a provider with labels as well as folders: api.label), the message
@@ -2351,14 +2377,19 @@ async function labelRows(given, labelId, on) {
   const r = await api.label(rows.map(m => m.id), labelId, on);
   const okSet = new Set(r.ok), done = rows.filter(m => okSet.has(m.id));
   const note = has => { for (const m of new Set([...given, ...done])) if (okSet.has(m.id)) m.labelIds = has ? [...new Set([...(m.labelIds || []), labelId])] : (m.labelIds || []).filter(l => l !== labelId); };
-  for (const m of done) if (!!m.labelIds?.includes(labelId) !== on) bumpFolder(labelId, on ? 1 : -1, m.flags?.read ? 0 : (on ? 1 : -1));
+  // The label's count, for the messages whose label this changed (ids), now and on an undo or redo.
+  const changed = done.filter(m => !!m.labelIds?.includes(labelId) !== on);
+  const recount = (ids, adds) => {
+    for (const m of current(changed)) if (ids.includes(m.id)) bumpFolder(labelId, adds ? 1 : -1, m.flags?.read ? 0 : (adds ? 1 : -1));
+    updateFolderCounts();
+  };
+  recount(r.ok, on);
   note(on);
-  updateFolderCounts();
   if (state.view.kind === "folder" && state.view.folderId === labelId && done.length) listDirty.add(labelId);
   const named = done.filter(m => m.headers);
   return { ...r, done, touches: r.ok.map(id => `m:${id}:folder`), about: (verb, tail = "") => aboutMessages(named, r.ok.length, verb, tail),
-    undo: async () => { const out = await api.label(r.ok, labelId, !on); note(!on); return out; },
-    redo: async () => { const out = await api.label(r.ok, labelId, on); note(on); return out; } };
+    undo: async () => { const out = await api.label(r.ok, labelId, !on); recount(out.ok, !on); note(!on); return out; },
+    redo: async () => { const out = await api.label(r.ok, labelId, on); recount(out.ok, on); note(on); return out; } };
 }
 // The ids among these that an action of the user's has changed since t (an entry of the undo
 // history done since then), which a rule's run then leaves alone.
@@ -3322,7 +3353,7 @@ async function poll() {
   if (busy || polling) return;
   polling = true; lastPoll = Date.now();
   try {
-    await loadFolders(true);
+    await loadFolders(true, { poll: true });
     renewed();
     // rules file new mail before the list is refreshed for it, unless they take a while
     await Promise.race([rulerun.arrived(), pause(4000)]);
