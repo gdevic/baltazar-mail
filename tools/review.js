@@ -668,7 +668,7 @@ scenario("an address book of an older version kept for another account is not ha
 // In the mocked mailbox o@x.com is the one person written to (it is copied on the mail in Sent);
 // s1 to s8 only wrote, so they are among the others.
 const contactsOpen = async page => {
-  await page.waitForFunction(() => /^Contacts:/.test(document.getElementById("st-msg").textContent), null, { timeout: 15000 }).catch(() => {});   // the build has finished
+  await until(page, async () => (await import("./contacts.js")).isBuilt(), 15000);   // the build has finished (the book says so: the status bar's word of it does not stay)
   await page.locator("#list").focus(); await page.keyboard.press("g"); await page.keyboard.press("c");
   await page.waitForSelector("#app.contacts-view #p-rows .prow", { timeout: 5000 }).catch(() => {});
 };

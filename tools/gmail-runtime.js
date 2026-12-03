@@ -429,7 +429,6 @@ const { FX } = require("./gmail-mock.js");
   results.ab = { learned: await page.evaluate(async () => (await (await import("./contacts.js")).all()).length), listed: await page.locator("#p-rows .prow").count(), note: await page.locator("#p-note").isVisible() };
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.getElementById("app").classList.contains("contacts-view"), null, { timeout: 5000 }).catch(() => {});
-  await page.waitForSelector("#rows .row", { timeout: 20000 }).catch(() => {});
   await page.locator("#list").focus(); await page.keyboard.press(",");
   await page.waitForSelector("#settings:not(.hidden)", { timeout: 5000 }).catch(() => {});
   Object.assign(results.ab, { section: await page.locator("#ab-summary, #ab-open").count(), signOut: await page.locator("#signout").isVisible(), version: await page.locator("#app-version").textContent() });

@@ -346,9 +346,14 @@ const lastMod = () => modsOf().at(-1);
   mock.failItems = null;
   ok(rg.e instanceof api.ApiError && /x4/.test(rg.e.message), "a row that keeps failing fails the list: " + (rg.e?.message || rg.value?.messages.length));
   for (const id of ["x1", "x2", "x3", "x4"]) mock.messages.delete(id);
-  // a list longer than Gmail's 500-id page (a refresh of many loaded rows) takes several pages
+  // a list longer than Gmail's 500-id page (a refresh of many loaded rows) takes several pages.
+  // The rows are loaded first, as the client loads them: a page at a time, and each a minute
+  // later by the tests' clock, since 511 rows read at once cost more than the pace allows in a
+  // minute, which the adapter waits out
   const t = Math.floor(Date.now() / 1000);
   for (let i = 0; i < 520; i++) mock.addMessage({ id: `b${i}`, labels: ["Label_bulk"], subject: `bulk ${i}`, from: "b <b@x.com>", cc: "", date: t - i, html: "<p>b</p>" });
+  for (let at = 0; at < 500; at += 100) { skew += 61e3; await api.list("Label_bulk", 100, at); }
+  skew += 61e3;
   mock.calls.length = 0;
   const big = await api.list("Label_bulk", 511, 0);
   ok(big.messages.length === 511 && big.messages[510].id === "b510" && mock.calls.filter(c => c.path === "/messages").length === 2, "a long refresh follows Gmail's pages: " + JSON.stringify([big.messages.length, mock.calls.filter(c => c.path === "/messages").map(c => c.q.maxResults)]));
