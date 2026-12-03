@@ -244,6 +244,11 @@ await verdict("a domain and its subdomains", rule("from:@github.com to:@x.com"),
 await verdict("not a domain that only ends alike", rule("from:@github.com"), row({ headers: { ...row().headers, from: [{ email: "a@notgithub.com" }] } }), false, []);
 await verdict("a name or an address", rule("from:=GitHub from:noreply* from:*github.com from:noreply@github.com"), row(), true, []);
 await verdict("a whole address is that address", rule("from:reply@github.com"), row(), false, []);
+{
+  const spoof = row({ headers: { ...row().headers, from: [{ name: "noreply@github.com", email: "attacker@evil.example" }] } });
+  await verdict("a name that reads as the address is not that address", rule("from:noreply@github.com"), spoof, false, []);
+  await verdict("nor does it hold an exception off", rule("from:@evil.example -from:noreply@github.com"), spoof, true, []);
+}
 await verdict("unless it is written to be held", rule("from:*reply@github.com*"), row(), true, []);
 await verdict("a pattern on name and address", rule("from:/^GitHub <noreply@/"), row(), true, []);
 await verdict("a wildcard", rule('subject:"[CI] *" from:*noreply*'), row(), true, []);

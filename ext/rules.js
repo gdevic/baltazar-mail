@@ -615,11 +615,13 @@ function textTest(c, s) {
   return false;
 }
 const domainOf = email => fold(email).split("@").pop();
+// An "is" given a whole address is held to the address alone: the display name is the sender's
+// to write, so one that reads as the address must not pass for it.
 function addressTest(c, a) {
   const email = fold(a.email || ""), name = a.name || "";
   switch (c.op) {
     case "domain": { const d = domainOf(email), v = fold(c.v); return d === v || d.endsWith("." + v); }
-    case "is": return email === fold(c.v).trim() || fold(name).trim() === fold(c.v).trim();
+    case "is": { const v = fold(c.v).trim(); return email === v || (!EMAIL.test(v) && fold(name).trim() === v); }
     case "re": return textTest(c, name ? `${name} <${a.email}>` : a.email || "");
     case "in": return c.v.some(x => {
       const v = fold(x).trim();
