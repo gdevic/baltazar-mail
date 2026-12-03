@@ -5,8 +5,8 @@
 //
 // node tools/screenshots.js
 //   The README's pictures, of the Yahoo edition: docs/screenshots/{light,viewer,dark,contacts,
-//   attachments,settings}.png, and the Gmail edition's sign-in page for docs/gmail-sign-in.md as
-//   docs/screenshots/signin-*.png.
+//   rules,attachments,settings}.png, and the Gmail edition's sign-in page for
+//   docs/gmail-sign-in.md as docs/screenshots/signin-*.png.
 // node tools/screenshots.js --store [yahoo|gmail]
 //   A store's pictures of each edition (or of the one named), in store/<edition>/: the same scenes
 //   at the 1280x800 the stores take, in screenshots/, with a 300x300 logo and the 440x280 and
@@ -32,12 +32,12 @@ const folders = [
   { id: "62", name: "Archive", types: ["ARCHIVE"], unread: 0, total: 0 },
   { id: "6", name: "Bulk", types: ["BULK"], unread: 12, total: 41 },
   { id: "4", name: "Trash", types: ["TRASH"], unread: 0, total: 57 },
-  ...[["10", "Family", 214], ["11", "Finance", 0], ["12", "Finance/Bank", 88], ["13", "Finance/Taxes", 31], ["14", "Home", 0],
+  ...[["10", "Family", 214, 2], ["11", "Finance", 0], ["12", "Finance/Bank", 88], ["13", "Finance/Taxes", 31], ["14", "Home", 0],
     ["15", "Home/Garden", 23], ["16", "Home/Kitchen remodel", 64], ["17", "Photography", 142], ["18", "Projects", 12],
     ["19", "Projects/3D printer", 37], ["20", "Projects/Robot arm", 58], ["21", "Projects/Weather station", 44], ["22", "Projects/Website", 96],
-    ["23", "Receipts", 377], ["24", "Recipes", 19], ["25", "Travel", 0], ["26", "Travel/Coast trip", 48], ["27", "Travel/Mountains", 26],
+    ["23", "Receipts", 377, 1], ["24", "Recipes", 19], ["25", "Travel", 0], ["26", "Travel/Coast trip", 48], ["27", "Travel/Mountains", 26],
     ["28", "Newsletters", 1206], ["29", "Volunteering", 33]]
-    .map(([id, name, total]) => ({ id, name, types: ["USER"], unread: 0, total })),
+    .map(([id, name, total, unread = 0]) => ({ id, name, types: ["USER"], unread, total })),
 ].map((f, i) => ({ ...f, highestModSeq: 100 + i }));
 const fname = id => folders.find(f => f.id === id)?.name || "Inbox";
 
@@ -165,6 +165,27 @@ for (const m of all) if (!m.html) m.html = `<p>${m.headers.subject}</p>`;
 // The bytes of a file: the invented photos for pictures, the staging review for the PDF that is
 // opened, and a few bytes for the rest, which are listed and never opened.
 const bytesOf = (a, { photos, notesPdf }) => a.type === "image" ? photos[a.n % photos.length] : a.filename === "staging-notes.pdf" ? notesPdf : Buffer.from(a.filename);
+
+// The rules the Rules picture shows, as stored, as the owner of this mailbox might have made them.
+// Folders are named by type or path, which either edition resolves to its own folder. Each acts
+// on Inbox's new mail but the last, which acts only when run; the away reply is off, as its owner
+// is not away. None runs while the pictures are drawn: a folder a rule starts watching takes the
+// mail in it as seen, and the mocked services bring no new mail.
+const RULES = [
+  ["Bills", { if: [{ f: "from", op: "in", v: ["billing@fabrikam.example", "alerts@contoso.example"] }], unless: [{ f: "subject", op: "has", v: "sign-in" }],
+    then: [{ do: "move", to: { path: "Finance/Bank" } }, { do: "star", value: true }] }],
+  ["Receipts", { any: true, if: [{ f: "subject", op: "has", v: "receipt" }, { f: "from", op: "starts", v: "orders@" }], then: [{ do: "move", to: { path: "Receipts" } }, { do: "read", value: true }] }],
+  ["Newsletters", { any: true, if: [{ f: "list", op: "exists" }, { f: "from", op: "starts", v: "news@" }], then: [{ do: "move", to: { path: "Newsletters" } }] }],
+  ["Photo club", { if: [{ f: "from", op: "domain", v: "harborphoto.example" }], then: [{ do: "move", to: { path: "Photography" } }] }],
+  ["Flights", { if: [{ f: "from", op: "is", v: "no-reply@northwind.example" }], then: [{ do: "notify" }, { do: "star", value: true }] }],
+  ["Website project", { if: [{ f: "from", op: "in", v: [ROBIN.email, CASEY.email] }, { f: "subject", op: "has", v: "website" }], then: [{ do: "move", to: { path: "Projects/Website" } }] }],
+  ["Away", { on: false, if: [{ f: "to", op: "me" }], then: [{ do: "reply", text: "Thank you for your message. I am away until Monday and will answer it then.\n\nAlex", once: 4 }] }],
+  ["Old notifications", { manual: true, if: [{ f: "from", op: "has", v: "no-reply" }, { f: "age", op: "older", v: { n: 30, unit: "d" } }], then: [{ do: "delete" }] }],
+].map(([name, o], i) => {
+  const made = (NOW - (40 - 3 * i) * DAY) * 1000;
+  return { v: 1, id: `r-shot${i + 1}`, name, on: o.on !== false, when: { arrive: [{ type: "INBOX" }], ...(o.manual ? { manual: true } : {}) },
+    if: { g: o.any ? "any" : "all", kids: o.if }, unless: o.unless ? { g: "all", kids: o.unless } : null, then: o.then, stop: false, made, changed: made };
+});
 
 // ---------- invented photos (SVG scenes rendered to JPEG) ----------
 const grain = `<filter id="g"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4"/><feColorMatrix values="0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .07 0"/><feComposite in2="SourceGraphic" operator="in"/></filter>`;
@@ -484,8 +505,18 @@ async function scenes(b, o) {
   };
   const light = { layout: "vertical", theme: "light", lightTheme: "light", folderW: FOLDER_W, listW: LIST_W, expanded: ["Projects"] };
 
+  // New mail in Family and Receipts, kept as the app keeps it between sessions (newMail), so their
+  // dots show from the first picture on, as for mail the mail service's filter or a rule filed.
+  await page.waitForFunction(() => document.getElementById("account").textContent && document.querySelector("#folder-list .folder"));
+  await page.evaluate(names => {
+    const fresh = Object.fromEntries([...document.querySelectorAll("#folder-list .folder")]
+      .filter(e => names.includes(e.querySelector(".nm")?.title)).map(e => [e.dataset.id, 1]));
+    return chrome.storage.local.set({ newMail: { account: document.getElementById("account").textContent, unread: {}, fresh } });
+  }, ["Family", "Receipts"]);
+
   // 1. light, three columns, message with photo attachments
   await setup(light);
+  await page.waitForFunction(() => document.querySelectorAll("#folder-list .folder.fresh").length === 2);
   await openRow("Fwd: Photos from the coast trip");
   await page.waitForFunction(() => document.querySelectorAll("#r-attach .att-thumb img").length === 3);
   await page.mouse.move(W - 5, H - 5);
@@ -541,7 +572,21 @@ async function scenes(b, o) {
   await page.mouse.move(W - 5, H - 5);
   await shot("contacts.png");
 
-  // 5. a folder's attachments, in the light theme: the files in the mail of Projects and its
+  // 5. Rules, in the light theme: the mailbox's rules, and one of them in the editor with what a
+  // Test on Inbox finds (not the sign-in notice that its exception leaves alone)
+  await page.evaluate(([account, list]) => chrome.storage.local.set({ rules: { v: 1, account, list } }), [ME.email, RULES]);
+  await setup(light);
+  await page.locator("#rules-link").click();
+  await page.waitForSelector("#ru-rows .rrow");
+  await page.locator("#ru-rows .rrow .rn", { hasText: /^Bills$/ }).click();
+  await page.waitForSelector("#rule .ru-card");
+  await page.locator('#rule .p-actions [data-r="test"]').click();
+  await page.waitForFunction(() => document.querySelectorAll("#rule .ru-found .p-msg").length === 3, null, { timeout: 15000 });
+  await page.waitForTimeout(500);
+  await page.mouse.move(W - 5, H - 5);
+  await shot("rules.png");
+
+  // 6. a folder's attachments, in the light theme: the files in the mail of Projects and its
   // subfolders, and the message one of them came with
   await setup(light);
   await page.locator("#folder-list .folder", { has: page.locator(".nm", { hasText: /^Projects$/ }) }).click({ button: "right" });
@@ -555,7 +600,7 @@ async function scenes(b, o) {
   await page.mouse.move(W - 5, H - 5);
   await shot("attachments.png");
 
-  // 6. Settings, in the light theme, with the default intervals: the whole panel, with the app
+  // 7. Settings, in the light theme, with the default intervals: the whole panel, with the app
   // hidden behind it
   await setup({ layout: "vertical", theme: "light", lightTheme: "light", folderW: FOLDER_W, listW: LIST_W, pollSec: 20, markReadSec: 2 });
   await page.locator("#list").focus(); await page.keyboard.press(",");
@@ -602,8 +647,9 @@ const TILE = {
     name: "#1c1a17", accent: "#94570e", text: "#4f4c44", edge: "#c2bbac", shadow: "rgba(40,30,10,.35)" },
 };
 // What the large tile says of the app, in the order a reader takes it in: what the screenshot
-// beside it shows, what no webmail does, and why it can be trusted with mail.
-const POINTS = ["PDFs, documents and photos open in place", "Undo for everything, even Send", "No tracking pictures, no server in between"];
+// beside it shows, what webmail does not, and why it can be trusted with mail.
+const POINTS = ["PDFs, documents and photos open in place", "Undo for everything, even Send", "Rules that file and answer mail by themselves",
+  "No tracking pictures, no server in between"];
 async function brand(b, o, edition) {
   const icon = `data:image/svg+xml;base64,${fs.readFileSync(path.join(b.ext, "icons", "icon.svg")).toString("base64")}`;
   const pg = await b.ctx.newPage();

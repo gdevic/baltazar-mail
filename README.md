@@ -7,7 +7,7 @@ A fast, ad-free mail client for Yahoo Mail™ and Gmail™, as an extension for 
 
 No server, no analytics, no ads: your mail goes only between your browser and your mail service.
 
-![Baltazar Mail in the light theme: folders, message list and preview, with photo attachments listed under the message](docs/screenshots/light.png)
+![Baltazar Mail in the light theme: folders, two of them dotted for new mail, message list and preview, with photo attachments listed under the message](docs/screenshots/light.png)
 
 ## Features
 
@@ -22,12 +22,14 @@ Everything a mail client does, and:
 - **Undo for everything:** several levels of undo and redo for mailbox actions and Contacts, an undo history that takes back an older action alone, and undo-send.
 - **Tracking pictures removed** from every message, and **tracking removed from links** when you switch it on.
 - **A new-mail dot** on each folder new mail came to, until you open it, and on the tab and the toolbar button, handy for a pinned tab.
-- **Says what it is waiting for:** when your mail service is slow or limits requests, the status bar says why and for how long, and one click copies a list of request times for a report.
+- **Says what it is waiting for:** when your mail service is slow, limits requests or cannot be reached, the status bar says why and for how long, and one click copies a list of request times for a report.
 - **Keyboard shortcuts** throughout; press `?` in the app.
 
 [docs/features.md](docs/features.md) describes every feature, and what differs in the Gmail edition. [docs/rules.md](docs/rules.md) maps every choice a rule offers.
 
 ![Attachment viewer showing a PDF review document over the message](docs/screenshots/viewer.png)
+
+![Rules: the rules in the order they run, each with its switch, and one rule in the editor with its sentence, its conditions picked in Simple, an exception, its actions and what a Test on Inbox finds](docs/screenshots/rules.png)
 
 ![Dark theme: a conversation above the darkened message, each reply beneath the message it answers, and the undo history with an older action taken back alone](docs/screenshots/dark.png)
 
@@ -35,7 +37,7 @@ Everything a mail client does, and:
 
 ![A folder's attachments: the files in the mail of a folder and its subfolders in one list, beside the message one of them came with](docs/screenshots/attachments.png)
 
-![Settings: layout, theme with palettes and contrast, size, writing, images, links, and behaviour](docs/screenshots/settings.png)
+![Settings: layout, theme with palettes and contrast, size, writing, images, links, behaviour and Contacts](docs/screenshots/settings.png)
 
 All names, addresses and messages in these screenshots are invented.
 

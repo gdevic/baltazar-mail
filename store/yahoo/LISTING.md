@@ -60,15 +60,15 @@ Description:
 >
 > Search: limited to the open folder and its subfolders, with a count of matches elsewhere below, and simple operators to narrow it down.
 >
-> Writing: new messages, replies, and forwards that keep the original's attachments, rich or plain text, inline images that can be resized, automatic drafts and undo-send. A reply or forward quotes the original as you read it.
+> Writing: new messages, replies, and forwards that keep the original's attachments, rich text, with a picker for common symbols and your own, or plain text, inline images that can be resized, automatic drafts and undo-send. A reply or forward quotes the original as you read it.
 >
 > Contacts: everyone in your own mail, learned from the message headers and suggested as you write, with automated senders left out. Pin, hide, rename or delete people, see the recent mail with each, write to several at once, and export the list to a text file you can edit and import back.
 >
-> Rules: file, mark, forward or answer mail by themselves as it arrives, or when you run them, and Test shows what a rule would catch before anything changes. A rule that forwards or replies does so only once you switch it on, and at most 10 times an hour and 50 a day.
+> Rules: file, mark, forward or answer mail by themselves as it arrives, or when you run them. Test shows what a rule would catch before anything changes, and each run can be undone. A rule that forwards or replies does so only once you switch it on, and at most 10 times an hour and 50 a day.
 >
 > Attachments open in place: documents, spreadsheets, presentations, images and media are previewed without downloading; documents are read inside an isolated sandbox with no access to your session. A folder's attachments can be listed in one place, with its subfolders' if you like, and several files downloaded together as one ZIP file.
 >
-> Also: a dot on the tab and the toolbar button when new mail arrives in the background, printing, and keyboard shortcuts throughout.
+> Also: a dot on each folder new mail comes to until you open it, and on the tab and the toolbar button, printing, and keyboard shortcuts throughout.
 >
 > Privacy: no server, no analytics, no ads. Your mail goes only between your browser and Yahoo. The source code is public at github.com/gdevic/baltazar-mail.
 >
@@ -80,7 +80,7 @@ Small promotional tile (440 x 280): `promo-small.png`
 
 Large promotional tile (1400 x 560): `promo-large.png`
 
-Screenshots (1280 x 800), in this order: `screenshots/light.png`, `screenshots/viewer.png`, `screenshots/dark.png`, `screenshots/contacts.png`, `screenshots/attachments.png`, `screenshots/settings.png`. The Chrome Web Store takes five at most: leave out `screenshots/contacts.png` there.
+Screenshots (1280 x 800), in this order: `screenshots/light.png`, `screenshots/viewer.png`, `screenshots/rules.png`, `screenshots/dark.png`, `screenshots/contacts.png`, `screenshots/attachments.png`, `screenshots/settings.png`. The Chrome Web Store takes five at most: leave out `screenshots/contacts.png` and `screenshots/settings.png` there.
 
 Search terms (7 terms, 16 words): yahoo mail; yahoo mail client; email client; webmail; ad-free email; dark mode email; pdf attachment viewer
 
@@ -88,7 +88,7 @@ Search terms (7 terms, 16 words): yahoo mail; yahoo mail client; email client; w
 
 > No test account is included: Baltazar Mail works with any Yahoo Mail™ account, the reviewer's own or an existing test one. A shared account cannot be provided reliably, because Yahoo™ verifies every new account with a personal mobile number and challenges sign-ins from an unfamiliar computer with a code sent to that phone. If access is still needed, please ask through Partner Center.
 >
-> To test: in the same browser profile, sign in to https://mail.yahoo.com with any Yahoo account, then click the Baltazar Mail toolbar button, which opens the mailbox in a tab of its own. Things to try: open a folder and a message, search (the ? in the search box explains the syntax), open an attachment from the strip under a message, right-click a folder for Show attachments, open Contacts at the bottom of the folder list, write a message to yourself with New message, and open Settings with the gear button. Nothing is changed in the account unless the reviewer moves, deletes or sends mail.
+> To test: in the same browser profile, sign in to https://mail.yahoo.com with any Yahoo account, then click the Baltazar Mail toolbar button, which opens the mailbox in a tab of its own. Things to try: open a folder and a message, search (the ? in the search box explains the syntax), open an attachment from the strip under a message, right-click a folder for Show attachments, open Contacts and Rules at the bottom of the folder list, write a message to yourself with New message, and open Settings with the gear button. Nothing is changed in the account unless the reviewer moves, deletes or sends mail, or switches on or runs a rule.
 >
 > How it works: the extension calls the same web API that Yahoo's own mail page uses, with the user's existing Yahoo sign-in; it never sees or stores the password. Yahoo's servers accept those calls only from mail.yahoo.com, so one declarativeNetRequest session rule sets Origin and Referer to https://mail.yahoo.com, limited to requests this extension initiates (initiatorDomains), XHR/fetch only, on mail.yahoo.com and its subdomains.
 >

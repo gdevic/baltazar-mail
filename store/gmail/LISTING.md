@@ -61,15 +61,15 @@ Description:
 >
 > Search: limited to the open label and the ones nested under it, with a count of matches elsewhere below, and simple operators written as in Gmail (from:, to:, subject:, has:attachment, is:starred, dates) to narrow it down.
 >
-> Writing: new messages, replies that keep their thread, and forwards that keep the original's attachments, rich or plain text, inline images that can be resized, automatic drafts and undo-send. A reply or forward quotes the original as you read it.
+> Writing: new messages, replies that keep their thread, and forwards that keep the original's attachments, rich text, with a picker for common symbols and your own, or plain text, inline images that can be resized, automatic drafts and undo-send. A reply or forward quotes the original as you read it.
 >
 > Contacts: everyone in your own mail, learned from the message headers and suggested as you write, with automated senders left out. Pin, hide, rename or delete people, see the recent mail with each, write to several at once, and export the list to a text file you can edit and import back.
 >
-> Rules: file, label, mark, forward or answer mail by themselves as it arrives, or when you run them, and Test shows what a rule would catch before anything changes. A rule that forwards or replies does so only once you switch it on, and at most 10 times an hour and 50 a day.
+> Rules: file, label, mark, forward or answer mail by themselves as it arrives, or when you run them. Test shows what a rule would catch before anything changes, and each run can be undone. A rule that forwards or replies does so only once you switch it on, and at most 10 times an hour and 50 a day.
 >
 > Attachments open in place: documents, spreadsheets, images and media are previewed without downloading; documents are read inside an isolated sandbox with no access to your session. A label's attachments can be listed in one place, with those of the labels nested under it if you like, and several files downloaded together as one ZIP file.
 >
-> Also: a dot on the tab and the toolbar button when new mail arrives in the background, printing, and keyboard shortcuts throughout.
+> Also: a dot on each label new mail comes to until you open it, and on the tab and the toolbar button, printing, and keyboard shortcuts throughout.
 >
 > Privacy: no server, no analytics, no ads. Your mail goes only between your browser and Google; pictures in a message load from the sender's own server, when your setting lets them. The source code is public at github.com/gdevic/baltazar-mail.
 >
@@ -81,13 +81,13 @@ Small promotional tile (440 x 280): `promo-small.png`
 
 Large promotional tile (1400 x 560): `promo-large.png`
 
-Screenshots (1280 x 800), in this order: `screenshots/light.png`, `screenshots/viewer.png`, `screenshots/dark.png`, `screenshots/contacts.png`, `screenshots/attachments.png`, `screenshots/settings.png`, `screenshots/setup.png` (the page a new install opens with). The Chrome Web Store takes five at most: leave out `screenshots/viewer.png` and `screenshots/contacts.png` there.
+Screenshots (1280 x 800), in this order: `screenshots/light.png`, `screenshots/viewer.png`, `screenshots/rules.png`, `screenshots/dark.png`, `screenshots/contacts.png`, `screenshots/attachments.png`, `screenshots/settings.png`, `screenshots/setup.png` (the page a new install opens with). The Chrome Web Store takes five at most: leave out `screenshots/viewer.png`, `screenshots/contacts.png` and `screenshots/settings.png` there.
 
 Search terms (7 terms, 14 words): gmail; gmail client; email client; webmail; ad-free email; dark mode email; pdf attachment viewer
 
 ## Notes for certification
 
-> To test: the extension opens its tab when installed (afterwards, click the Baltazar Mail for Gmail™ toolbar button). Its sign-in page guides the reviewer through making a Google™ client on Google's own Personal mode page, about two minutes: copy the redirect address the page shows, create a client of type Web application with it, paste its Client ID, switch on the Gmail API, then Sign in with Google with the same account (the reviewer's own, or a test account; nothing in the account is changed unless the reviewer moves, deletes or sends mail). Things to try: open a label and a message, search (the ? beside the box explains the syntax), open an attachment from the strip under a message, right-click a label for Show attachments, open Contacts at the bottom of the folder list, write a message to yourself with New message, and open Settings with the gear button, where Sign out revokes the sign-in.
+> To test: the extension opens its tab when installed (afterwards, click the Baltazar Mail for Gmail™ toolbar button). Its sign-in page guides the reviewer through making a Google™ client on Google's own Personal mode page, about two minutes: copy the redirect address the page shows, create a client of type Web application with it, paste its Client ID, switch on the Gmail API, then Sign in with Google with the same account (the reviewer's own, or a test account; nothing in the account is changed unless the reviewer moves, deletes or sends mail, or switches on or runs a rule). Things to try: open a label and a message, search (the ? beside the box explains the syntax), open an attachment from the strip under a message, right-click a label for Show attachments, open Contacts and Rules at the bottom of the folder list, write a message to yourself with New message, and open Settings with the gear button, where Sign out revokes the sign-in.
 >
 > How it works: the extension uses the Gmail API (gmail.googleapis.com) with an OAuth 2.0 token obtained through chrome.identity's web auth flow from Google's own sign-in page, through the user's own OAuth client; it never sees or stores the password, and uses no client secret. The token lives in session storage and is renewed silently; the extension opens Google's window only when the sign-in button is clicked.
 >
