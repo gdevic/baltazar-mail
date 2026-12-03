@@ -3221,7 +3221,7 @@ scenario("a change to a rule that is on switches it off at once and says so, and
 scenario("showing a contact or a rule puts away the message being written, as opening a message does, Drafts counting it at once; switching or marking a rule leaves it", async (h, expect) => {
   const { page, calls } = h, r = {};
   await plantRules(h, [RULE("r-aaaa", { name: "Alpha" }), RULE("r-bbbb", { name: "Beta" })]);
-  await page.waitForFunction(() => /^Contacts:/.test(document.getElementById("st-msg").textContent), null, { timeout: 15000 }).catch(() => {});   // the book is built
+  await until(page, async () => (await import("./contacts.js")).isBuilt(), 15000);   // the book is built (the book says so: a page loaded after the build does not say it)
   const writing = () => page.locator("#compose").isVisible();
   const lastSaved = () => msgOf(saves(calls).at(-1))?.message?.headers?.subject;
   const drafts = async () => Number(await page.locator("#folder-list .folder", { hasText: "Draft" }).first().locator(".ct").textContent() || 0);
