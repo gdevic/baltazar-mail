@@ -1852,6 +1852,24 @@ scenario("a click on an entry of the undo history undoes it in its place, and a 
     "a double click undoes once, nothing moves, no line, the list stays open: " + JSON.stringify({ two, lines, open, reads: reads().slice(marked) }));
 }, { settings: { markReadSec: null } });
 
+// Yahoo has no undo of its own for a move, so the app moves each message back to the folder it
+// came from, one request for each folder.
+scenario("the undo of a move from a search sends each message back to its own folder", async ({ page, calls, mock }, expect) => {
+  mock.handler = ({ name, top, uri }) => name === "messageGroups.getList" && /twofolders/.test(decodeURIComponent(uri))
+    ? { responses: [{ id: top.id, httpCode: 200, response: { result: { messages: [msg(1, "1"), msg(1, "31")], query: {} } } }] } : undefined;
+  await page.locator("#search").click(); await page.keyboard.type("twofolders"); await page.keyboard.press("Shift+Enter");
+  await page.waitForFunction(() => document.querySelectorAll("#rows .row").length === 2, null, { timeout: 5000 }).catch(() => {});
+  await page.locator("#rows .row").nth(0).click(); await page.waitForTimeout(300);
+  await page.locator("#list").focus(); await page.keyboard.press("x"); await page.keyboard.press("j"); await page.keyboard.press("x");
+  const marked = await page.locator('#rows .row[aria-selected="true"]').count();
+  await page.keyboard.press("e"); await page.waitForTimeout(600);
+  const n = calls.length;
+  await page.keyboard.press("z"); await page.waitForTimeout(800);
+  const back = calls.slice(n).filter(c => c.name === "messages.move").flatMap(c => c.envelope.requests.map(r => [r.payload.message.folder.id, decodeURIComponent(r.uri)]));
+  const to = id => back.filter(([, uri]) => uri.includes(`id:(${id})`)).map(([f]) => f);
+  expect(marked === 2 && back.length === 2 && to("MSG1_1").join() === "1" && to("MSG31_1").join() === "31", "each message moves back to the folder it came from: " + JSON.stringify({ marked, back }));
+});
+
 scenario("the undo history greys out a move a later move of the same message replaced, naming that one", async ({ page, calls }, expect) => {
   // in a search the moved message stays listed, so it can be moved again
   await page.locator("#search").click(); await page.keyboard.type("Subject"); await page.keyboard.press("Shift+Enter"); await page.waitForTimeout(800);
