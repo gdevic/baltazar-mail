@@ -752,7 +752,8 @@ const { launch, watchdog, viewerKey } = require("./harness");
   await projectsTwisty.click();
   await page.locator("#folder-list .folder", { hasText: "Projects" }).click(); await page.waitForTimeout(400);
 
-  // new mail while the tab is in the background: a green dot on the tab icon, gone when looked at
+  // new mail in Inbox while Projects is open and the tab is in the background: a red dot on the tab
+  // icon and on Inbox's row, kept when the tab is looked at, gone once Inbox is opened
   await page.evaluate(() => Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true }));
   folders[0].unread = 4; folders[0].highestModSeq++;
   await page.waitForFunction(() => document.querySelector('link[rel="icon"]').href.startsWith("data:image/png"), null, { timeout: 15000 }).catch(() => {});
@@ -761,7 +762,11 @@ const { launch, watchdog, viewerKey } = require("./harness");
   fs.writeFileSync(path.join(__dirname, "..", "out", "tab-icon.png"), Buffer.from(dotted.split(",")[1] || "", "base64"));
   await page.evaluate(() => { Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
   await page.waitForTimeout(300);
-  results.newMail = { title: await page.title(), dotted: dotted.slice(0, 22), cleared: (await iconNow()).split("/").slice(-2).join("/") };
+  const inboxRow = page.locator("#folder-list .folder", { hasText: "Inbox" }).first();
+  const kept = await iconNow(), row = await inboxRow.evaluate(e => e.classList.contains("fresh"));
+  await inboxRow.click(); await page.waitForTimeout(700);
+  results.newMail = { title: await page.title(), dotted: dotted.slice(0, 22), kept: kept.slice(0, 22), row, cleared: (await iconNow()).split("/").slice(-2).join("/") };
+  await page.locator("#folder-list .folder", { hasText: "Projects" }).first().click(); await page.waitForTimeout(700);
 
   // a tab that wakes or comes into view checks at once, not at the next interval (10 minutes here)
   await page.locator("#list").focus(); await page.keyboard.press(",");
@@ -978,7 +983,8 @@ const { launch, watchdog, viewerKey } = require("./harness");
   expect(results.rows.legacy18 === 18 && results.rows.field === "80", "row height migrated from pixels: " + JSON.stringify(results.rows));
   expect(results.textSize.folder === 16.25 && results.textSize.settings === 13 && results.textSize.folderBack === 13, "text size scales the app, not Settings: " + JSON.stringify(results.textSize));
   expect(results.tabIcon.title === "(3) Baltazar Mail for Yahoo™" && results.tabIcon.href === "icons/32.png", "plain tab icon for mail already there: " + JSON.stringify(results.tabIcon));
-  expect(results.newMail.title === "(4) Baltazar Mail for Yahoo™" && results.newMail.dotted === "data:image/png;base64," && results.newMail.cleared === "icons/32.png", "new-mail dot: " + JSON.stringify(results.newMail));
+  expect(results.newMail.title === "(4) Baltazar Mail for Yahoo™" && results.newMail.dotted === "data:image/png;base64," && results.newMail.kept === "data:image/png;base64," && results.newMail.row &&
+    results.newMail.cleared === "icons/32.png", "new-mail dot: " + JSON.stringify(results.newMail));
   expect(results.wake.title === "(5) Baltazar Mail for Yahoo™" && results.wake.ms < 2000, "checks for mail on waking: " + JSON.stringify(results.wake));
   {
     const f = results.folderMemory;
