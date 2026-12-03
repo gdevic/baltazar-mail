@@ -129,12 +129,19 @@
     root.className = "sheet";
     root.innerHTML = `<div class="grid" tabindex="-1"></div><div class="tabs">${names.map((n, i) => `<button data-i="${i}">${esc(n)}</button>`).join("")}</div>`;
     const grid = root.querySelector(".grid"), tabs = root.querySelector(".tabs");
+    // The limits go on the range given to the conversion, not on what it returns: the range comes
+    // from the sheet's stored dimension, and one cell under a stored A1:XFD5000 would otherwise
+    // become 5000 rows of 16384 columns, which freezes the tab for many seconds. One row more
+    // than is shown is kept, to tell a cut sheet from one that fits.
     const show = i => {
       tabs.querySelectorAll("button").forEach(b => b.classList.toggle("on", Number(b.dataset.i) === i));
-      const rows = XLSX.utils.sheet_to_json(wb.Sheets[names[i]], { header: 1, raw: false, defval: "", blankrows: true });
-      const cols = Math.min(MAX_COLS, rows.reduce((m, r) => Math.max(m, r.length), 0));
+      const ws = wb.Sheets[names[i]], range = ws["!ref"] ? XLSX.utils.decode_range(ws["!ref"]) : null;
+      const wide = !!range && range.e.c - range.s.c + 1 > MAX_COLS;
+      if (range) { range.e.c = Math.min(range.e.c, range.s.c + MAX_COLS - 1); range.e.r = Math.min(range.e.r, range.s.r + MAX_ROWS); }
+      const rows = range ? XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: "", blankrows: true, range }) : [];
+      const cols = rows.reduce((m, r) => Math.max(m, r.length), 0);
       const shown = rows.slice(0, MAX_ROWS);
-      post({ type: "meta", text: `${names.length > 1 ? `sheet ${i + 1} of ${names.length} · ` : ""}${rows.length >= MAX_ROWS ? `first ${MAX_ROWS} rows` : `${rows.length} rows`}` });
+      post({ type: "meta", text: `${names.length > 1 ? `sheet ${i + 1} of ${names.length} · ` : ""}${rows.length > MAX_ROWS ? `first ${MAX_ROWS} rows` : `${rows.length} rows`}${wide ? `, first ${MAX_COLS} columns` : ""}` });
       grid.innerHTML = `<table><thead><tr><th class="rn"></th>${Array.from({ length: cols }, (_, c) => `<th>${colName(c)}</th>`).join("")}</tr></thead><tbody>${
         shown.map((r, ri) => `<tr><th class="rn">${ri + 1}</th>${Array.from({ length: cols }, (_, c) => {
           const v = String(r[c] ?? "");
