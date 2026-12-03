@@ -3,14 +3,17 @@
 // The Yahoo runtime suite runs beside them only when asked for (--yahoo), and otherwise in CI and
 // in a run of its own (node tools/yahoo-runtime.js): it is one browser more, and a machine with
 // few processors is at its limit with the others.
-// Both editions are built for the tests first, so the suites, which each build what they test,
-// find them done and none of them writes a file another one's browser has loaded. Each check's
-// output goes to out/check/<name>.log; a line is printed as each one ends, and the end of the
-// output of any that failed. node tools/check.js [--shards=n] [--yahoo]
+// Both editions are built first, into out/test/ for the browser suites and into dist/ for the unit
+// tests and smoke.js, so each suite's own build finds its files in place and changes none: no suite
+// writes a file another one has loaded, and builds running at once do not race over dist/ (on
+// Windows a file being replaced cannot be read). Each check's output goes to
+// out/check/<name>.log; a line is printed as each one ends, and the end of the output of any that
+// failed. node tools/check.js [--shards=n] [--yahoo]
 const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const { buildForTest } = require("./harness.js");
+const { build } = require("./build.js");
 
 const ROOT = path.join(__dirname, "..");
 const LOGS = path.join(ROOT, "out", "check");
@@ -37,6 +40,7 @@ function run(name, args) {
   fs.mkdirSync(LOGS, { recursive: true });
   for (const f of fs.readdirSync(LOGS)) if (f.endsWith(".log")) fs.rmSync(path.join(LOGS, f));
   buildForTest("yahoo"); buildForTest("gmail");
+  build("yahoo"); build("gmail");
   const units = fs.readdirSync(path.join(ROOT, "tools")).filter(f => f.endsWith("-test.mjs")).sort();
   const results = await Promise.all([
     ...units.map(f => run(f.replace(/\.mjs$/, ""), [path.join("tools", f)])),
