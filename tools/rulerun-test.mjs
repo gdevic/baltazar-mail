@@ -1,13 +1,13 @@
-// Golden values for the rules runner (ext/rulerun.js) over a mailbox held in memory: new mail found
-// once and only once (the first bookmark of a folder, mail a run could not check, mail filed by
-// hand or by a rule), sender: conditions before Contacts is built, the folders after one that
-// failed, rules that cannot run kept off (a folder gone switching them off), rules from a file or
-// another account that forward or reply coming in off, a cancelled rule send giving its place
-// back, the limits on rule sends (an hour's, a day's, a message answered once) and a failed send
-// giving its place back unless it may have gone, Run now and Test on a rule with no folder, a rule
-// run only when asked left out of new mail and run on its folders, and whose a run's undo entry
-// is. The adapter, Contacts and the composer are stand-ins (tools/fixtures/rulerun-stubs.mjs), put
-// in place of the modules rulerun.js imports.
+// Golden values for the rules runner (ext/rulerun.js) over a mailbox held in memory: new mail
+// found once and only once (the first bookmark of a folder, mail a run could not check, mail
+// filed by hand or by a rule), sender: conditions before Contacts is built, the folders after
+// one that failed, rules that cannot run kept off (a folder gone switching them off), rules from
+// a file or another account that forward or reply coming in off, a cancelled rule send giving
+// its place back, the limits on rule sends (an hour's, a day's, a message answered once) and a
+// failed send giving its place back unless it may have gone, Run now and Test on a rule with no
+// folder, a rule run only when asked left out of new mail and run on its folders, and who owns a
+// run's undo entry (the user or the app). The adapter, Contacts and the composer are stand-ins
+// (tools/fixtures/rulerun-stubs.mjs), put in place of the modules rulerun.js imports.
 // node tools/rulerun-test.mjs
 import * as mod from "node:module";
 

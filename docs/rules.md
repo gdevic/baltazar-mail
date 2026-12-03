@@ -16,7 +16,7 @@ Rule
 
 ## When
 
-- **In:** the rule's folders (**+ folder**); you can list any folder, Sent included. Run looks in all of them, and Test in the first.
+- **In:** the rule's folders (**+ folder**); you can list any folder, Sent included. Run looks in all of them; Test looks in the first, or in the folder you pick beside Look in.
 - **As new mail arrives:** the rule acts by itself on the new mail of its folders, and whenever you run it. With no folder yet, choosing this puts in Inbox.
 - **Only when you run it:** the rule acts only when you run it, on its folders. One with no folder asks for one when you run it; right-click a folder or messages › Run rules runs it there too.
 

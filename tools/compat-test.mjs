@@ -1,7 +1,7 @@
 // The browser minimum in each edition's manifest.json covers the newer JavaScript features its
-// built code uses, bundled libraries included. Each feature with the Chrome (and Edge) version that shipped it,
-// from MDN's browser-compat-data, web-features and Chromium's intents to ship. A library update
-// that starts using something newer fails here until the minimum is raised.
+// built code uses, bundled libraries included. Each feature with the Chrome (and Edge) version
+// that shipped it, from MDN's browser-compat-data, web-features and Chromium's intents to ship. A
+// library update that starts using something newer fails here until the minimum is raised.
 // node tools/compat-test.mjs
 import fs from "fs";
 import path from "path";

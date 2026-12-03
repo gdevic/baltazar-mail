@@ -1,6 +1,10 @@
+// Pictures of every theme at contrast 0, 5 and 10. This writes tools/themeshots.run.js (not in
+// git): smoke.js's setup up to its first page.goto, followed by a loop over the themes. That file,
+// run, saves out/shots/<theme>.png, <theme>-5.png and <theme>-10.png.
+//   node tools/themeshots.js && node tools/themeshots.run.js
+// smoke.js must keep port, browser and server defined before its first page.goto.
 const fs = require("fs"), path = require("path");
 const src = fs.readFileSync(path.join(__dirname, "smoke.js"), "utf8");
-// Reuse smoke.js setup up to the first page.goto, then loop themes.
 const head = src.split("await page.goto(")[0];
 const tail = `
   await page.goto(\`http://127.0.0.1:\${port}/mail.html\`);

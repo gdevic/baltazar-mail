@@ -6,10 +6,10 @@ import { nameLine } from "./contactsfile.js";
 // the address suggestions (while writing, and in the search box) and the Contacts view (people.js).
 // One entry per lowercase address: the display names seen, when mail last went either way, when
 // the user last wrote to it, whether mail was copied to it (Cc or Bcc), and the user's own choices
-// about it (hidden, pinned).
+// about it (CHOICES: hidden, pinned, named, added, deleted).
 // Nothing is counted; recency is all the ranking needs.
 // The book mirrors the mail that is kept: an entry with no mail left outside Spam and Trash is
-// forgotten when that is found out (forget), unless the user pinned it or hid it, or mail was
+// forgotten when that is found out (forget), unless the user made a choice about it or mail was
 // copied to it; a hidden sender that writes again is then still hidden.
 
 // The address book has a version, DB_VERSION, kept with the database itself (it is the IndexedDB

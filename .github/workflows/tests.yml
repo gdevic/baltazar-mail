@@ -79,7 +79,7 @@ jobs:
           npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.63.0
           npx playwright install --with-deps chromium
 
-      - name: Review scenarios (the built Yahoo and Gmail extensions)
+      - name: Review scenarios (the built Yahoo extension)
         env:
           SHARD: ${{ matrix.shard }}
         run: node tools/review.js "--shard=$SHARD/4"
