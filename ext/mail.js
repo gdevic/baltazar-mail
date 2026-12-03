@@ -44,12 +44,27 @@ async function loadSettings() {
   state.expanded = new Set(settings.expanded);
 }
 
-let saveTimer = null;
+// Settings belong to the extension, not to one tab: what another open mail tab stores is taken
+// up here at once (takeUpSettings), so no tab goes on with, or writes back, a copy older than
+// what is stored. Each write names its tab, which passes over its own write coming back.
+const TAB = crypto.randomUUID();
+let saveTimer = null, writes = 0;
 function saveSettings() {
   settings.expanded = [...state.expanded];
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => chrome.storage.local.set({ settings }), 150);
+  saveTimer = setTimeout(() => chrome.storage.local.set({ settings, settingsBy: `${TAB} ${++writes}` }), 150);
 }
+// Only what the other tab changed is taken: a change made here and not yet stored stays.
+chrome.storage.onChanged?.addListener((changes, area) => {
+  const c = area === "local" && changes.settings;
+  if (!c || changes.settingsBy?.newValue?.startsWith(TAB)) return;
+  const was = c.oldValue || {}, now = c.newValue || {};
+  const keys = Object.keys(DEFAULTS).filter(k => JSON.stringify(was[k]) !== JSON.stringify(now[k]));
+  if (!keys.length) return;
+  for (const k of keys) settings[k] = k in now ? now[k] : DEFAULTS[k];
+  for (const sel of ["darkTheme", "lightTheme"]) if (!THEMES[settings[sel]]) settings[sel] = DEFAULTS[sel];
+  takeUpSettings(keys);
+});
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 
@@ -98,6 +113,21 @@ function syncSettingsForm() {
 }
 
 function applySettings() { applyLayout(); syncSettingsForm(); startPolling(); }
+// The settings another tab changed (keys), shown here as the same change made here shows.
+function takeUpSettings(keys) {
+  const has = k => keys.includes(k);
+  if (has("expanded")) { state.expanded = new Set(settings.expanded); if (state.folders.length) renderFolders(); }
+  applyLayout(); syncSettingsForm();
+  if (has("pollSec")) startPolling();
+  if (has("awake")) { applyAwake(); if (!$("settings").classList.contains("hidden")) renderAwake(); }
+  if (has("messageZoom")) {
+    if (compose.isOpen()) compose.applyZoom();
+    const html = $("r-body").contentDocument?.documentElement;
+    if (html) html.style.zoom = messageScale();
+  }
+  if (has("links")) relinkBody();
+  else if ((has("readerOriginal") || has("textPct")) && currentBody && state.openId) showBody();
+}
 systemDark.addEventListener("change", () => { if (settings.theme === "system") applyLayout(); });
 
 // ---------- state ----------

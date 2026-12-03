@@ -553,6 +553,22 @@ scenario("the address book survives a repeated full build and a second tab", asy
   await other.close();
 }, { settings: { pollSec: 600 } });
 
+scenario("a setting changed in one tab applies in the others, and a change made there keeps it", async (h, expect) => {
+  const { page } = h;
+  const other = await h.ctx.newPage(); await other.goto(`chrome-extension://${h.extId}/mail.html`); await other.waitForSelector("#rows .row", { timeout: 15000 });
+  await page.click("#gear"); await page.click("input[name=theme][value=dark]"); await page.click("#awake");
+  await other.waitForFunction(() => document.documentElement.dataset.theme === "dark" && !document.getElementById("awake").checked, null, { timeout: 5000 }).catch(() => {});
+  const taken = await other.evaluate(() => ({ theme: document.documentElement.dataset.theme, awake: document.getElementById("awake").checked }));
+  expect(taken.theme === "dark" && !taken.awake, "the other tab takes up the theme and keeping awake: " + JSON.stringify(taken));
+  // the other tab stores all its settings with its own change, and this tab's stay
+  await other.click("#gear"); await other.fill("#poll", "30"); await other.press("#poll", "Tab");
+  await page.waitForFunction(() => document.getElementById("poll").value === "30", null, { timeout: 5000 }).catch(() => {});
+  const { theme, awake, pollSec } = (await page.evaluate(() => chrome.storage.local.get("settings"))).settings;
+  const here = await page.evaluate(() => ({ theme: document.documentElement.dataset.theme, poll: document.getElementById("poll").value }));
+  expect(theme === "dark" && awake === false && pollSec === 30 && here.theme === "dark" && here.poll === "30", "both changes are stored and shown in the first tab: " + JSON.stringify({ theme, awake, pollSec, here }));
+  await other.close();
+});
+
 scenario("the address book's build reads the mail filed in other folders, and passes over what Sent, Inbox and Drafts hold", async (h, expect) => {
   const { page } = h;
   await page.waitForFunction(() => /^Contacts:/.test(document.getElementById("st-msg").textContent), null, { timeout: 15000 }).catch(() => {});   // the app's own build has finished
