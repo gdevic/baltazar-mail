@@ -14,15 +14,14 @@ No server, no analytics, no ads: your mail goes only between your browser and yo
 Everything a mail client does, and:
 
 - **Attachments open in place:** PDF, Office documents, spreadsheets, pictures and ZIP listings, without downloading. Right-click to download several at once in one ZIP file.
-- **A conversation in one list:** right-click a message › Show conversation lists the whole exchange from all your folders, each reply beneath the message it answers.
+- **Conversation view:** right-click a message › Show conversation lists (or press 'w') the whole exchange from all your folders, each reply beneath the message it answers.
 - **A folder's attachments in one list:** right-click a folder › Show attachments lists every attachment in its mail, with its subfolders' if you like, such as the tickets and itineraries of a trip.
-- **Rules that work by themselves:** file, mark, label, forward and answer mail as it arrives or when you run them. Pick the conditions from lists (Simple) or write them in the search language with more, with `and`, `or`, `not` and parentheses (Advanced, with its grammar a click away); each rule says what it does in a sentence, Test shows what it would catch before anything changes, only you switch a rule on (a change to it switches it off), Activity says where a message went, every run can be undone, and the rules back up to a file.
-- **Contacts in one list:** everyone in your mail, learned from the message headers and suggested as you write. Pin, hide, rename or delete them, write to several at once, and export the list to a text file you can edit and import back.
+- **Powerful email rules:** file, mark, label, forward and answer mail as it arrives or when you run them. Pick the conditions from lists (Simple) or write them in the search language with more, with `and`, `or`, `not` and parentheses (Advanced, with its grammar a click away); each rule says what it does in a sentence. Activity says where a message went, every run can be undone, and the rules back up to a file.
+- **Contacts:** everyone in your mail, learned from the message headers and suggested as you write. Pin, hide, rename or delete them, write to several at once, and export the list to a text file you can edit and import back.
 - **Sixteen light and dark palettes**, with a dark mode that darkens the messages to match.
 - **Undo for everything:** several levels of undo and redo for mailbox actions and Contacts, an undo history that takes back an older action alone, and undo-send.
 - **Tracking pictures removed** from every message, and **tracking removed from links** when you switch it on.
 - **A new-mail dot** on each folder new mail came to, until you open it, and on the tab and the toolbar button, handy for a pinned tab.
-- **Says what it is waiting for:** when your mail service is slow, limits requests or cannot be reached, the status bar says why and for how long, and one click copies a list of request times for a report.
 - **Keyboard shortcuts** throughout; press `?` in the app.
 
 [docs/features.md](docs/features.md) describes every feature, and what differs in the Gmail edition. [docs/rules.md](docs/rules.md) maps every choice a rule offers.
