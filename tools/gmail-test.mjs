@@ -386,6 +386,17 @@ const lastMod = () => modsOf().at(-1);
   const [arow] = (await api.search("apple1", 10)).messages;
   ok(arow?.attachmentCount === 1, "the row counts it: " + JSON.stringify(arow?.attachments));
   mock.messages.delete("apple1");
+  // Gmail gives a part's text converted to UTF-8, with the charset the sender named still in the
+  // part's Content-Type; bytes that are not UTF-8 are in the charset the part names
+  const named = (partId, mimeType, bytes) => ({ partId, mimeType, filename: "", headers: [{ name: "Content-Type", value: `${mimeType}; charset="iso-8859-2"` }], body: { size: bytes.length, data: Buffer.from(bytes).toString("base64url") } });
+  const latin2 = (id, parts) => mock.messages.set(id, { id, threadId: `t-${id}`, labelIds: ["INBOX"], snippet: "", internalDate: String(Date.now()), sizeEstimate: 100, payload: { partId: "", mimeType: "multipart/alternative", filename: "", headers: [{ name: "Subject", value: "račun" }, { name: "From", value: "a <a@x.com>" }], body: { size: 0 }, parts } });
+  latin2("latin2", [named("0", "text/plain", "Srdačan pozdrav, Zaprešić"), named("1", "text/html", "<p>Srdačan pozdrav, Zaprešić</p>")]);
+  const l2 = await api.body("latin2");
+  ok(l2.text === "Srdačan pozdrav, Zaprešić" && l2.html === "<p>Srdačan pozdrav, Zaprešić</p>", "text Gmail converted to UTF-8 is read as UTF-8, whatever charset its part names: " + JSON.stringify([l2.text, l2.html]));
+  latin2("latin2raw", [named("0", "text/plain", Buffer.from("53726461e8616e20706f7a647261762c205a61707265b969e6", "hex"))]);   // the same words in ISO-8859-2
+  const l2raw = await api.body("latin2raw");
+  ok(l2raw.text === "Srdačan pozdrav, Zaprešić", "bytes that are not UTF-8 are read as the charset the part names: " + JSON.stringify(l2raw.text));
+  for (const id of ["latin2", "latin2raw"]) mock.messages.delete(id);
 }
 // a conversation is the message's thread, its messages in Spam and Trash left out, each row in the
 // folder its labels place it in; a thread id that is not Gmail's never reaches a request

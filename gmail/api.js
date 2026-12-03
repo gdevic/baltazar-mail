@@ -766,7 +766,11 @@ export async function headers(m) {
 // ---------- body, parts ----------
 const fromB64url = s => { const b = atob(String(s || "").replace(/-/g, "+").replace(/_/g, "/")); const out = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i); return out; };
 const charsetOf = p => (partHeader(p, "content-type").match(/charset="?([^";\s]+)"?/i) || [])[1] || "utf-8";
+// The characters of a text part. Gmail gives a part's text converted to UTF-8 and leaves its
+// Content-Type as the sender wrote it, so the charset that header names is not the one the bytes
+// are in: they are read as UTF-8, and as the named charset only when they are not valid UTF-8.
 function decodeText(p, bytes) {
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* not UTF-8 */ }
   let dec; try { dec = new TextDecoder(charsetOf(p)); } catch { dec = new TextDecoder(); }
   return dec.decode(bytes);
 }
