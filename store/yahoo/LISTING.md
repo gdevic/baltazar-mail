@@ -25,7 +25,7 @@ Single purpose description:
 
 Permission justifications:
 
-- `storage`: Keeps the user's settings (layout, theme, fonts, intervals) on this computer, and, for the browser session only, the Yahoo session values that Yahoo's own web page uses, so the extension does not reload Yahoo's page for every request.
+- `storage`: Keeps on this computer the user's settings (layout, theme and contrast, sizes, fonts, intervals), the format of drafts saved here, the folders whose list of attachments includes those of their subfolders, each folder's unread and new counts as the mail tab last saw them (for the new-mail dot), when the browser put it to sleep in the last week (so Settings can say whether background mail checks were interrupted), up to 16 text symbols found in mail (for the composer's symbol picker) and the user's rules and what they keep (what they did, the messages Notify me caught, and the message ids, times and replied-to addresses that keep a rule from acting twice or past its limits); and, for the browser session only, the Yahoo session values that Yahoo's own web page uses, so the extension does not reload Yahoo's page for every request, and a message being printed, until the print page has read it.
 - `declarativeNetRequest`: Yahoo™'s mail servers accept requests only when they come from mail.yahoo.com. One rule, registered by the extension at start-up and shipped in its code, sets the Origin and Referer headers to https://mail.yahoo.com on the extension's own requests to Yahoo's mail hosts. The rule is limited to requests the extension itself initiates (initiatorDomains is the extension's own ID), to XHR/fetch requests only, and to mail.yahoo.com and its subdomains. It changes nothing on any web page the user visits.
 - Host permission `https://mail.yahoo.com/*`: All mailbox operations (folders, message lists, search, reading, moving, deleting, drafts and sending) go to Yahoo™'s mail API on this host, with the user's existing Yahoo sign-in.
 - Host permission `https://*.mail.yahoo.com/*`: Yahoo™ serves message source (used to show and download attachments), attachment thumbnails and images embedded in messages from subdomains of mail.yahoo.com (apis.mail.yahoo.com, cloud-apis.mail.yahoo.com).
@@ -34,8 +34,8 @@ Remote code: No, I am not using remote code. All code ships in the package; the 
 
 Data usage, what the extension handles (recommended declarations; all of it stays on the user's computer or goes only to Yahoo™):
 
-- Personal communications: email messages and attachments, fetched from Yahoo when the user opens them and shown on screen; not stored. An attachment is saved to the computer only when the user downloads it.
-- Personally identifiable information: names and email addresses from the headers of the user's own mail, kept locally for the Contacts list and for suggestions while writing and searching, and written to a file only when the user exports Contacts.
+- Personal communications: email messages and attachments, fetched from Yahoo when the user opens them and shown on screen; not stored, except the sender's name and the subject of each message a rule acted on (the newest 1,000) and the sender's name, address and subject of each message a rule's Notify me caught (the newest 100), kept locally for the rules' activity list and the Notify me bar, and up to 16 text symbols found in mail, kept locally for the symbol picker. An attachment is saved to the computer only when the user downloads it.
+- Personally identifiable information: names and email addresses from the headers of the user's own mail, kept locally for the Contacts list and for suggestions while writing and searching, and written to a file only when the user exports Contacts; and the addresses the user's rules forward to, with those a rule replied to in the last year, kept locally with the rules.
 - Authentication information: the Yahoo session values Yahoo's own web page uses, kept in the browser's session storage and cleared when the browser closes.
 
 Certify: data is not sold, not used for purposes unrelated to the single purpose, and not used for creditworthiness or lending. No analytics, telemetry or advertising.
@@ -63,6 +63,8 @@ Description:
 > Writing: new messages, replies, and forwards that keep the original's attachments, rich or plain text, inline images that can be resized, automatic drafts and undo-send. A reply or forward quotes the original as you read it.
 >
 > Contacts: everyone in your own mail, learned from the message headers and suggested as you write, with automated senders left out. Pin, hide, rename or delete people, see the recent mail with each, write to several at once, and export the list to a text file you can edit and import back.
+>
+> Rules: file, mark, forward or answer mail by themselves as it arrives, or when you run them, and Test shows what a rule would catch before anything changes. A rule that forwards or replies does so only once you switch it on, and at most 10 times an hour and 50 a day.
 >
 > Attachments open in place: documents, spreadsheets, presentations, images and media are previewed without downloading; documents are read inside an isolated sandbox with no access to your session. A folder's attachments can be listed in one place, with its subfolders' if you like, and several files downloaded together as one ZIP file.
 >
