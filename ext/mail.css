@@ -105,6 +105,10 @@ body.dragging iframe { pointer-events: none; }
 .folder .nm { overflow: hidden; text-overflow: ellipsis; }
 .folder .ct { margin-left: auto; padding-left: 8px; color: var(--fg3); font-size: calc(11 * var(--fu)); font-family: var(--mono); }
 .folder.unread .nm, .folder.unread .ct { color: var(--unread); font-weight: 600; }
+/* new mail since the folder was last opened: a dot before its count, the red of the tab's dot */
+.folder .nd { display: none; flex: none; width: calc(6 * var(--fu)); height: calc(6 * var(--fu)); margin-left: auto; border-radius: 50%; background: #e5322d; }
+.folder.fresh .nd { display: block; }
+.folder.fresh .ct { margin-left: 0; padding-left: 5px; }
 .folder.sys { color: var(--fg); }
 
 #list { grid-area: list; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -680,8 +684,8 @@ input.ru-name { display: block; box-sizing: border-box; margin: -3px -5px; paddi
   #c-suggest div.kb, #c-suggest div:hover, #search-suggest div.kb, #search-suggest div:hover, .seg button.on, .prow.marked, .frow.marked, .rrow.marked, .rrow.drop, .att-card.marked { outline: 1px dashed Highlight; outline-offset: -2px; }
   .row.sel, .frow.sel, .prow.sel, .rrow.sel, .arow.sel, .folder.active, .side-link.active { outline: 2px solid Highlight; outline-offset: -2px; }
   .row:hover:not(.sel), .frow:hover:not(.sel), .prow:hover:not(.sel), .rrow:hover:not(.sel), .arow:hover:not(.sel), .folder:hover:not(.active), .side-link:hover:not(.active) { outline: 1px dotted CanvasText; outline-offset: -2px; }
-  /* a switch's knob is a background, kept so that on and off can be told apart */
-  .rs { forced-color-adjust: none; }
+  /* a switch's knob and the new-mail dot are backgrounds, kept so that they show */
+  .rs, .folder .nd { forced-color-adjust: none; }
   #notice, #rnote { border: 2px solid CanvasText; }
   .row .sb mark { background: Mark; color: MarkText; }
   #ctx div.off, #history .h-row.off .h-what, #history .h-row.off .h-act { color: GrayText; }

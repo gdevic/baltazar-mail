@@ -383,7 +383,7 @@ function renderFolders() {
       ((state.view.kind === "folder" ? state.view.folderId : state.view.kind === "files" ? state.view.of : null) === f.id ? " active" : "");
     el.dataset.id = f.id;
     el.style.paddingLeft = `${8 + depth * 12}px`;
-    el.innerHTML = `${twistyHtml(twisty)}<span class="nm" title="${esc(folderName(f))}">${esc(label)}</span><span class="ct"></span>`;
+    el.innerHTML = `${twistyHtml(twisty)}<span class="nm" title="${esc(folderName(f))}">${esc(label)}</span><span class="nd"></span><span class="ct"></span>`;
     el.onclick = e => {
       if (e.target.closest(".tw") && twisty) { toggleExpand(f.name); return; }
       openFolder(f.id);
@@ -733,6 +733,10 @@ function updateFolderCounts() {
     const f = state.byId.get(el.dataset.id); if (!f) continue;
     el.querySelector(".ct").textContent = f.unread ? f.unread : (f.total || "");
     el.classList.toggle("unread", !!f.unread);
+    // new mail: its own, or a closed parent's for the folders inside it
+    const n = fresh.get(f.id) || 0, inside = !n && !!el.querySelector('.tw[data-tw="closed"]') && [...fresh.keys()].some(id => (state.byId.get(id)?.name || "").startsWith(f.name + "/"));
+    el.classList.toggle("fresh", !!(n || inside));
+    el.querySelector(".nd")?.setAttribute("title", n ? `${plural(n, "new message")} since you last opened it` : inside ? "New mail in a folder inside" : "");
   }
   updateTitle();
 }
@@ -762,8 +766,10 @@ async function actOnChanges() {
 let lastFoldersShown = "", lastTree = "", lastStarredCount = 0;
 async function loadFolders(silent = false) {
   const r = await api.folders();
-  // the counts on screen: the last answer's, or what an action has made them since (bumpFolder)
+  // the counts on screen: the last answer's, or what an action has made them since (bumpFolder);
+  // at the first check, those kept from the last session, for the mail that came meanwhile
   const onScreen = new Map(state.folders.map(f => [f.id, `${f.total}/${f.unread}`]));
+  const before = state.folders.length ? unreadNow() : await keptCounts();
   state.folders = r.folders;
   state.byId = new Map(r.folders.map(f => [f.id, f]));
   const changed = [];
@@ -783,15 +789,15 @@ async function loadFolders(silent = false) {
   // same as the one last drawn: the counts are then written in place, with no new tree.
   else if (r.folders.some(f => onScreen.get(f.id) !== `${f.total}/${f.unread}`)) updateFolderCounts();
   if (state.starredCount == null || (changed.length && (state.view.starred || Date.now() - lastStarredCount > 60000))) { lastStarredCount = Date.now(); refreshStarredCount(); }
+  grew(before);
   if (!silent) status(`${r.folders.length} folders`, r.ms);
   return changed;
 }
 
 // The tab's title: the messages Notify me listed that are not opened yet (🔔2), and Inbox's unread.
 function updateTitle() {
-  const unread = folderByType("INBOX")?.unread || 0, told = ruleNotes.filter(n => !n.seen).length;
-  document.title = (told ? `🔔${told} ` : "") + (unread ? `(${unread}) ` : "") + APP;
-  noteInbox(unread);
+  const unread = folderByType("INBOX")?.unread || 0, waiting = ruleNotes.filter(n => !n.seen).length;
+  document.title = (waiting ? `🔔${waiting} ` : "") + (unread ? `(${unread}) ` : "") + APP;
 }
 
 // ---------- Notify me ----------
@@ -829,26 +835,63 @@ chrome.action?.setBadgeBackgroundColor?.({ color: "#1e8e3e" })?.catch?.(() => {}
 rulerun.watchNotes(renderNotes);
 rulerun.notes().then(renderNotes).catch(() => {});
 
-// Mail that arrives while this tab is in the background puts a red dot on the tab icon (all a
-// pinned tab shows) and on the toolbar button; looking at the tab clears it.
-let lastUnread = null, newMail = false;
-function noteInbox(unread) {
-  if (lastUnread != null && unread > lastUnread && document.visibilityState === "hidden") setNewMail(true);
-  lastUnread = unread;
-  if (document.visibilityState === "visible") looked();
+// ---------- new mail ----------
+// Mail that arrives in a folder while the folder is not in front (another folder or view is open,
+// or the tab is in the background) is new until that folder is opened: a dot on its row in the
+// folder pane (on a closed parent's row for a folder inside it), and a red dot on the tab's icon
+// (all a pinned tab shows) and on the toolbar button while any folder has new mail. It is told by
+// a folder's unread mail growing from one check to the next, whatever filed it there: new mail in
+// Inbox, the mail service's own filters, which file it before the app sees it, or the app's rules,
+// whose filing of new mail (inTurn's arrival) takes what is new along with it. What the user does
+// changes the counts at once (bumpFolder), so it is never taken for new mail. Spam, Trash, Sent,
+// Drafts and Archive (in Gmail, all mail) have no new mail, and a folder's new mail is at most its
+// unread mail. What is new, and the unread counts it is told by, are kept for the account
+// (newMail), so that a reload, or a tab that opens after the browser was closed, finds what came
+// meanwhile. A message a rule tells of (Notify me) dots the tab too while it is in the background.
+const fresh = new Map();         // folder id -> how many of its messages are new
+let told = false, newMail = false;
+const NO_NEW = ["BULK", "TRASH", "SENT", "DRAFT", "ARCHIVE"];
+const takesNew = f => !!f && !isHidden(f) && !NO_NEW.includes(folderType(f));
+// The folder the user is looking at: open, in a tab in front.
+const inFront = id => document.visibilityState === "visible" && state.view.kind === "folder" && state.view.folderId === id;
+const unreadNow = () => new Map(state.folders.map(f => [f.id, f.unread || 0]));
+// Unread mail grown or shrunk since before (folder id -> unread then): grown is new where its
+// folder is not in front; shrunk (read, or filed elsewhere) takes from what is new.
+function grew(before) {
+  for (const f of state.folders) {
+    if (!before.has(f.id)) continue;
+    const d = (f.unread || 0) - before.get(f.id);
+    if (d > 0 && takesNew(f) && !inFront(f.id)) fresh.set(f.id, (fresh.get(f.id) || 0) + d);
+    else if (d < 0 && fresh.has(f.id)) fresh.set(f.id, fresh.get(f.id) + d);
+  }
+  showNew();
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { setNewMail(false); looked(); } });
-
-// The time the tab was last looked at is kept across browser restarts, so a tab that loads in the
-// background (a pinned tab when the browser starts) can put up the dot for unread Inbox mail that
-// arrived while the browser was closed.
-const looked = () => chrome.storage.local.set({ inboxSeen: Date.now() }).catch(() => {});
-async function noteMissed() {
-  if (document.visibilityState !== "hidden") return;
-  const seen = (await chrome.storage.local.get("inboxSeen").catch(() => ({}))).inboxSeen;
-  if (!seen || document.visibilityState !== "hidden" || state.view.folderId !== inboxId()) return;
-  if (state.messages.some(m => !m.flags?.read && (Number(m.headers?.date) * 1000) > seen)) setNewMail(true);
+// What is new drawn and kept: none in a folder in front, at most each folder's unread.
+function showNew() {
+  for (const [id, n] of fresh) {
+    const f = state.byId.get(id), most = Math.min(n, f?.unread || 0);
+    if (!takesNew(f) || inFront(id) || most <= 0) fresh.delete(id); else fresh.set(id, most);
+  }
+  updateFolderCounts();
+  setNewMail(told || fresh.size > 0);
+  keepNew();
 }
+let keptNew = "";
+function keepNew() {
+  const account = $("account").textContent;
+  if (!account || !state.folders.length) return;
+  const kept = JSON.stringify({ account, unread: Object.fromEntries(unreadNow()), fresh: Object.fromEntries(fresh) });
+  if (kept !== keptNew) { keptNew = kept; chrome.storage.local.set({ newMail: JSON.parse(kept) }).catch(() => {}); }
+}
+// The unread counts last kept for this account, what was new then taken up again.
+async function keptCounts() {
+  const k = (await chrome.storage.local.get("newMail").catch(() => ({}))).newMail;
+  if (!k || k.account !== $("account").textContent) return new Map();
+  for (const [id, n] of Object.entries(k.fresh || {})) fresh.set(id, n);
+  return new Map(Object.entries(k.unread || {}));
+}
+// Coming back to the tab: what the open folder holds is in front, and Notify me's dot goes.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { told = false; showNew(); } });
 
 const PLAIN_ICONS = { 16: "icons/16.png", 32: "icons/32.png" };
 async function dottedIcon(size) {
@@ -860,6 +903,8 @@ async function dottedIcon(size) {
   g.beginPath(); g.arc(24.5 * k, 24.5 * k, 7 * k, 0, 2 * Math.PI); g.fill(); g.stroke();
   return { url: c.toDataURL("image/png"), data: g.getImageData(0, 0, size, size) };
 }
+// A message Notify me caught while the tab is in the background (rulerun).
+function toldOf() { if (document.hidden) { told = true; showNew(); } }
 async function setNewMail(on) {
   if (on === newMail) return;
   newMail = on;
@@ -2293,11 +2338,17 @@ function touchedSince(ids, t) {
 
 // A change the app makes by itself (a rule's run) takes its turn among the user's own: it waits
 // while one of those runs, where a key pressed meanwhile would be dropped.
-async function inTurn(change) {
+// arrival: the change is a rule's on new mail, whose filing moves what is new with the mail.
+async function inTurn(change, { arrival = false } = {}) {
   for (let tries = 0; tries < 600; tries++) {
     if (busy) { await pause(100); continue; }
     let ran = false, out, failed = null;
-    await run(async () => { ran = true; try { out = await change(); } catch (e) { failed = e; } });
+    await run(async () => {
+      ran = true;
+      const before = arrival ? unreadNow() : null;
+      try { out = await change(); } catch (e) { failed = e; }
+      if (before) grew(before);
+    });
     if (!ran) continue;
     if (failed) throw failed;
     return out;
@@ -2598,6 +2649,7 @@ async function openFolder(id) {
   state.view = { kind: "folder", folderId: id, term: "" };
   $("search").value = "";
   scopeOff = false; updateScopeChip();
+  showNew();
   renderFolders();
   const v = state.view;
   await loadList("fresh");
@@ -3449,7 +3501,6 @@ async function startUp() {
     startPolling();
     applyAwake();
     await openFolder(inboxId());
-    noteMissed();
     syncContacts();
     refreshOwn().then(() => rulerun.start()).catch(e => console.error("rules", e));
   } catch (e) { if (e instanceof api.NotSignedIn) showSignIn(e); else showStartError(e); }
@@ -3683,7 +3734,7 @@ people.init(peopleHooks);
 $("contacts-link").onclick = () => openContacts();
 rulerun.init({
   account: () => $("account").textContent, signedIn: () => state.signedIn, folders: () => state.folders, me: () => ownAddresses,
-  setFlagRows, moveRows, labelRows, inTurn, undoable: pushUndo, status, statusQuietly, notify, setNewMail,
+  setFlagRows, moveRows, labelRows, inTurn, undoable: pushUndo, status, statusQuietly, notify, toldOf,
   about: m => aboutMessages([m], 1, "").trim(), touchedSince,
   quotable: body => inlineImages(cleanHtml(body.html, body), body), scheduleSend, failed: (e, what) => handleError(e, what, { quiet: true }),
 });

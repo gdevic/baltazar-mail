@@ -58,7 +58,7 @@ async function fresh({ account = "me@y.com" } = {}) {
     setFlagRows: async (rows, flag, value) => { if (flag === "flagged" && value) did.star.push(...rows.map(m => m.id)); return done(rows); },
     moveRows: async (rows, dest) => { did.moves.push(...rows.map(m => [m.id, dest.id])); return done(rows, rows.map(m => `m:${m.id}:folder`)); },
     labelRows: async (rows, label) => { did.labels.push(...rows.map(m => [m.id, label])); return done(rows, rows.map(m => `m:${m.id}:folder`)); },
-    inTurn: fn => fn(), undoable: e => did.entries.push(e), status: () => {}, statusQuietly: () => {}, notify: text => did.notes.push(text), setNewMail: () => {},
+    inTurn: fn => fn(), undoable: e => did.entries.push(e), status: () => {}, statusQuietly: () => {}, notify: text => did.notes.push(text), toldOf: () => {},
     about: () => "", touchedSince: () => new Set(), quotable: async () => "", scheduleSend: job => did.sends.push(job), failed: e => did.failed.push(e.message),
   };
   run.init(hooks);
