@@ -255,8 +255,10 @@ async function attempt(name, requests, files, headers, tries) {
     await bootstrap(true);
     return attempt(name, requests, files, headers, { ...tries, auth: false });
   }
+  // An answer that is not Yahoo's own, or a refusal of the whole batch, carries the HTTP status
+  // (status), and the first also notJson, for a caller to tell whether Yahoo may have acted.
   let doc;
-  try { doc = JSON.parse(text); } catch { throw new ApiError(`${name}: HTTP ${resp.status}, non-JSON response`, text.slice(0, 300)); }
+  try { doc = JSON.parse(text); } catch { throw Object.assign(new ApiError(`${name}: HTTP ${resp.status}, non-JSON response`, text.slice(0, 300)), { status: resp.status, notJson: true }); }
   if (doc.error) {
     const code = doc.error.code || "";
     if (code === "EP-4010" && tries.rules) {
@@ -271,7 +273,7 @@ async function attempt(name, requests, files, headers, tries) {
       if (tries.auth) { await bootstrap(true); return attempt(name, requests, files, headers, { ...tries, auth: false }); }
       if (code === "EC-4008") throw new NotSignedIn();
     }
-    throw new ApiError(`${name}: HTTP ${resp.status} ${JSON.stringify(doc.error).slice(0, 160)}`, doc.error);
+    throw Object.assign(new ApiError(`${name}: HTTP ${resp.status} ${JSON.stringify(doc.error).slice(0, 160)}`, doc.error), { status: resp.status });
   }
   const responses = doc.result?.responses || [];
   responses.ms = ms;
@@ -733,12 +735,15 @@ export async function send(d, sentFolderId) {
   ];
   // A send that got no answer may have gone: one that timed out, or lost its connection while the
   // browser was online, since fetch cannot tell a request never sent from one whose answer was
-  // lost; only one made while the browser knew itself offline surely did not go.
+  // lost; only one made while the browser knew itself offline surely did not go. So may one
+  // answered with a server error (5xx), or with what is not Yahoo's JSON, since Yahoo may have
+  // sent it first; one whose request Yahoo refused (4xx) did not go.
   const online = globalThis.navigator?.onLine !== false;
   let r;
   try { r = await batch("messages.saveAndSend", [req], true, allFiles(d)); }
   catch (e) {
-    if (e instanceof Timeout || (e instanceof Offline && online)) { e.mayHaveSent = true; e.message += "; it may still have been sent, so check Sent before sending it again"; }
+    const unclear = e instanceof ApiError && (e.status >= 500 || (e.notJson && e.status < 400));
+    if (e instanceof Timeout || (e instanceof Offline && online) || unclear) { e.mayHaveSent = true; e.message += "; it may still have been sent, so check Sent before sending it again"; }
     throw e;
   }
   const { message } = saveResult(r);

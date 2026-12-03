@@ -70,6 +70,23 @@ ok(throws({ ...base, refs: [{ messageId: "a/b", partId: "2" }] }), "bad attachme
   clearInterval(alive);
 }
 
+// A send answered with a server error, or with what is not Yahoo's JSON, may have gone; one whose
+// request Yahoo refused did not.
+{
+  const boot = '<script>window.AppBootstrapData={"appId":"A","mailWssid":"W","primaryMailbox":{"id":"M","email":"e@x"}}</script>';
+  let answer;
+  globalThis.fetch = url => Promise.resolve(String(url) === "https://mail.yahoo.com/" ? new Response(boot) : answer());
+  const sent = async (body, status) => { answer = () => new Response(body, { status }); try { await send({ ...base, to: [{ email: "x@y.z" }] }, "2"); return null; } catch (e) { return e; } };
+  const gateway = await sent("<html>Bad gateway</html>", 502);
+  const failed = await sent(JSON.stringify({ error: { code: "EC-5000", message: "internal" } }), 500);
+  const cut = await sent('{"result":{"respon', 200);
+  const refused = await sent(JSON.stringify({ error: { code: "EC-4001", message: "bad request" } }), 400);
+  const tooLarge = await sent("<html>Request too large</html>", 413);
+  ok(gateway?.mayHaveSent && /may still have been sent/.test(gateway.message), "a send answered by a gateway's page may have gone: " + gateway?.message);
+  ok(failed?.mayHaveSent && cut?.mayHaveSent, "and so may one answered with a server error, or cut short: " + JSON.stringify({ failed: failed?.message, cut: cut?.message }));
+  ok(refused && !refused.mayHaveSent && tooLarge && !tooLarge.mayHaveSent, "one whose request Yahoo refused did not: " + JSON.stringify({ refused: refused?.message, tooLarge: tooLarge?.message }));
+}
+
 // A message's headers come from the start of its source: what follows the empty line that ends them
 // is never read, and the download is stopped. The headers are kept for the next rule that asks.
 {
