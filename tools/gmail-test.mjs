@@ -103,6 +103,14 @@ const headersOf = raw => { const h = {}; for (const line of text(raw).split("\r\
   const fine = await refused({ to: [{ email: "o'neil+tag@sub.example.co.uk" }, { name: "IP", email: "a@[192.168.0.1]" }] });
   ok(fine === "", "ordinary addresses are written: " + fine);
 }
+// a line break in a name or a subject starts no header of its own: a sender's name decoded from an
+// encoded word can hold one, and a rule's reply writes that name in To unread
+{
+  const raw = await build({ from: { email: "me@x.com" }, to: [{ name: "Ann\r\nBcc: evil@x.com", email: "ann@x.com" }], subject: "Re: Hi\r\nBcc: evil@x.com\nX-Evil: 1", text: "" });
+  const h = headersOf(raw), head = text(raw).split("\r\n\r\n")[0];
+  ok(!("bcc" in h) && !("x-evil" in h) && !/\r\n(Bcc|X-Evil):/i.test(head), "a line break in a name or a subject adds no header: " + JSON.stringify(head));
+  ok(h.subject === "Re: Hi Bcc: evil@x.com X-Evil: 1", "a subject's line breaks become spaces: " + h.subject);
+}
 // a Reply-To that differs from From is written; one equal to From is not
 {
   const a = headersOf(await build({ from: { email: "me@x.com" }, replyTo: { email: "other@x.com" }, subject: "s", text: "" }));
