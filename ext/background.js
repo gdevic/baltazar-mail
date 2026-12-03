@@ -3,12 +3,15 @@
 import "./worker.js";
 
 const PAGE = chrome.runtime.getURL("mail.html");
+// The mail tabs that are open, found as the extension's own pages, since without the "tabs"
+// permission no tab's address can be seen: [{ tabId, windowId, ... }], one for each tab.
+const mailTabs = () => chrome.runtime.getContexts({ contextTypes: ["TAB"], documentUrls: [PAGE], frameIds: [0] });
 
 chrome.action.onClicked.addListener(async () => {
-  const tabs = await chrome.tabs.query({ url: PAGE });
-  if (tabs.length) {
-    await chrome.tabs.update(tabs[0].id, { active: true });
-    await chrome.windows.update(tabs[0].windowId, { focused: true });
+  const [tab] = await mailTabs();
+  if (tab) {
+    await chrome.tabs.update(tab.tabId, { active: true });
+    await chrome.windows.update(tab.windowId, { focused: true });
   } else {
     await chrome.tabs.create({ url: PAGE });
   }
@@ -16,6 +19,6 @@ chrome.action.onClicked.addListener(async () => {
 
 // The new-mail dot on the toolbar button belongs to an open mail tab; with none left, the
 // button returns to the plain icon.
-chrome.tabs.onRemoved.addListener(async () => {
-  if (!(await chrome.tabs.query({ url: PAGE })).length) chrome.action.setIcon({ path: { 16: "icons/16.png", 32: "icons/32.png" } }).catch(() => {});
+chrome.tabs.onRemoved.addListener(async id => {
+  if (!(await mailTabs()).some(t => t.tabId !== id)) chrome.action.setIcon({ path: { 16: "icons/16.png", 32: "icons/32.png" } }).catch(() => {});
 });
