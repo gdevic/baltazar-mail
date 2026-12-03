@@ -1084,17 +1084,20 @@ const threadOf = meta => meta.threadId ?? meta.message?.threadId;
 function withoutThread({ threadId, ...meta }) { return meta.message ? { ...meta, message: withoutThread(meta.message) } : meta; }
 
 // Uploads a draft or a send as multipart: the JSON part names the draft and thread, the second
-// part is the message itself. A thread Gmail refuses (400) is tried once without.
+// part is the message itself. A thread Gmail refuses (400) is tried once without. A send that got
+// no answer may have gone: one that timed out, failed at Gmail (5xx), or lost its connection while
+// the browser was online, since fetch cannot tell a request never sent from one whose answer was
+// lost; only one made while the browser knew itself offline surely did not go.
 async function upload(method, path, meta, raw, what) {
   const boundary = `rel_${crypto.randomUUID()}`;
   const head = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: message/rfc822\r\n\r\n`;
   const body = new Blob([head, raw, `\r\n--${boundary}--\r\n`]);
-  const timeout = TIMEOUTS.batch + Math.ceil(raw.length / 1048576) * TIMEOUTS.perMB;
+  const timeout = TIMEOUTS.batch + Math.ceil(raw.length / 1048576) * TIMEOUTS.perMB, online = globalThis.navigator?.onLine !== false;
   try {
     return await call(method, path, { query: { uploadType: "multipart" }, body, type: `multipart/related; boundary=${boundary}`, base: UPLOAD, timeout, units: what === "send" ? UNITS.send : method === "PUT" ? UNITS.draftUpdate : UNITS.draftCreate, once: what === "send" });
   } catch (e) {
     if (e instanceof ApiError && e.detail?.status === 400 && threadOf(meta)) return upload(method, path, withoutThread(meta), raw, what);
-    if (what === "send" && (e instanceof Timeout || e.detail?.status >= 500)) { e.mayHaveSent = true; e.message += "; it may still have been sent, so check Sent before sending it again"; }
+    if (what === "send" && (e instanceof Timeout || e.detail?.status >= 500 || (e instanceof Offline && online))) { e.mayHaveSent = true; e.message += "; it may still have been sent, so check Sent before sending it again"; }
     throw e;
   }
 }

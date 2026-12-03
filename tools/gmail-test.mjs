@@ -860,7 +860,7 @@ const lastMod = () => modsOf().at(-1);
     "the report sums up, and names no id: " + JSON.stringify([lines[0], lines.at(-1), lines.length]));
 }
 // Paging to the exact end of a list, a search in All Mail, and a send that Gmail answers with a
-// server error after it was sent.
+// server error after it was sent, or whose connection drops after it was sent.
 {
   for (const id of ["pg1", "pg2", "pg3", "pg4"]) mock.addMessage({ id, labels: ["Label_pg"], subject: id, from: "p <p@x.com>", cc: "", html: "<p>p</p>" });
   const page = async off => (await api.list("Label_pg", 2, off)).messages.map(x => x.id).join();
@@ -885,6 +885,27 @@ const lastMod = () => modsOf().at(-1);
     before = null;
     ok(/may still have been sent/.test(got.e?.message || "") && sentCopies(subject) === 1, `a send answered 503 (${via}.send) is not sent again: ` + JSON.stringify({ error: got.e?.message, copies: sentCopies(subject) }));
   }
+  // a send whose connection dropped after Gmail had it may have gone too (fetch fails alike either
+  // way), unless the browser knew itself offline before it was made
+  const lostSend = async (subject, delivered) => {
+    before = (method, url, body, headers) => {
+      if (!url.includes("/upload/gmail/v1/users/me/messages/send")) return null;
+      before = null;
+      if (delivered) gm.respond(method, url, body, headers);
+      throw new TypeError("Failed to fetch");
+    };
+    const got = await outcome(api.send({ csid: `c-${subject}`, from: { name: "Me", email: "me@gmail.com" }, to: [{ name: "", email: "ann@x.com" }], cc: [], bcc: [], subject, html: "<p>hi</p>", files: [], refs: [], inline: [] }));
+    before = null;
+    return got.e;
+  };
+  const lost = await lostSend("Lost on the way", true);
+  ok(lost instanceof api.Offline && lost.mayHaveSent === true && /may still have been sent/.test(lost.message) && sentCopies("Lost on the way") === 1,
+    "a send whose connection dropped may have gone: " + JSON.stringify({ name: lost?.name, message: lost?.message, copies: sentCopies("Lost on the way") }));
+  const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: false } });
+  const unsent = await lostSend("Never left", false);
+  if (nav) Object.defineProperty(globalThis, "navigator", nav); else delete globalThis.navigator;
+  ok(unsent instanceof api.Offline && !unsent.mayHaveSent, "one made while the browser knew itself offline did not go: " + JSON.stringify({ name: unsent?.name, message: unsent?.message }));
 }
 // A change of more than a thousand messages goes a thousand at a time; when a later thousand
 // fails, those done before it are reported as done.

@@ -731,9 +731,16 @@ export async function send(d, sentFolderId) {
     { id: "GetSimpleBody", method: "GET", uri: "/ws/v3/mailboxes/@.id==<mb>/messages/@.id==$(messageId)/content/simplebody/full" },
     sendReq,
   ];
+  // A send that got no answer may have gone: one that timed out, or lost its connection while the
+  // browser was online, since fetch cannot tell a request never sent from one whose answer was
+  // lost; only one made while the browser knew itself offline surely did not go.
+  const online = globalThis.navigator?.onLine !== false;
   let r;
   try { r = await batch("messages.saveAndSend", [req], true, allFiles(d)); }
-  catch (e) { if (e instanceof Timeout) e.message += "; it may still have been sent, so check Sent before sending it again"; throw e; }
+  catch (e) {
+    if (e instanceof Timeout || (e instanceof Offline && online)) { e.mayHaveSent = true; e.message += "; it may still have been sent, so check Sent before sending it again"; }
+    throw e;
+  }
   const { message } = saveResult(r);
   const sent = r.find(x => x.id === "SendMessage");
   const code = sent?.httpCode ?? 0;

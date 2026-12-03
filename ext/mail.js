@@ -256,13 +256,15 @@ const cause = e => e instanceof api.Offline ? noConnection(e) : e instanceof Typ
 // Errors that mean "no session" show the sign-in panel, or while the mailbox is on screen and the
 // provider asks only to confirm the sign-in, a notice of their own (see renew); a lost connection
 // its own notice (see offline). Both take again, to load once that is over what could not be
-// loaded. Others show a notice, or with quiet (a background check that simply runs again) only the
-// status line. A quiet one, and a lost connection, go to the console as information: the
-// browser's extension page lists console errors and warnings as the extension's own, and a dropped
-// connection or a computer waking from sleep is neither.
+// loaded. A send that lost its connection may still have gone (mayHaveSent), and says so in a
+// notice of its own rather than the lost connection's. Others show a notice, or with quiet (a
+// background check that simply runs again) only the status line. A quiet one, and a lost
+// connection, go to the console as information: the browser's extension page lists console errors
+// and warnings as the extension's own, and a dropped connection or a computer waking from sleep is
+// neither.
 function handleError(e, what, { quiet = false, again = null } = {}) {
   if (e instanceof api.NotSignedIn) { if (e.code === "renew" && state.signedIn) renew(what, again); else showSignIn(e); return; }
-  if (e instanceof api.Offline) { console.info(what, e); offline(e, what, again); return; }
+  if (e instanceof api.Offline && !e.mayHaveSent) { console.info(what, e); offline(e, what, again); return; }
   if (quiet) { console.info(what, e); status(`${what}: ${cause(e)}`); }
   else { console.error(what, e); notify(FAILED[what] || `Something went wrong (${what}).`, { detail: cause(e), err: e, what }); }
 }
