@@ -2,10 +2,12 @@
 // once and only once (the first bookmark of a folder, mail a run could not check, mail filed by
 // hand or by a rule), sender: conditions before Contacts is built, the folders after one that
 // failed, rules that cannot run kept off (a folder gone switching them off), rules from a file or
-// another account that forward or reply coming in off, a cancelled
-// rule send giving its place back, Run now and Test on a rule with no folder, a rule run only when
-// asked left out of new mail and run on its folders, and whose a run's undo entry is. The adapter, Contacts and the composer are stand-ins
-// (tools/fixtures/rulerun-stubs.mjs), put in place of the modules rulerun.js imports.
+// another account that forward or reply coming in off, a cancelled rule send giving its place
+// back, the limits on rule sends (an hour's, a day's, a message answered once) and a failed send
+// giving its place back unless it may have gone, Run now and Test on a rule with no folder, a rule
+// run only when asked left out of new mail and run on its folders, and whose a run's undo entry
+// is. The adapter, Contacts and the composer are stand-ins (tools/fixtures/rulerun-stubs.mjs), put
+// in place of the modules rulerun.js imports.
 // node tools/rulerun-test.mjs
 import * as mod from "node:module";
 
@@ -217,6 +219,56 @@ const EVERY = "-from:nobody@none.invalid";
   check("so the sender's next message is answered", did.sends.length, 2);
   await did.sends[1].run();
   check("to the From address", box.sent.map(d => d.to.map(a => a.email)), [["ana@z.com"]]);
+}
+// the limits on what rules send: 10 an hour, 50 a day, and a message answered only once
+const LIMIT = "not sent: rules send at most 10 messages an hour and 50 a day";
+const refusals = () => (data.ruleActivity || []).filter(r => r.why).map(r => r.why);
+{
+  const { run, did } = await fresh();
+  box.folders["1"] = [msg("old", HOUR)];
+  await run.save({ name: "Away", when: { arrive: [INBOX] }, if: EVERY, then: [{ do: "reply", text: "Away.", once: 4 }] });
+  await run.switchOn([(await run.list())[0].rule.id], true);
+  await run.start(); await settle();
+  for (let i = 0; i < 11; i++) box.folders["1"].push(msg(`p${i}`, MIN + i * 1000, `p${i}@z.com`));
+  run.changed("1"); await run.arrived(); await settle();
+  check("rules send at most 10 messages an hour", [did.sends.length, refusals()], [10, [LIMIT]]);
+}
+{
+  const { run, did } = await fresh();
+  box.folders["1"] = [msg("old", HOUR)];
+  await run.save({ name: "Forward", when: { arrive: [INBOX] }, if: EVERY, then: [{ do: "forward", to: ["x@outside.com"], files: true }] });
+  await run.switchOn([(await run.list())[0].rule.id], true);
+  await run.start(); await settle();
+  data.ruleState = { v: 1, account: "", watch: {}, rules: {}, sent: {}, replied: {}, ...data.ruleState, sends: Array(50).fill(Date.now() - 2 * HOUR) };
+  box.folders["1"].push(msg("d1", MIN, "ana@z.com"));
+  run.changed("1"); await run.arrived(); await settle();
+  check("and at most 50 a day", [did.sends.length, refusals()], [0, [LIMIT]]);
+}
+{
+  // a forward, since a reply to the same sender is refused first by its once a few days
+  const { run, did } = await fresh();
+  box.folders["1"] = [msg("f1", HOUR, "ana@z.com")];
+  const { rule } = await run.save({ name: "Forward", when: { arrive: [INBOX] }, if: EVERY, then: [{ do: "forward", to: ["x@outside.com"], files: true }] });
+  await run.switchOn([rule.id], true);
+  await run.runNow({ ids: [rule.id] });
+  await run.runNow({ ids: [rule.id] });
+  check("a message a rule forwarded is not forwarded again", [did.sends.length, refusals()], [1, ["not sent: it was answered already"]]);
+}
+{
+  const { run, did } = await fresh();
+  box.folders["1"] = [msg("old", HOUR)];
+  await run.save({ name: "Forward", when: { arrive: [INBOX] }, if: EVERY, then: [{ do: "forward", to: ["x@outside.com"], files: true }] });
+  await run.switchOn([(await run.list())[0].rule.id], true);
+  await run.start(); await settle();
+  box.folders["1"].push(msg("s1", MIN, "ana@z.com"), msg("s2", MIN / 2, "bo@z.com"));
+  run.changed("1"); await run.arrived(); await settle();
+  box.sendFails = { savedId: "S1" };
+  await did.sends[0].run().catch(() => {});
+  box.sendFails = { mayHaveSent: true };
+  await did.sends[1].run().catch(() => {});
+  const st = data.ruleState;
+  check("a send that failed gives its place back and its draft goes; one that may have gone keeps both",
+    [did.sends.length, st.sends.length, Object.keys(st.sent).length, box.calls.filter(c => c[0] === "deleteForever")], [2, 1, 1, [["deleteForever", "S1"]]]);
 }
 
 // ---------- run when asked ----------
