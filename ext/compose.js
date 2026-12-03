@@ -238,6 +238,14 @@ async function loadAccounts() {
   sel.innerHTML = accounts.map(a => `<option value="${esc(a.email)}">${esc(a.sendingName ? `${a.sendingName} <${a.email}>` : a.email)}</option>`).join("");
   return accounts;
 }
+// The From choice. An address the list lacks (the sending addresses could not be loaded) gets an
+// option of its own: a select without that option keeps no value, and every save and send would
+// then fail for want of a From address.
+function setFrom(email) {
+  const sel = $("c-from");
+  if (email && ![...sel.options].some(o => o.value === email)) sel.add(new Option(email, email));
+  sel.value = email;
+}
 
 // ---------- draft formats ----------
 // A draft opens in the format it was saved in, never in whatever the default is now (converting
@@ -321,7 +329,7 @@ async function openNow(opts) {
   draft.mode = opts.mode;
   $("c-title").textContent = { new: "New message", reply: "Reply", replyAll: "Reply all", forward: "Forward", draft: "Draft" }[opts.mode];
   const fromAcct = accounts.find(a => (h.from?.[0]?.email || "").toLowerCase() === a.email.toLowerCase() && opts.mode === "draft") || primary;
-  $("c-from").value = fromAcct.email;
+  setFrom(fromAcct.email);
   fields.to.set(to); fields.cc.set(cc); fields.bcc.set(bcc);
   // Cc and Bcc show and hide together, as their toggle does
   const copies = cc.length || bcc.length;
@@ -1308,7 +1316,7 @@ async function reopenFrom(snap) {
   await loadAccounts();
   draft = { csid: snap.csid, mode: snap.mode, inReplyTo: snap.inReplyTo, files: snap.files, refs: snap.refs, savedId: snap.savedId, html: snap.html, images: snap.images };
   $("c-title").textContent = "Message not sent";
-  $("c-from").value = snap.d.from.email;
+  setFrom(snap.d.from.email);
   fields.to.set(snap.d.to); fields.cc.set(snap.d.cc); fields.bcc.set(snap.d.bcc);
   const copies = snap.d.cc.length || snap.d.bcc.length;
   $("c-cc-row").classList.toggle("hidden", !copies); $("c-bcc-row").classList.toggle("hidden", !copies);
