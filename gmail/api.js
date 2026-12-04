@@ -186,10 +186,11 @@ async function timed(what, url, init, ms, read, cap = FOREGROUND, twice = false)
 // What a call of the user's waits for, in the words the client shows (activity.wait); background
 // work waits unseen.
 const SAYS = { limit: "Gmail's request limit is reached", pace: "keeping under Gmail's request limit", again: "Gmail is busy, asking again" };
-async function pause(ms, says = null) {
+// signal: aborted, the pause ends at once.
+async function pause(ms, says = null, signal = null) {
   if (!(ms > 0)) return;
   const done = says ? activity.wait(says, Date.now() + ms) : null;
-  try { await sleep(ms); } finally { done?.(); }
+  try { await sleep(ms, signal); } finally { done?.(); }
 }
 
 // Quota: Gmail gives each user of a project 6,000 units a minute (its quota page; a project gets
@@ -202,7 +203,8 @@ async function pause(ms, says = null) {
 // BACKGROUND_BATCH rows to a batch, one request every BACKGROUND_GAP, and none while a request of
 // the user's runs or for YIELD after one, so it never comes in bursts and nothing the user does
 // waits behind it. A call of the user's that has to wait, for the pace or for the minute of a
-// refusal to end, is a wait the client tells of.
+// refusal to end, is a wait the client tells of. A call whose signal is aborted (a list the user
+// has moved on from) gives up while it waits and is never made, so the quota goes to what is shown.
 const FOREGROUND = 5500, BACKGROUND = 2000, GRANTED = 6000;
 // What each method costs, as Gmail's quota page says: a message read whole (format full or raw)
 // costs three times one read without its body (metadata or minimal).
@@ -214,12 +216,13 @@ let granted = GRANTED;       // what Gmail allows a user a minute: GRANTED, or t
 let blockedUntil = 0;        // Gmail refused one of the user's calls for quota: nothing goes before its minute is over
 let backgroundUntil = 0;     // Gmail refused background work for quota: only background work waits
 let foregroundBusy = 0, lastForeground = 0, lastBackground = 0;
-async function quota(units, cap = FOREGROUND) {
+async function quota(units, cap = FOREGROUND, signal = null) {
   const background = cap === BACKGROUND;
   for (;;) {
+    signal?.throwIfAborted();
     const now = Date.now();
     const until = background ? Math.max(blockedUntil, backgroundUntil, lastBackground + BACKGROUND_GAP, lastForeground + YIELD) : blockedUntil;
-    if (now < until) { await pause(until - now, background ? null : SAYS.limit); continue; }
+    if (now < until) { await pause(until - now, background ? null : SAYS.limit, signal); continue; }
     if (background && foregroundBusy) { await sleep(250); continue; }
     while (spent.length && now - spent[0][0] >= 60000) spent.shift();
     // how long until enough of this spending is a minute old for the call to fit under limit
@@ -231,7 +234,7 @@ async function quota(units, cap = FOREGROUND) {
     };
     const ms = Math.max(wait(spent, allowance), background ? wait(spent.filter(s => s[2]), Math.min(BACKGROUND, allowance)) : 0);
     if (!ms) { spent.push([now, units, background]); if (background) lastBackground = now; return; }
-    await pause(ms, background ? null : SAYS.pace);
+    await pause(ms, background ? null : SAYS.pace, signal);
   }
 }
 // A refusal for quota names the minute it counted in (ErrorInfo window_start_time, in seconds):
@@ -264,7 +267,12 @@ function pauseFor(resp, doc, left, background = false) {
 }
 
 const RETRIABLE = new Set([429, 500, 502, 503, 504]);
-const sleep = ms => new Promise(ok => setTimeout(ok, ms));
+// signal: aborted, the sleep ends at once.
+const sleep = (ms, signal = null) => new Promise(ok => {
+  const done = () => { clearTimeout(t); signal?.removeEventListener("abort", done); ok(); };
+  const t = setTimeout(done, ms);
+  signal?.addEventListener("abort", done, { once: true });
+});
 const reasonOf = doc => doc?.error?.errors?.[0]?.reason || doc?.error?.status || "";
 // Rate limits (429, or a 403 that says so) and server errors pass; they are asked again.
 const retriable = (status, doc) => RETRIABLE.has(status) || (status === 403 && /rateLimit|userRateLimit/i.test(reasonOf(doc)));
@@ -279,15 +287,16 @@ function addQuery(url, query) {
 // One call to Gmail. json: a JSON body; body: raw bytes with their content type; query: URL
 // parameters (null and undefined left out). A 401 gets one silent token renewal; rate limits and
 // server errors a few retries. units: its quota cost; cap: the pace it keeps (BACKGROUND for
-// background work). Returns the parsed JSON (null for an empty answer).
+// background work); signal: aborted, the call is not made if it has not gone yet (see quota).
+// Returns the parsed JSON (null for an empty answer).
 async function call(method, path, opts = {}, tries = { auth: true, again: 3 }) {
   // once: a request that may have taken effect though it failed (a send) is asked again only when
   // Gmail refused it before doing anything (a rate limit), never after a server error
   // twice: asked again when no answer begins (see timed): a read, unless it has a deadline longer
   // than a batch's (an attachment's bytes), or a change the caller says is safe to repeat
-  const { query = null, json = null, body = null, type = null, base = API, timeout = TIMEOUTS.batch, units = 1, cap = FOREGROUND, once = false, twice = method === "GET" && timeout <= TIMEOUTS.batch } = opts;
+  const { query = null, json = null, body = null, type = null, base = API, timeout = TIMEOUTS.batch, units = 1, cap = FOREGROUND, signal = null, once = false, twice = method === "GET" && timeout <= TIMEOUTS.batch } = opts;
   const background = cap === BACKGROUND;
-  await quota(units, cap);
+  await quota(units, cap, signal);
   const t = await getToken();
   const url = new URL(base + path);
   addQuery(url, query);
@@ -302,7 +311,7 @@ async function call(method, path, opts = {}, tries = { auth: true, again: 3 }) {
   let doc = null;
   if (text) { try { doc = JSON.parse(text); } catch { doc = null; } }
   if (retriable(resp.status, doc) && tries.again > 0 && !(once && resp.status >= 500)) {
-    await pause(pauseFor(resp, doc, tries.again, background), background ? null : SAYS.again);
+    await pause(pauseFor(resp, doc, tries.again, background), background ? null : SAYS.again, signal);
     return call(method, path, opts, { ...tries, again: tries.again - 1 });
   }
   // a token without the mail permission (left unticked on Google's consent page, or withdrawn since)
@@ -317,40 +326,42 @@ async function call(method, path, opts = {}, tries = { auth: true, again: 3 }) {
 // returns [{ status, json }] in the same order. Gmail caps a batch at 100 and rate-limits big
 // ones, so 50 go at a time, and background work's BACKGROUND_BATCH. Gmail may refuse single items
 // of a batch that itself succeeds (rate limits, server errors): those are asked again, after a
-// pause, in a batch of their own.
+// pause, in a batch of their own. signal: aborted, the batches not yet made are not (see quota).
+// each(index, answer): told of each answer as its batch comes back, so a caller keeps what came
+// though the rest is given up.
 const BATCH_SIZE = 50, ITEM_TRIES = 3;
-async function batch(reqs, units = 5, cap = FOREGROUND) {
+async function batch(reqs, units = 5, cap = FOREGROUND, { signal = null, each = null } = {}) {
   const out = new Array(reqs.length), background = cap === BACKGROUND, size = background ? BACKGROUND_BATCH : BATCH_SIZE;
   let todo = reqs.map((r, i) => i);
   for (let left = ITEM_TRIES; ; left--) {
     for (let i = 0; i < todo.length; i += size) {
       const idx = todo.slice(i, i + size);
-      const got = await batchOnce(idx.map(k => reqs[k]), units, cap);
-      idx.forEach((k, j) => { out[k] = got[j]; });
+      const got = await batchOnce(idx.map(k => reqs[k]), units, cap, signal);
+      idx.forEach((k, j) => { out[k] = got[j]; each?.(k, got[j]); });
     }
     todo = todo.filter(k => out[k].status === 0 || retriable(out[k].status, out[k].json));
     if (!todo.length || left === 0) return out;
-    await pause(Math.max(...todo.map(k => pauseFor(null, out[k].json, left, background))), background ? null : SAYS.again);
+    await pause(Math.max(...todo.map(k => pauseFor(null, out[k].json, left, background))), background ? null : SAYS.again, signal);
   }
 }
 // A change of a message's labels made twice is made once, so a batch of reads and such changes
 // may be asked twice (see timed).
 const repeats = r => r.method === "GET" || (r.method === "POST" && /^\/messages\/[^/]+\/modify$/.test(r.path));
-async function batchOnce(reqs, units, cap, tries = { auth: true, again: 3 }) {
+async function batchOnce(reqs, units, cap, signal = null, tries = { auth: true, again: 3 }) {
   if (!reqs.length) return [];
   const background = cap === BACKGROUND;
-  await quota(units * reqs.length, cap);
+  await quota(units * reqs.length, cap, signal);
   const t = await getToken();
   const boundary = `batch_${crypto.randomUUID()}`;
   const body = encodeBatch(reqs, boundary);
   // what the record of requests says of it: how many, and the first of them
   const what = `batch of ${reqs.length}: ${reqs[0].method} ${reqs[0].path}`;
   const { resp, body: text } = await timed(what, BATCH_URL, { method: "POST", headers: { Authorization: `Bearer ${t.access_token}`, "Content-Type": `multipart/mixed; boundary=${boundary}` }, body }, TIMEOUTS.batch, r => r.text(), cap, reqs.every(repeats));
-  if (resp.status === 401 && tries.auth) { await forget(); await getToken({ force: true }); return batchOnce(reqs, units, cap, { ...tries, auth: false }); }
+  if (resp.status === 401 && tries.auth) { await forget(); await getToken({ force: true }); return batchOnce(reqs, units, cap, signal, { ...tries, auth: false }); }
   if (resp.status === 401) { await forget(); throw new NotSignedIn(); }
   if (!resp.ok && tries.again > 0) {
     let doc = null; try { doc = JSON.parse(text); } catch { doc = null; }
-    if (retriable(resp.status, doc)) { await pause(pauseFor(resp, doc, tries.again, background), background ? null : SAYS.again); return batchOnce(reqs, units, cap, { ...tries, again: tries.again - 1 }); }
+    if (retriable(resp.status, doc)) { await pause(pauseFor(resp, doc, tries.again, background), background ? null : SAYS.again, signal); return batchOnce(reqs, units, cap, signal, { ...tries, again: tries.again - 1 }); }
   }
   if (!resp.ok) throw new ApiError(`batch: HTTP ${resp.status} ${text.slice(0, 160)}`, { status: resp.status, error: text.slice(0, 300) });
   const m = (resp.headers.get("content-type") || "").match(/boundary="?([^";]+)"?/);
@@ -631,8 +642,10 @@ function toRow(m, listed = null) {
 
 // Rows for ids, in the order given; a message gone meanwhile (404) is left out. Any other failure
 // fails the list, since a row left out would end the paging early; the rows that did come are kept
-// all the same, so asking again fetches only the rest. whole: rows that list the message's files
-// (read whole, at three times the cost), for a folder's list of attachments.
+// all the same, each batch's as it comes back, so asking again fetches only the rest, as does
+// coming back to a list whose reading was given up (signal, see quota). whole: rows that list the
+// message's files (read whole, at three times the cost), for a folder's list of attachments.
+// listed: the folder the rows were listed in (see toRow); cap: the pace kept (see quota).
 // A message's headers and parts never change (a draft saved again is a new message), so each row
 // is fetched once and kept; its labels, which do change, come from labelsOf, which every change
 // made here and every change Gmail's history reports keeps current. A refresh, or a folder opened
@@ -642,13 +655,13 @@ function toRow(m, listed = null) {
 // labels and is left out.
 const rowCache = new Map();        // message id -> the message as Gmail answered it for a row
 const ROW_CACHE = 5000;
-async function rows(ids, listed = null, cap = FOREGROUND, whole = false) {
+async function rows(ids, { listed = null, cap = FOREGROUND, whole = false, signal = null } = {}) {
   const found = new Map();
   for (const id of ids) if (rowCache.has(id) && (!whole || rowCache.get(id).whole)) { const m = rowCache.get(id); found.set(id, m); remember(rowCache, id, m, ROW_CACHE); }
   const need = ids.filter(id => !found.has(id));
   const query = whole ? { format: "full", fields: ROW_FIELDS } : { format: "metadata", fields: HEAD_FIELDS };
-  const got = need.length ? await batch(need.map(id => ({ method: "GET", path: `/messages/${id}`, query })), whole ? UNITS.whole : UNITS.head, cap) : [];
-  got.forEach((r, i) => { if (r.status === 200 && r.json) { const m = whole ? { ...r.json, whole: true } : r.json; found.set(need[i], m); remember(rowCache, need[i], m, ROW_CACHE); labelsOf.set(need[i], r.json.labelIds || []); } });
+  const keep = (i, r) => { if (r.status === 200 && r.json) { const m = whole ? { ...r.json, whole: true } : r.json; found.set(need[i], m); remember(rowCache, need[i], m, ROW_CACHE); labelsOf.set(need[i], r.json.labelIds || []); } };
+  const got = need.length ? await batch(need.map(id => ({ method: "GET", path: `/messages/${id}`, query })), whole ? UNITS.whole : UNITS.head, cap, { signal, each: keep }) : [];
   const bad = got.findIndex(r => r.status !== 404 && !(r.status === 200 && r.json));
   if (bad >= 0) throw new ApiError(`GET /messages/${need[bad]}: HTTP ${got[bad].status} ${String(got[bad].json?.error?.message || "").slice(0, 160)}`, { status: got[bad].status, error: got[bad].json?.error || null });
   const out = ids.filter(id => found.has(id) && labelsOf.has(id)).map(id => toRow({ ...found.get(id), labelIds: labelsOf.get(id) }, listed));
@@ -660,13 +673,13 @@ async function rows(ids, listed = null, cap = FOREGROUND, whole = false) {
 // where its last page ended, and any other offset is walked to from the start (ids only).
 const cursors = new Map();
 // Background work keeps cursors of its own, so it does not move the ones the user pages with.
-async function listIds(params, count, offset, cap = FOREGROUND) {
+async function listIds(params, count, offset, { cap = FOREGROUND, signal = null } = {}) {
   const key = JSON.stringify([params, cap]);
   let cur = cursors.get(key);
   if (offset === 0 || !cur || cur.nextOffset !== offset) {
     cur = { nextOffset: 0, token: null };
     while (cur.nextOffset < offset) {
-      const r = await call("GET", "/messages", { query: { ...params, maxResults: Math.min(PAGE_MAX, offset - cur.nextOffset), pageToken: cur.token }, units: 5, cap });
+      const r = await call("GET", "/messages", { query: { ...params, maxResults: Math.min(PAGE_MAX, offset - cur.nextOffset), pageToken: cur.token }, units: 5, cap, signal });
       cur.nextOffset += (r.messages || []).length;
       cur.token = r.nextPageToken || null;
       if (!r.nextPageToken) break;
@@ -680,7 +693,7 @@ async function listIds(params, count, offset, cap = FOREGROUND) {
   const want = Math.max(1, count), ids = [];
   let token = cur.token, estimate = 0;
   do {
-    const r = await call("GET", "/messages", { query: { ...params, maxResults: Math.min(PAGE_MAX, want - ids.length), pageToken: token }, units: 5, cap });
+    const r = await call("GET", "/messages", { query: { ...params, maxResults: Math.min(PAGE_MAX, want - ids.length), pageToken: token }, units: 5, cap, signal });
     ids.push(...(r.messages || []).map(m => m.id));
     token = r.nextPageToken || null;
     estimate = r.resultSizeEstimate || estimate;
@@ -690,17 +703,20 @@ async function listIds(params, count, offset, cap = FOREGROUND) {
 }
 const listParams = ({ labelIds = [], q = "", includeSpamTrash = false }) => ({ ...(labelIds.length ? { labelIds } : {}), ...(q ? { q } : {}), ...(includeSpamTrash || labelIds.some(isSpamOrTrash) ? { includeSpamTrash: true } : {}) });
 
-async function listRows(spec, count, offset, listed = null, cap = FOREGROUND, whole = false) {
+// opts: { listed, cap, whole, signal }, as rows() takes them
+async function listRows(spec, count, offset, { listed = null, cap = FOREGROUND, whole = false, signal = null } = {}) {
   const t0 = performance.now();
-  const { ids } = await listIds(listParams(spec), count, offset, cap);
-  const messages = await rows(ids, listed, cap, whole);
+  const { ids } = await listIds(listParams(spec), count, offset, { cap, signal });
+  const messages = await rows(ids, { listed, cap, whole, signal });
   return { messages, ms: Math.round(performance.now() - t0) };
 }
 
 // background: work the user is not waiting for (the address-book build), paced to leave room.
-export function list(folderId, count = 100, offset = 0, { background = false } = {}) {
+// signal: aborted once the list is no longer wanted (the user moved on), which gives up the
+// requests not yet made (see quota); so does each list and search below.
+export function list(folderId, count = 100, offset = 0, { background = false, signal = null } = {}) {
   const id = String(folderId);
-  return listRows({ labelIds: id === ALL ? [] : [id] }, count, offset, id, background ? BACKGROUND : FOREGROUND);
+  return listRows({ labelIds: id === ALL ? [] : [id] }, count, offset, { listed: id, cap: background ? BACKGROUND : FOREGROUND, signal });
 }
 
 // Every message outside Spam and Trash, newest first, whatever its labels: All Mail. It lists the
@@ -711,20 +727,20 @@ export const countAll = folders => folders.find(f => f.id === ALL)?.total || 0;
 
 // A query in Gmail's search language (queries.*, or one the dialect wrote), over all mail outside
 // Spam and Trash.
-export const search = (qs, count = 100, offset = 0) => listRows({ labelIds: [], q: qs }, count, offset, null);
+export const search = (qs, count = 100, offset = 0, { signal = null } = {}) => listRows({ labelIds: [], q: qs }, count, offset, { signal });
 
 // The conversation of a message: its thread, whose messages threads.get names with their labels
 // (40 units), those in Spam or Trash left out; the rest come as a list's rows do, each in the
 // folder its labels place it in. A message without a thread names no conversation.
-export async function conversation(m) {
+export async function conversation(m, { signal = null } = {}) {
   const id = m?.threadId;
   if (id == null || id === "") return { messages: [], ms: 0, complete: true };
   if (!isMessageId(id)) throw new ApiError(`refusing malformed thread id ${JSON.stringify(String(id).slice(0, 40))}`);
   const t0 = performance.now();
-  const t = await call("GET", `/threads/${id}`, { query: { format: "minimal", fields: "messages(id,labelIds)" }, units: UNITS.thread });
+  const t = await call("GET", `/threads/${id}`, { query: { format: "minimal", fields: "messages(id,labelIds)" }, units: UNITS.thread, signal });
   const kept = (t.messages || []).filter(x => isMessageId(x?.id) && !(x.labelIds || []).some(isSpamOrTrash));
   for (const x of kept) if (Array.isArray(x.labelIds)) labelsOf.set(x.id, x.labelIds);
-  const messages = await rows(kept.map(x => x.id));
+  const messages = await rows(kept.map(x => x.id), { signal });
   return { messages, ms: Math.round(performance.now() - t0), complete: true };
 }
 // What a message names of its conversation (see refsFrom), from the headers every row carries.
@@ -735,30 +751,30 @@ const labelTerm = id => `label:"${(labelName.get(id) || id).replace(/"/g, "").re
 // A query as for search(), within a scope or outside it: include or exclude, each { ids:
 // [folderId...] } for a folder and its subfolders, or { starred: true }. whole: rows that list
 // each message's files (see rows), for a folder's list of attachments.
-export async function searchScoped(qs, { include = null, exclude = null } = {}, count = 100, offset = 0, { whole = false } = {}) {
+export async function searchScoped(qs, { include = null, exclude = null } = {}, count = 100, offset = 0, { whole = false, signal = null } = {}) {
   let q = qs;
-  if (include?.starred) return listRows({ q: `is:starred ${q}` }, count, offset, null, FOREGROUND, whole);
+  if (include?.starred) return listRows({ q: `is:starred ${q}` }, count, offset, { whole, signal });
   if (include?.ids?.length) {
     const ids = include.ids.map(String);
-    if (ids.length === 1) return listRows({ labelIds: ids[0] === ALL ? [] : ids, q }, count, offset, ids[0], FOREGROUND, whole);
+    if (ids.length === 1) return listRows({ labelIds: ids[0] === ALL ? [] : ids, q }, count, offset, { listed: ids[0], whole, signal });
     // a folder with its subfolders: any of their labels, through the search itself
-    return listRows({ q: `(${ids.map(labelTerm).join(" OR ")}) ${q}`, includeSpamTrash: ids.some(isSpamOrTrash) }, count, offset, null, FOREGROUND, whole);
+    return listRows({ q: `(${ids.map(labelTerm).join(" OR ")}) ${q}`, includeSpamTrash: ids.some(isSpamOrTrash) }, count, offset, { whole, signal });
   }
   // nothing is outside All Mail, so a search there has no matches elsewhere
   if (exclude?.ids?.map(String).includes(ALL)) return { messages: [], ms: 0 };
   if (exclude?.starred) q = `-is:starred ${q}`;
   const ids = (exclude?.ids || []).map(String);
   if (ids.length) q = `${ids.map(id => `-${labelTerm(id)}`).join(" ")} ${q}`;
-  const r = await listRows({ q }, count, offset, null, FOREGROUND, whole);
+  const r = await listRows({ q }, count, offset, { whole, signal });
   // what the search still answered with one of those labels stays out
   r.messages = r.messages.filter(m => !ids.some(id => m.labelIds.includes(id)));
   return r;
 }
 
 // One query in Gmail's search language, or an opaque label query from queries.*.
-export function query(qs, count = 100, offset = 0) {
-  if (String(qs).startsWith(OPAQUE)) { const o = JSON.parse(qs.slice(1)); return listRows({ labelIds: o.labelIds || [], q: o.q || "" }, count, offset, o.labelIds?.[0] || null); }
-  return listRows({ q: qs }, count, offset);
+export function query(qs, count = 100, offset = 0, { signal = null } = {}) {
+  if (String(qs).startsWith(OPAQUE)) { const o = JSON.parse(qs.slice(1)); return listRows({ labelIds: o.labelIds || [], q: o.q || "" }, count, offset, { listed: o.labelIds?.[0] || null, signal }); }
+  return listRows({ q: qs }, count, offset, { signal });
 }
 
 // The headers of a message, which its row brings (headers.all), or else asked for alone: each

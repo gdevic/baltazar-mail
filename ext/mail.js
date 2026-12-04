@@ -988,6 +988,16 @@ const TRASH_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h
 // focusId: after a refresh, put the cursor on this message and open it (undo of a move).
 // told: the status line reports the load. A refresh the app makes by itself says nothing, so it
 // cannot cover the confirmation of what the user just did; one the user asked for (R) does.
+// A load is wanted until the next one begins, or a view takes the list's place (nextList): its
+// answer is then passed over, and the requests it has yet to make are not made (listAbort, which
+// a provider with a request quota heeds), so clicking through folders spends nothing on the ones
+// passed. An action (run) makes the load stale as well; the load after the action ends it.
+let listAbort = new AbortController();
+function nextList() {
+  listAbort.abort();
+  listAbort = new AbortController();
+  return ++state.listToken;
+}
 async function loadList(mode = "fresh", focusId = null, { told = mode !== "refresh" } = {}) {
   const v = state.view;
   // a folder's attachments keep a list of their own: what would refresh the message list
@@ -995,7 +1005,7 @@ async function loadList(mode = "fresh", focusId = null, { told = mode !== "refre
   if (v.kind === "files") { if (mode === "refresh") await files.reload(told); return; }
   if (v.kind === "contacts") { if (mode === "refresh") await people.reload(); return; }
   if (v.kind === "rules") { if (mode === "refresh") await ruleview.reload(); return; }
-  const token = ++state.listToken;
+  const token = nextList(), signal = listAbort.signal;
   const prevView = state.prevView;
   const cursorId = state.messages[state.selected]?.id ?? null;
   const oldOrder = state.messages.map(m => m.id), oldCursor = state.selected;
@@ -1023,7 +1033,7 @@ async function loadList(mode = "fresh", focusId = null, { told = mode !== "refre
     const nq = v.kind === "search" ? (v.raw || nativeQuery(parse(v.term), api.dialect)) : null;
     if (v.kind === "search" && !nq) {
       const t0 = performance.now(), ast = parse(v.term);
-      const runQ = (s, n) => api.query(s, n).then(x => x.messages);
+      const runQ = (s, n) => api.query(s, n, 0, { signal }).then(x => x.messages);
       const [res, oth] = await Promise.all([
         evaluate(ast, runQ, api.scopeFilter({ include: v.scope }), api.dialect),
         v.scope ? evaluate(ast, runQ, api.scopeFilter({ exclude: v.scope }), api.dialect).catch(() => null) : null,
@@ -1033,11 +1043,11 @@ async function loadList(mode = "fresh", focusId = null, { told = mode !== "refre
     } else if (v.kind === "search" && v.scope) {
       let oth;
       [r, oth] = await Promise.all([
-        api.searchScoped(nq, { include: v.scope }, count, offset),
-        mode === "more" ? null : api.searchScoped(nq, { exclude: v.scope }, ELSEWHERE_MAX, 0).catch(() => ({ messages: [] })),
+        api.searchScoped(nq, { include: v.scope }, count, offset, { signal }),
+        mode === "more" ? null : api.searchScoped(nq, { exclude: v.scope }, ELSEWHERE_MAX, 0, { signal }).catch(() => ({ messages: [] })),
       ]);
       if (oth) elseFound = oth.messages.length;
-    } else r = v.kind === "conversation" ? await api.conversation(v.message) : v.kind === "search" ? await api.search(nq, count, offset) : await api.list(v.folderId, count, offset);
+    } else r = v.kind === "conversation" ? await api.conversation(v.message, { signal }) : v.kind === "search" ? await api.search(nq, count, offset, { signal }) : await api.list(v.folderId, count, offset, { signal });
   } catch (e) {
     if (token !== state.listToken) { stillDirty(); return; }
     if (state.refreshing === token) state.refreshing = null;
@@ -2762,7 +2772,7 @@ async function openFiles(id) {
   leaveView();
   state.prevView = state.view;
   state.view = { kind: "files", folderId: null, of: id, term: "" };
-  ++state.listToken;        // a message list still loading is not wanted now
+  nextList();               // a message list still loading is not wanted now
   Object.assign(state, { messages: [], selected: -1, anchor: -1, more: false, elseN: 0, loading: false });
   state.marked.clear();
   $("search").value = "";
@@ -2826,7 +2836,7 @@ async function openContacts(opts = {}) {
   leaveView();
   state.prevView = cur;
   state.view = { kind: "contacts", folderId: null, term: "", back };
-  ++state.listToken;        // a message list still loading is not wanted now
+  nextList();               // a message list still loading is not wanted now
   Object.assign(state, { messages: [], selected: -1, anchor: -1, more: false, elseN: 0, loading: false });
   state.marked.clear();
   $("search").value = "";
@@ -2854,7 +2864,7 @@ async function openRules(opts = {}) {
   leaveView();
   state.prevView = cur;
   state.view = { kind: "rules", folderId: null, term: "", back };
-  ++state.listToken;        // a message list still loading is not wanted now
+  nextList();               // a message list still loading is not wanted now
   Object.assign(state, { messages: [], selected: -1, anchor: -1, more: false, elseN: 0, loading: false });
   state.marked.clear();
   $("search").value = "";
