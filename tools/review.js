@@ -3343,6 +3343,17 @@ scenario("the user's own changes are not taken for new mail: an undone delete, a
   expect(!undone.length && held && !moved.length, "no folder is dotted: " + JSON.stringify({ undone, held: !!held, moved }));
 }, { settings: { markReadSec: null } });
 
+scenario("new mail in the folder open in a tab in the background dots the tab", async (h, expect) => {
+  const { page, folders } = h;
+  const icon = () => page.evaluate(() => document.querySelector('link[rel="icon"]').getAttribute("href").startsWith("data:"));
+  await page.locator("#rows .row").nth(0).click(); await page.waitForTimeout(500);
+  await page.evaluate(() => { Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true }); Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+  const inbox = folders.find(x => x.id === "1"); inbox.unread += 1; inbox.total += 1; inbox.highestModSeq++;
+  await page.waitForFunction(() => document.title.startsWith("(4)") && document.querySelector('link[rel="icon"]').getAttribute("href").startsWith("data:"), null, { timeout: 12000 }).catch(() => {});
+  const r = { title: await page.title(), icon: await icon(), dot: await page.locator('#folder-list .folder[data-id="1"]').evaluate(e => e.classList.contains("fresh")) };
+  expect(r.title.startsWith("(4)") && r.icon && r.dot, "the tab and Inbox are dotted: " + JSON.stringify(r));
+}, { settings: { pollSec: 5 } });
+
 scenario("new mail dots the folder it came to while that folder is not in front (a closed parent for a folder inside) and the tab's icon; opening the folder clears it, and a reload keeps it", async (h, expect) => {
   const { page, folders } = h, r = {};
   const dots = () => page.locator("#folder-list .folder").evaluateAll(els => els.filter(e => e.classList.contains("fresh")).map(e => [e.querySelector(".nm").textContent, e.querySelector(".nd").title]));
