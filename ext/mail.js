@@ -529,10 +529,10 @@ function showFolderMenu(f, x, y) {
   const real = f && f !== "head";
   const markRead = real && !f.unread ? ["mark-read", "Mark all read", "", "Nothing in it is unread", true] : ["mark-read", "Mark all read"];
   const showFiles = ["files", "Show attachments", "", "List every attachment in the folder's mail in place of its messages, until you leave it"];
-  // a provider whose counts take in mail in Trash (holdsMail) is asked when Delete is chosen
+  // a provider whose counts take in mail in Trash (holdsMail) is asked when Delete... is chosen
   const full = real && !api.holdsMail ? [f, ...subfolders(f)].filter(x => (x.total || 0) > 0) : [];
   const held = full.reduce((s, x) => s + x.total, 0);
-  const del = full.length ? ["delete", "Delete", "", `Only an empty folder can be deleted: ${full.length > 1 || full[0] !== f ? "it and its subfolders hold" : "it holds"} ${plural(held, "message")}`, true] : ["delete", "Delete"];
+  const del = full.length ? ["delete", "Delete...", "", `Only an empty folder can be deleted: ${full.length > 1 || full[0] !== f ? "it and its subfolders hold" : "it holds"} ${plural(held, "message")}`, true] : ["delete", "Delete..."];
   const empty = label => real && !f.total ? ["empty", label, "", "It is already empty", true] : ["empty", label];
   const items = f === "head" ? [["new", "New folder..."], null, ["expand", "Expand all"], ["collapse", "Collapse all"]]
     : !f ? [markRead]
@@ -3291,7 +3291,6 @@ function wireSettings() {
       location.reload();
     };
   }
-  $("settings-reset").onclick = () => { Object.assign(settings, { folderW: DEFAULTS.folderW, listW: DEFAULTS.listW, listH: DEFAULTS.listH }); applySettings(); saveSettings(); };
   $("settings").onclick = e => { if (e.target.id === "settings") openSettings(false); };
   $("gear").onclick = () => openSettings($("settings").classList.contains("hidden"));
 }
@@ -3352,13 +3351,13 @@ awake.watch(async (start, length) => {
 async function renderAwake() {
   const r = awake.report(await awake.sleeps().catch(() => []), { now: Date.now(), on: settings.awake });
   $("awake-status").textContent = r.text;
-  $("awake-how").textContent = r.steps ? "How to stop that" : "Browser's own setting";
 }
 // The browser's own list of pages it keeps awake: this copy's address to add, and where. A page of
 // the browser's settings cannot be linked to, so its button opens it in a tab.
 function showAwakeSteps(show) {
   const box = $("awake-steps");
   $("awake-how").setAttribute("aria-expanded", String(show));
+  $("awake-how").textContent = show ? "Hide" : "Show";
   box.classList.toggle("hidden", !show);
   if (!show) return;
   const s = awake.steps(awake.browser(), chrome.runtime.id);
@@ -3573,6 +3572,7 @@ async function startUp() {
     if (!again) $("signin").classList.add("hidden");
     $("account").textContent = s.email;
     $("ru-server").href = api.PROVIDER.filters(s.email);
+    $("app-provider").href = api.PROVIDER.settings(s.email);
     // the address book belongs to one account; another one signed in starts it afresh
     if (s.email) await contacts.useAccount(s.email).catch(() => {});
     await files.useAccount(s.email);
@@ -3831,10 +3831,12 @@ ruleview.init({
   exportRules, uncover: () => compose.close(true),
 });
 $("rules-link").onclick = () => openRules();
-// The link to the provider's own filters (its address is set at sign-in, for the account): they act
-// on the server as mail arrives, whether Baltazar Mail is open or not, so they can file mail
-// before a rule here sees it.
+// The links to the provider's own pages (their addresses are set at sign-in, for the account): its
+// filters act on the server as mail arrives, whether Baltazar Mail is open or not, so they can
+// file mail before a rule here sees it; its settings keep what this app does not offer.
 $("ru-server").title = `${api.PROVIDER.name}'s own filters, which run even when Baltazar Mail is closed`;
+$("app-provider").textContent = `${api.PROVIDER.name} settings`;
+$("app-provider").title = `${api.PROVIDER.name}'s own settings, open at ${api.PROVIDER.settingsTab}`;
 // Ctrl+wheel over a contact's recent messages zooms them, not the tab.
 $("person").addEventListener("wheel", e => { if (e.ctrlKey && e.target.closest?.(".p-recent")) { e.preventDefault(); zoomContact(e.deltaY < 0 ? 1 : -1); } }, { passive: false });
 $("toolbar").onclick = e => { const b = e.target.closest("button[data-act]"); if (b && !b.disabled) runAction(b.dataset.act); };

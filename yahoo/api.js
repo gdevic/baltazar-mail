@@ -21,9 +21,10 @@ const ALL_MAIL = "-folderType:(TRASH)-folderType:(BULK)";
 // since the extension's own name stays plain Baltazar Mail (Yahoo's brand rules keep its marks out
 // of an app name); name is used in sentences ("Yahoo could not be reached"); signIn fills the
 // sign-in panel, and renew the panel and the notice when Yahoo asks to confirm a sign-in (see
-// signIn); trademark is the attribution Settings shows under the version; filters gives Yahoo's
-// page of its own filters (On server, over Rules, links to it), one for the browser's Yahoo
-// session.
+// signIn); trademark is the attribution Settings shows under the version. Yahoo's own pages, one
+// for the browser's Yahoo session: filters gives its filters (On server, over Rules, links to
+// them), settings the tab of its settings the link at the top of Settings opens, named
+// settingsTab as Yahoo names it.
 export const PROVIDER = {
   id: "yahoo", name: "Yahoo", title: "Baltazar Mail for Yahoo™",
   signIn: { text: "No Yahoo Mail™ session found in this browser.", link: null, button: "Sign in",
@@ -31,6 +32,7 @@ export const PROVIDER = {
     renew: { text: "Yahoo™ asks you to confirm your sign-in.", notice: "Yahoo asks you to confirm your sign-in." } },
   trademark: "Yahoo™ and Yahoo Mail™ are trademarks of Yahoo Inc. Baltazar Mail is not created by, affiliated with, or endorsed by Yahoo Inc.",
   filters: () => "https://mail.yahoo.com/c/n/settings/8",
+  settings: () => "https://mail.yahoo.com/c/n/settings/9", settingsTab: "Security and privacy",
 };
 // Where the reader and the print page may load message images from: Yahoo's image proxy.
 export const IMAGE_SRC = "https://*.yusercontent.com";

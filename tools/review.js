@@ -1228,7 +1228,7 @@ scenario("folder menus offer what fits each folder", async ({ page }, expect) =>
     return off && open;
   };
   menus.greyed = { trash: await greyed("Trash"), inbox: await greyed("Inbox") };
-  expect(menus.user.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Move...|Rename...|Create subfolder...|---|Delete", "a user folder's menu: " + menus.user.join("|"));
+  expect(menus.user.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Move...|Rename...|Create subfolder...|---|Delete...", "a user folder's menu: " + menus.user.join("|"));
   expect(menus.inbox.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Create subfolder..." && menus.starred.join("|") === "Mark all read" && menus.draft.join("|") === "Show attachments", "system folders: " + JSON.stringify([menus.inbox, menus.starred, menus.draft]));
   expect(menus.trash.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Empty Trash..." && menus.spam.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Empty Spam...", "Trash and Spam: " + JSON.stringify([menus.trash, menus.spam]));
   expect(JSON.stringify(menus.greyed) === JSON.stringify({ trash: true, inbox: false }), "Mark all read is greyed out, and does nothing, in a folder with nothing unread: " + JSON.stringify(menus.greyed));
