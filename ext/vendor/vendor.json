@@ -107,7 +107,7 @@
       "name": "DOMPurify",
       "npm": "dompurify",
       "osv": "dompurify",
-      "version": "3.4.17",
+      "version": "3.5.1",
       "license": "Apache-2.0 OR MPL-2.0",
       "files": {
         "dist/purify.min.js": "purify.min.js",
@@ -380,7 +380,7 @@
     "pdfjs/wasm/openjpeg.wasm": "95e5002597af0824004aa57b1900fe019715db389e37640b1e58395e42f00cc5",
     "pdfjs/wasm/openjpeg_nowasm_fallback.js": "9047b34b6bc142d85e4b0aa1b08b0b9baad4c6f8b7ac87641b9e8f90eb6fd23e",
     "pdfjs/wasm/qcms_bg.wasm": "663d86126d5f5fcb1c61490f94353e2a8375660b8c5498ab3ebab5a34b08800e",
-    "purify.min.js": "1bb973289c6a99e511f9209b4159384a6020ead799eca059f065cf213b28e1f3",
+    "purify.min.js": "e2b2eb392a362df483ef5e198d55357c566c9e201091e05d84bd60547edd2f35",
     "xlsx.full.min.js": "cc015130aa8521e7f088f88898eba949ccdcbfb38df0bd129b44b7273c3a6f41"
   }
 }
