@@ -25,6 +25,9 @@ eq(replyRecipients("reply", { from: [A], to: [M] }, me), { to: [A], cc: [] }, "r
 eq(replyRecipients("reply", { from: [A], replyTo: [B], to: [M] }, me), { to: [B], cc: [] }, "reply-to wins");
 eq(replyRecipients("reply", { from: [M], to: [A, B] }, me), { to: [A, B], cc: [] }, "reply to one's own sent mail goes to its recipients");
 eq(replyRecipients("replyAll", { from: [M], to: [A], cc: [B, M] }, me), { to: [A], cc: [B] }, "reply all to one's own sent mail");
+eq(replyRecipients("reply", { from: [M], to: [M, B] }, me), { to: [B], cc: [] }, "reply to one's own sent mail leaves oneself out of To");
+eq(replyRecipients("replyAll", { from: [M], to: [M, B], cc: [A] }, me), { to: [B], cc: [A] }, "and so does reply all");
+eq(replyRecipients("reply", { from: [M], to: [M] }, me), { to: [M], cc: [] }, "a note to oneself is answered to oneself");
 eq(replyRecipients("replyAll", { from: [A], to: [M, B, { email: "ANN@y.org" }], cc: [B, A] }, me), { to: [A, B], cc: [] }, "recipients are listed once");
 // what people type into the link dialog
 for (const [input, want] of [["https://x.org/a?b=1", "https://x.org/a?b=1"], ["HTTP://X.ORG", "HTTP://X.ORG"], ["example.com", "https://example.com"],

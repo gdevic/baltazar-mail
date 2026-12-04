@@ -202,7 +202,8 @@ function createGmail(opts = {}) {
     if (u.pathname === "/batch/gmail/v1") return batchAnswer(body, h);
     const qo = Object.fromEntries(q); if (q.has("labelIds")) qo.labelIds = q.getAll("labelIds").join(",");
     state.calls.push({ method, path: p, q: qo, body: body && typeof body === "string" && body.startsWith("{") ? JSON.parse(body) : null, auth: h.authorization || "", batched: inBatch });
-    if (state.fail?.times > 0) { state.fail.times--; return { status: state.fail.status, json: state.fail.body || { error: { code: state.fail.status, message: "injected" } } }; }
+    // fail: { status, times, match?, body? }: that many requests (those whose path match tests) refused
+    if (state.fail?.times > 0 && (!state.fail.match || state.fail.match.test(p))) { state.fail.times--; return { status: state.fail.status, json: state.fail.body || { error: { code: state.fail.status, message: "injected" } } }; }
     if (!/^Bearer (test|tok\d+)$/.test(h.authorization || "") || state.revoked.includes(h.authorization.slice(7))) return err(401, "Invalid Credentials");
     let m;
     if (p === "/profile") return ok({ ...state.profile, messagesTotal: state.countsOf?.("ALL")?.messagesTotal ?? state.messages.size });

@@ -2458,6 +2458,18 @@ scenario("Write in Contacts leaves alone a message that cannot be put away", asy
     "the message stays as it was, without the person Write was for: " + JSON.stringify(r));
 });
 
+scenario("an address half typed goes with the message Discard throws away", async ({ page }, expect) => {
+  await page.locator("#list").focus(); await page.keyboard.press("c"); await page.waitForSelector("#compose:not(.hidden)");
+  await page.locator("#c-to input").type("bob");          // not an address, so it is never made a chip
+  page.once("dialog", d => d.accept());
+  await page.click("#c-discard");
+  await composerHidden(page);
+  await page.waitForTimeout(300);                         // past the commit the field tries when it loses focus
+  await page.locator("#list").focus(); await page.keyboard.press("c"); await page.waitForSelector("#compose:not(.hidden)");
+  const r = { typed: await page.inputValue("#c-to input"), chips: await page.locator("#c-to .chip").count() };
+  expect(r.typed === "" && r.chips === 0, "the next message starts with an empty To: " + JSON.stringify(r));
+});
+
 scenario("Tab from the subject goes to the message, past the toolbar", async ({ page }, expect) => {
   await page.locator("#list").focus(); await page.keyboard.press("c"); await page.waitForSelector("#compose:not(.hidden)");
   await page.locator("#c-subject").focus(); await page.keyboard.type("Hello");

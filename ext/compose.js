@@ -32,7 +32,8 @@ class AddrField {
     this.input.onblur = () => setTimeout(() => { if (document.activeElement !== this.input) { this.commit(false); if (suggestField === this) hideSuggest(); } }, 150);
     this.input.onpaste = e => { const t = e.clipboardData.getData("text"); if (/[,;<\n]|\S\s+\S+@/.test(t.trim())) { e.preventDefault(); this.addText(t); } };
   }
-  set(list) { this.list = (list || []).map(a => ({ name: a.name || "", email: a.email })); this.render(); }
+  // the recipients a message opens with, and nothing half typed left from the one before
+  set(list) { this.list = (list || []).map(a => ({ name: a.name || "", email: a.email })); this.input.value = ""; this.render(); }
   get() { this.commit(false); return this.list.slice(); }
   isEmpty() { return !this.list.length && !this.input.value.trim(); }
   focus() { this.input.focus(); }
@@ -1172,15 +1173,16 @@ export function parseAddrs(s) {
   return out;
 }
 
-// To and Cc for a reply. A reply to one's own sent message goes to its recipients; each address
-// appears once, and one's own addresses are left out of reply all.
+// To and Cc for a reply. A reply to one's own sent message goes to its To recipients other than
+// oneself, or to oneself when there are none; each address appears once, and one's own addresses
+// are left out of reply all.
 export function replyRecipients(mode, h, mine) {
   const key = a => (a?.email || "").toLowerCase();
   const isMine = a => mine.has(key(a));
   const notMe = l => (l || []).filter(a => !isMine(a));
-  const fromMe = !!h.from?.length && h.from.every(isMine);
-  let to = fromMe ? (h.to || []) : (h.replyTo?.length ? h.replyTo : h.from || []), cc = [];
-  if (mode === "replyAll") { if (fromMe) cc = notMe(h.cc); else { to = to.concat(notMe(h.to)); cc = notMe(h.cc); } }
+  const fromMe = !!h.from?.length && h.from.every(isMine), others = notMe(h.to);
+  let to = fromMe ? (others.length ? others : h.to || []) : (h.replyTo?.length ? h.replyTo : h.from || []), cc = [];
+  if (mode === "replyAll") { if (!fromMe) to = to.concat(others); cc = notMe(h.cc); }
   const seen = new Set();
   const once = l => l.filter(a => key(a) && !seen.has(key(a)) && seen.add(key(a)));
   to = once(to); cc = once(cc);
@@ -1241,7 +1243,7 @@ function collect(upload = false, { chipsOnly = false } = {}) {
 async function saveNow(silent = false, { tick = false } = {}) {
   if (!draft) return "no message";
   const mine = draft;
-  if (saving) await saving.catch(() => {});
+  while (saving) await saving.catch(() => {});   // another save that waited may start first
   if (draft !== mine) return "";
   saveError = null;
   let d;

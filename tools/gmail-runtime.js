@@ -377,6 +377,26 @@ const { FX } = require("./gmail-mock.js");
   await page.click("#c-discard");
   await page.waitForFunction(() => document.getElementById("compose").classList.contains("hidden"), null, { timeout: 8000 });
 
+  // two saves asked for while the first fails (after its retries) run one after the other: the
+  // first of them makes the draft, the second replaces it, and Discard leaves no draft behind
+  await page.locator("#list").focus(); await page.keyboard.press("c"); await page.waitForSelector("#compose:not(.hidden)");
+  await page.locator("#c-to input").type("twice@example.com"); await page.keyboard.press("Enter");
+  await page.fill("#c-subject", "Saved once");
+  const draftsBefore = gmail.drafts.length, savesFrom = gmail.calls.length;
+  const saveCalls = () => gmail.calls.slice(savesFrom).filter(c => /^\/upload\/drafts/.test(c.path)).map(c => c.method);
+  gmail.failSaves = 4;                                     // the first try and its three retries
+  await page.keyboard.press("Control+s");
+  for (let i = 0; i < 50 && !saveCalls().length; i++) await page.waitForTimeout(50);
+  await page.keyboard.press("Control+s"); await page.keyboard.press("Control+s");
+  for (let i = 0; i < 150 && !saveCalls().includes("PUT"); i++) await page.waitForTimeout(100);
+  await page.waitForTimeout(300);
+  results.saveRace = { created: gmail.drafts.length - draftsBefore, calls: saveCalls() };
+  page.once("dialog", d => d.accept());
+  await page.click("#c-discard");
+  await page.waitForFunction(() => document.getElementById("compose").classList.contains("hidden"), null, { timeout: 8000 });
+  for (let i = 0; i < 50 && gmail.drafts.length > draftsBefore; i++) await page.waitForTimeout(100);
+  results.saveRace.left = gmail.drafts.length - draftsBefore;
+
   // new message with an attachment and an inline image: held, cancelled, then sent
   await page.locator("#list").focus(); await page.keyboard.press("c"); await page.waitForSelector("#compose:not(.hidden)");
   await page.locator("#c-to input").type("Alice <alice@example.com>, bob@example.com"); await page.keyboard.press("Tab");
@@ -482,6 +502,7 @@ const { FX } = require("./gmail-mock.js");
   // More references to parts the message does not have than the 60 it may fetch, before its own picture.
   gmail.addMessage({ id: "cap1", labels: ["Label_5"], subject: "Many pictures", from: "\"Styler\" <styler@x.com>", cc: "",
     html: Array.from({ length: 70 }, (_, i) => "<img src=\"cid:none-" + i + "@x\" width=\"1\" height=\"1\">").join("") + "<img id=\"own\" src=\"cid:cap1-pic@x\">" });
+  gmail.addMessage({ id: "late1", labels: ["Label_5"], subject: "Picture later", from: "\"Styler\" <styler@x.com>", cc: "", html: "<p>A picture.</p><img id=\"pic\" src=\"cid:late1-pic@x\">" });
   gmail.addMessage({ id: "svg1", labels: ["Label_5"], subject: "Vector", from: "\"Styler\" <styler@x.com>", cc: "", html: "<p>See the logo.</p>", inline: [],
     files: [{ name: "logo.svg", type: "image/svg+xml", bytes: Buffer.from("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\"><rect width=\"40\" height=\"20\" fill=\"#c00\"/><script>window.ran = 1</script></svg>") }] });
   await page.locator("#folder-list .folder", { hasText: "Travel" }).first().locator(".tw").click();
@@ -502,6 +523,19 @@ const { FX } = require("./gmail-mock.js");
   await page.waitForFunction(() => document.getElementById("r-subject").textContent === "Many pictures", null, { timeout: 8000 });
   await page.waitForTimeout(500);
   results.cap = { own: ((await page.frameLocator("#r-body").locator("#own").getAttribute("src")) || "").slice(0, 14), others: await page.frameLocator("#r-body").locator('img[src^="cid:"]').count() };
+  // An inline picture whose fetch failed is fetched again when the message is opened again.
+  const opened = async subject => {
+    await page.locator("#rows .row", { hasText: subject }).click();
+    await page.waitForFunction(s => document.getElementById("r-subject").textContent === s, subject, { timeout: 8000 });
+  };
+  const picSrc = async () => ((await page.frameLocator("#r-body").locator("#pic").getAttribute("src", { timeout: 3000 }).catch(() => "")) || "").slice(0, 14);
+  gmail.fail = { status: 404, times: 1, match: /^\/messages\/late1\/attachments\// };
+  await opened("Picture later");
+  results.refetch = { first: await picSrc(), refused: gmail.fail.times === 0 };
+  await opened("Many pictures");
+  await opened("Picture later");
+  for (let i = 0; i < 30 && !(await picSrc()).startsWith("data:"); i++) await page.waitForTimeout(100);
+  results.refetch.again = await picSrc();
   // An SVG attachment is shown as a bitmap of itself, so the picture opened in a tab is a PNG,
   // not a document of the sender's under the extension's address.
   await page.locator("#rows .row", { hasText: "Vector" }).click();
@@ -665,6 +699,8 @@ const { FX } = require("./gmail-mock.js");
   const al = results.attachLimit;
   expect(al.first.status === "attached 2 files" && al.first.chips === 2 && al.again.status === "attached 2 files" && al.again.chips === 2 && !al.again.notice && al.mixed.status === "attached 1 file" && al.mixed.chips === 3 && !al.mixed.notice &&
     al.over.status === "attached 1 file" && al.over.chips === 4 && /^Not attached: c\.bin\. Attachments are limited to 25 MB/.test(al.over.notice), "a file attached again counts once, and a drop says what it attached: " + JSON.stringify(al));
+  const sr = results.saveRace;
+  expect(sr.created === 1 && sr.calls.at(-1) === "PUT" && sr.calls.filter(m => m === "PUT").length === 1 && sr.left === 0, "two saves waiting on a failed one make one draft between them: " + JSON.stringify(sr));
   const dr = results.draft;
   expect(dr.title === "Draft" && dr.chips.length === 1 && /^notes\.txt/.test(dr.chips[0]) && dr.to.includes("s3@x.com") && dr.imgs.every(s => s.startsWith("data:")) && dr.imgs.length >= 1 && dr.overlay !== "fixed", "a draft opens with its file and inline image: " + JSON.stringify([dr.title, dr.chips, dr.to, dr.imgs, dr.overlay]));
   expect(dr.save.path === "/upload/drafts/r-d1" && dr.save.method === "PUT" && dr.save.meta.message.threadId === "t-m3" && dr.save.headers["in-reply-to"] === "<m3@x.com>" && dr.save.parts.some(p => p[2] === "notes.txt") && dr.save.parts.some(p => p[1] === "image/png") && dr.save.edited && dr.save.rows === dr.save.rowsBefore && dr.save.drafts.includes("r-d1"), "saving the draft keeps its draft id, file and image: " + JSON.stringify(dr.save));
@@ -684,6 +720,7 @@ const { FX } = require("./gmail-mock.js");
   expect(cs.referrer === "no-referrer" && cs.page === "no-referrer" && cs.images.length === 1 && cs.images[0][0] === "https://img.example/photo.png" && cs.images[0][1] === "about:srcdoc" && cs.images[0][2] === "" && cs.policies.length === 1 && cs.policies[0] === "no-referrer",
     "a remote picture is asked for once, without a referrer: " + JSON.stringify([cs.referrer, cs.page, cs.images, cs.policies]));
   expect(results.cap.own === "data:image/png" && results.cap.others === 70, "references to parts a message does not have take none of its 60 inline images: " + JSON.stringify(results.cap));
+  expect(results.refetch.refused && results.refetch.first.startsWith("cid:") && results.refetch.again === "data:image/png", "an inline picture that could not be fetched is fetched again on the next opening: " + JSON.stringify(results.refetch));
   expect(results.svg.width === 40 && results.svg.height === 20 && results.svg.blob && results.svg.density && results.svg.opened === "image/png", "an SVG attachment is shown, and opens, as a bitmap: " + JSON.stringify(results.svg));
   const fl = results.files;
   expect(/^No attachments in Travel\..*subfolder is not included/.test(fl.empty) && fl.q0?.labelIds === "Label_4" && fl.q0?.q === "has:attachment" && fl.q1 === '(label:"Travel" OR label:"Travel/2025") has:attachment' && fl.bodies === 0 &&

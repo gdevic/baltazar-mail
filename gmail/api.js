@@ -871,6 +871,14 @@ export const originalUrl = () => null;
 export const isListed = () => true;
 
 
+// A part as a picture's data: URL, or null when its bytes are no picture. A failed fetch gives null
+// too, and leaves the cache, so the next ask fetches the part again.
+function pictureOf(cache, key, msgId, a) {
+  const p = partBytes(msgId, a).then(({ bytes }) => { const t = sniffImage(bytes); return t ? dataUrl(new Blob([bytes], { type: t })) : null; })
+    .catch(() => { if (cache.get(key) === p) cache.delete(key); return null; });
+  return p;
+}
+
 // A thumbnail of an image attachment: the image itself, when it is small enough to fetch for that.
 const THUMB_MAX = 2 * 1048576;
 const thumbCache = new Map();
@@ -878,8 +886,7 @@ export async function thumbnail(msgId, a) {
   if (!/^image$/i.test(a.type || "") || (a.size || 0) > THUMB_MAX) return null;
   const key = partKey(msgId, a.partId);
   if (thumbCache.has(key)) return thumbCache.get(key);
-  const p = partBytes(msgId, a).then(({ bytes }) => { const t = sniffImage(bytes); return t ? dataUrl(new Blob([bytes], { type: t })) : null; }).catch(() => null);
-  return rememberUntil(thumbCache, key, p, { max: 100, maxBytes: PICTURES_KEPT, sizeOf: urlSize });
+  return rememberUntil(thumbCache, key, pictureOf(thumbCache, key, msgId, a), { max: 100, maxBytes: PICTURES_KEPT, sizeOf: urlSize });
 }
 
 // Inline images are cid: references to the message's own parts: the part of a body() result
@@ -899,8 +906,7 @@ export async function inlineSource(src, body) {
   if (!message?.id || !a) return null;
   const key = partKey(message.id, a.partId);
   if (inlineCache.has(key)) return inlineCache.get(key);
-  const p = partBytes(message.id, a).then(({ bytes }) => { const t = sniffImage(bytes); return t ? dataUrl(new Blob([bytes], { type: t })) : null; }).catch(() => null);
-  return rememberUntil(inlineCache, key, p, { max: 200, maxBytes: PICTURES_KEPT, sizeOf: urlSize });
+  return rememberUntil(inlineCache, key, pictureOf(inlineCache, key, message.id, a), { max: 200, maxBytes: PICTURES_KEPT, sizeOf: urlSize });
 }
 
 // ---------- mutations ----------

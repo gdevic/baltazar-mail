@@ -219,6 +219,10 @@ for (const [e, want] of cases) if (isHidden(e) !== want) { fail++; console.log("
   check(several.every(w => w === "several addresses: a line is one contact"), "several addresses on a line are refused: " + JSON.stringify(several));
   const one = file.parse('john@x.example <john@x.example>\n"Kos, Ana <ana@x.example>" <ana@x.example>\nSmith, John <js@x.example>\n');
   check(!one.errors.length && one.entries.map(e => e.name).join("|") === "john@x.example|Kos, Ana <ana@x.example>|Smith, John", "a name that is an address, or quoted, is one contact: " + JSON.stringify(one));
+  // a name holding a semicolon and an address is written quoted, so it comes back as one contact
+  const names = ["Doe; John (john@acme.example)", "john@acme.example; sales", "a;b"];
+  const back = file.parse(file.format(names.map((name, i) => ({ name, email: `n${i}@x.example`, pinned: 0, hidden: false, lastSent: 0 }))));
+  check(!back.errors.length && JSON.stringify(back.entries.map(e => e.name)) === JSON.stringify(names), "a name with a semicolon comes back from the file unchanged: " + JSON.stringify(back));
 }
 // A name is kept as the file writes it, so the round trip leaves it as it was: a tab is a space,
 // and a cut at 100 characters never splits one in two.

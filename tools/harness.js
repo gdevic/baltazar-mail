@@ -318,6 +318,10 @@ async function launch(opts = {}) {
     // Gmail's profile answers 403 for a project with the Gmail API off, which the setup guide's
     // test provokes on purpose; the browser logs it.
     if (/\/gmail\/v1\/users\/me\/profile$/.test(m.location()?.url || "") && /status of 403/.test(t)) return;
+    // So does a draft save made to fail (500, asked again, then given up) and one inline picture
+    // made to fail (404), for the tests of what follows such a failure.
+    if (/\/upload\/gmail\/v1\/users\/me\/drafts\?/.test(m.location()?.url || "") && /status of 500/.test(t)) return;
+    if (/\/gmail\/v1\/users\/me\/messages\/late1\/attachments\//.test(m.location()?.url || "") && /status of 404/.test(t)) return;
     // Playwright adds its own listeners to a frame it has looked into; in the reader frame, where
     // no script may run, the browser blocks them and says so on every click and key.
     if (/^about:srcdoc/.test(m.location()?.url || "") && t.includes("the 'allow-scripts' permission is not set")) return;
