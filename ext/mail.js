@@ -3572,6 +3572,7 @@ async function startUp() {
     const s = await api.bootstrap();
     if (!again) $("signin").classList.add("hidden");
     $("account").textContent = s.email;
+    $("ru-server").href = api.PROVIDER.filters(s.email);
     // the address book belongs to one account; another one signed in starts it afresh
     if (s.email) await contacts.useAccount(s.email).catch(() => {});
     await files.useAccount(s.email);
@@ -3830,6 +3831,10 @@ ruleview.init({
   exportRules, uncover: () => compose.close(true),
 });
 $("rules-link").onclick = () => openRules();
+// The link to the provider's own filters (its address is set at sign-in, for the account): they act
+// on the server as mail arrives, whether Baltazar Mail is open or not, so they can file mail
+// before a rule here sees it.
+$("ru-server").title = `${api.PROVIDER.name}'s own filters, which run even when Baltazar Mail is closed`;
 // Ctrl+wheel over a contact's recent messages zooms them, not the tab.
 $("person").addEventListener("wheel", e => { if (e.ctrlKey && e.target.closest?.(".p-recent")) { e.preventDefault(); zoomContact(e.deltaY < 0 ? 1 : -1); } }, { passive: false });
 $("toolbar").onclick = e => { const b = e.target.closest("button[data-act]"); if (b && !b.disabled) runAction(b.dataset.act); };

@@ -956,6 +956,8 @@ export function onKey(e) {
   // a menu open over the list (New rule, a rule's own) takes the mouse; the list's keys wait for it to close
   if (!$("ctx").classList.contains("hidden")) return true;
   const el = document.activeElement;
+  // Enter on the link to the provider's own filters follows it
+  if (e.key === "Enter" && el === $("ru-server")) return true;
   if (el && el !== $("list") && $("rule").contains(el)) {
     const r = el.closest("[data-r]");
     if ((e.key === "Enter" || e.key === " ") && r && el.tagName !== "BUTTON") { e.preventDefault(); if (r.dataset.r === "rename") startRename(); else act(r.dataset.r); return true; }

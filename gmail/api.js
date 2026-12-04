@@ -28,12 +28,15 @@ const FOLDER_LABELS = new Set(["INBOX", "SPAM", "TRASH"]);   // system labels th
 const PAGE_MAX = 500;
 
 // The button keeps the exact text Google's sign-in branding prescribes, without a trademark sign.
-// waiting: what the page says while Google's window is open.
+// waiting: what the page says while Google's window is open. filters: Gmail's page of its own
+// filters for the account signed in here (On server, over Rules, links to it); authuser names the
+// account, since /u/0/ is whichever Google account the browser signed in to first.
 export const PROVIDER = {
   id: "gmail", name: "Gmail",
   signIn: { text: "Sign in with your Google™ account to read and write your Gmail here. The permission can be withdrawn at any time in your Google account's security settings.", link: null, button: "Sign in with Google",
     waiting: "Waiting for Google's window... If you do not see it, it may be behind this one." },
   trademark: "Gmail™ and Google™ are trademarks of Google LLC. Baltazar Mail for Gmail is not created by, affiliated with, or endorsed by Google LLC.",
+  filters: email => `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(email)}#settings/filters`,
 };
 // Gmail's API returns the sender's own HTML, so remote images load straight from their hosts.
 export const IMAGE_SRC = "https:";
