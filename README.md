@@ -28,7 +28,7 @@ Everything a mail client does, and:
 
 ![Attachment viewer showing a PDF review document over the message](docs/screenshots/viewer.png)
 
-![Rules: the rules in the order they run, each with its switch, and one rule in the editor with its sentence, its conditions picked in Simple, an exception, its actions and what a Test on Inbox finds](docs/screenshots/rules.png)
+![Rules: the rules in the order they run, each with its switch, a link to Yahoo's own filters, and one rule in the editor with its sentence, its conditions picked in Simple, an exception, its actions and what a Test on Inbox finds](docs/screenshots/rules.png)
 
 ![Dark theme: a conversation above the darkened message, each reply beneath the message it answers, and the undo history with an older action taken back alone](docs/screenshots/dark.png)
 
@@ -36,7 +36,7 @@ Everything a mail client does, and:
 
 ![A folder's attachments: the files in the mail of a folder and its subfolders in one list, beside the message one of them came with](docs/screenshots/attachments.png)
 
-![Settings: layout, theme with palettes and contrast, size, writing, images, links, behaviour and Contacts](docs/screenshots/settings.png)
+![Settings: a link to Yahoo's own settings, then layout, theme with palettes and contrast, size, writing with the default font shown on a line of a message, images, links, behaviour and Contacts](docs/screenshots/settings.png)
 
 All names, addresses and messages in these screenshots are invented.
 
