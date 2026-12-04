@@ -39,6 +39,9 @@ body.dragging iframe { pointer-events: none; }
 #signout { font-size: 12px; background: none; border: 0; padding: 0; color: var(--fg2); text-decoration: underline; }
 #signout:hover { color: var(--fg); }
 #update-note { margin: 10px 0 0; padding: 6px 8px; border-left: 3px solid var(--accent); }
+/* The line over Close, which closes the whole of Settings and not the section above it */
+#settings-main > hr { align-self: stretch; margin: 8px 0 0; border: 0; border-top: 1px solid var(--line); }
+#settings-main > hr + p { margin: 8px 0 0; }
 /* Modal overlays sit above every popover (search help, cards, menus, suggestions). */
 #settings { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; }
 /* Settings keeps the normal size while the text size setting changes the app behind it. */
