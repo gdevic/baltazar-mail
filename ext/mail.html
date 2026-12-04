@@ -179,8 +179,8 @@
     <label><input type="number" id="textpct" min="85" max="150" step="5" style="width:60px"> text, % (100: normal)</label>
     <label><input type="number" id="density" min="80" max="150" step="5" style="width:60px"> row height, % (100: normal)</label>
     <b>Writing</b>
-    <label>Default font <select id="composeFont"></select></label>
-    <label>Default size <select id="composeSize"><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option><option>15</option><option>16</option><option>18</option><option>20</option></select> px</label>
+    <label>Default font <select id="composeFont"></select><select id="composeSize" title="Default size" aria-label="Default size"><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option><option>15</option><option>16</option><option>18</option><option>20</option></select> px</label>
+    <input id="font-sample" type="text" maxlength="100" spellcheck="false" autocomplete="off" placeholder="Hi Sam, Friday at 12:30 works for me." title="Type your own text to see it in this font and size" aria-label="Text in the default font and size">
     <label><input type="radio" name="scaledImages" value="full"> Pictures made smaller are sent whole (they can be opened at full size)</label>
     <label title="A picture made smaller is sent at twice its shown width, sharp on high-density screens; GIFs are sent whole so they keep their animation. Drafts keep the whole picture."><input type="radio" name="scaledImages" value="shrink"> Pictures made smaller are sent at the size shown (a smaller message)</label>
     <b>Images in messages</b>

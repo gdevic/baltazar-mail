@@ -445,9 +445,10 @@ function shut() {
 }
 
 // ---------- editor ----------
+// The font Settings shows: a saved font the list no longer has is the default, there and here.
 function defaultFont() {
   const st = hooks.settings();
-  return { family: fontEntry(st.composeFont)?.[1] || st.composeFont || DEFAULT_FONT, size: Number(st.composeSize) || 13 };
+  return { family: fontEntry(st.composeFont)?.[1] || DEFAULT_FONT, size: Number(st.composeSize) || 13 };
 }
 function applyDefaultFont() {
   const f = defaultFont();
@@ -482,18 +483,23 @@ function switchMode(v) {
 }
 
 // ---------- font controls ----------
-// The fonts offered, by the name shown, each with fallbacks for recipients who lack it: whatever
-// font is picked goes into the sent message, which is read on other systems.
+// The fonts offered, by a name short enough for the composer's Font box, each with fallbacks for
+// recipients who lack it: whatever font is picked goes into the sent message, which is read on
+// other systems. Each comes with Windows itself, so that the list and Settings show the font and
+// not a stand-in: Helvetica is drawn as Arial there, and Garamond, which comes only with Office,
+// as Georgia. The first is the default.
 const FONTS = [
-  ["Helvetica", "Helvetica Neue, Helvetica, Arial, sans-serif"],
   ["Arial", "Arial, Helvetica, sans-serif"],
   ["Segoe UI", "Segoe UI, -apple-system, Roboto, Helvetica Neue, Arial, sans-serif"],
+  ["Calibri", "Calibri, Carlito, Arial, sans-serif"],
   ["Verdana", "Verdana, Geneva, sans-serif"],
   ["Tahoma", "Tahoma, Verdana, Segoe UI, sans-serif"],
   ["Trebuchet MS", "Trebuchet MS, Helvetica, sans-serif"],
+  ["Lucida Sans", "Lucida Sans Unicode, Lucida Grande, sans-serif"],
   ["Georgia", "Georgia, Times New Roman, Times, serif"],
   ["Times New Roman", "Times New Roman, Times, serif"],
-  ["Garamond", "Garamond, Baskerville, Georgia, serif"],
+  ["Cambria", "Cambria, Caladea, Georgia, serif"],
+  ["Palatino", "Palatino Linotype, Palatino, Book Antiqua, serif"],
   ["Courier New", "Courier New, Courier, monospace"],
   ["Consolas", "Consolas, Menlo, Monaco, Courier New, monospace"],
   ["Comic Sans MS", "Comic Sans MS, Comic Sans, cursive"],
@@ -506,7 +512,8 @@ export function fontEntry(value) {
   const f = firstFamily(value);
   return FONTS.find(([, v]) => v === value) || FONTS.find(([n, v]) => firstFamily(v) === f || n.toLowerCase() === f) || null;
 }
-export function fillFonts(sel) { sel.replaceChildren(...FONTS.map(([n, v]) => new Option(n, v))); }
+// Each name is drawn in its own face, so the list shows what each font looks like before it is picked.
+export function fillFonts(sel) { sel.replaceChildren(...FONTS.map(([n, v]) => { const o = new Option(n, v); o.style.fontFamily = v; return o; })); }
 // The Font and Size boxes always show what applies at the caret (or selection start).
 let fontRange = null, byKeys = false;
 function saveRange() { const s = getSelection(); fontRange = s.rangeCount && $("c-editor").contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null; }

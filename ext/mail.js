@@ -30,7 +30,7 @@ const PAGE = 100;
 const DRAG_TYPE = "application/x-baltazar-mail-ids";
 
 // ---------- settings ----------
-const DEFAULTS = { layout: "vertical", theme: "light", darkTheme: "dark", lightTheme: "light", contrast: 0, pollSec: 20, awake: true, markReadSec: 2, undoSendSec: 10, composeHtml: true, composeFont: compose.DEFAULT_FONT, composeSize: 13, scaledImages: "full", images: "safe", links: "asis", readerOriginal: false, messageZoom: 100, contactZoom: 100, textPct: 100, rowPct: 100, folderW: 230, listW: 460, listH: 40, expanded: [] };
+const DEFAULTS = { layout: "vertical", theme: "light", darkTheme: "dark", lightTheme: "light", contrast: 0, pollSec: 20, awake: true, markReadSec: 2, undoSendSec: 10, composeHtml: true, composeFont: compose.DEFAULT_FONT, composeSize: 13, fontSample: "", scaledImages: "full", images: "safe", links: "asis", readerOriginal: false, messageZoom: 100, contactZoom: 100, textPct: 100, rowPct: 100, folderW: 230, listW: 460, listH: 40, expanded: [] };
 let settings = { ...DEFAULTS };
 
 async function loadSettings() {
@@ -110,7 +110,14 @@ function syncSettingsForm() {
   if (!$("composeFont").options.length) compose.fillFonts($("composeFont"));
   // a font saved as a bare name (or an older list) shows as its entry
   $("composeFont").value = compose.fontEntry(settings.composeFont)?.[1] || compose.DEFAULT_FONT; $("composeSize").value = String(settings.composeSize);
+  // the line being typed in is left as it is
+  if (document.activeElement !== $("font-sample")) $("font-sample").value = settings.fontSample || $("font-sample").placeholder;
+  showFontSample();
 }
+// The line of a message under the default font and size, in them, with the line height of the
+// editor. It is the user's to type over: what they type is kept (fontSample), and a line left
+// empty is the built-in one (the placeholder) again.
+function showFontSample() { $("font-sample").style.font = `${$("composeSize").value}px/1.45 ${$("composeFont").value}`; }
 
 function applySettings() { applyLayout(); syncSettingsForm(); startPolling(); }
 // The settings another tab changed (keys), shown here as the same change made here shows.
@@ -3260,8 +3267,19 @@ function wireSettings() {
   $("awake").onchange = () => { settings.awake = $("awake").checked; applyAwake(); saveSettings(); renderAwake(); };
   $("awake-how").onclick = () => showAwakeSteps($("awake-steps").classList.contains("hidden"));
   $("ct-rebuild").onclick = () => rebuildContacts();
-  $("composeFont").onchange = () => { settings.composeFont = $("composeFont").value; saveSettings(); };
-  $("composeSize").onchange = () => { settings.composeSize = Number($("composeSize").value) || 13; saveSettings(); };
+  $("composeFont").onchange = () => { settings.composeFont = $("composeFont").value; saveSettings(); showFontSample(); };
+  $("composeSize").onchange = () => { settings.composeSize = Number($("composeSize").value) || 13; saveSettings(); showFontSample(); };
+  const sample = $("font-sample");
+  sample.oninput = () => { settings.fontSample = sample.value.trim() && sample.value !== sample.placeholder ? sample.value : ""; saveSettings(); };
+  sample.onblur = () => { if (!sample.value.trim()) sample.value = sample.placeholder; };
+  // pasted lines join into one, a space between them, cut to the room the length limit leaves;
+  // inserted as typing is, so Ctrl+Z takes the paste back
+  sample.onpaste = e => {
+    e.preventDefault();
+    const room = sample.maxLength - sample.value.length + (sample.selectionEnd - sample.selectionStart);
+    const text = e.clipboardData.getData("text/plain").replace(/\s+/g, " ").slice(0, Math.max(0, room));
+    if (text) document.execCommand("insertText", false, text);
+  };
   $("undosend").onchange = () => { settings.undoSendSec = Math.min(60, Math.max(0, Number($("undosend").value) || 0)); saveSettings(); };
   $("markread").onchange = () => { const v = $("markread").value.trim(); settings.markReadSec = v === "" ? null : Math.max(0, Number(v) || 0); saveSettings(); };
   $("textpct").onchange = () => {

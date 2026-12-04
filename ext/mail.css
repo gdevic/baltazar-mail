@@ -47,6 +47,12 @@ body.dragging iframe { pointer-events: none; }
 #settings-box b { margin-top: 8px; color: var(--accent); }
 #settings-box label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 #settings-box select { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 3px; padding: 1px 4px; font: inherit; margin-left: auto; }
+#settings-box #composeSize { margin-left: 0; }
+/* The default font and size on a line of a message, on the composer's own white page (see
+   #c-editor), so that it reads as a piece of a message and not as part of Settings; the user
+   may type over it */
+#font-sample { box-sizing: border-box; width: 100%; min-width: 0; background: #fff; color: #111; padding: 10px 14px; border: 1px solid var(--line); border-radius: 4px; text-overflow: ellipsis; }
+#font-sample:focus { outline: none; border-color: var(--sel-line); }
 #settings-box input[type=number] { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 3px; padding: 1px 4px; font: inherit; }
 #top { grid-area: top; display: flex; align-items: center; gap: 12px; padding: 0 10px; background: var(--bg2); border-bottom: 1px solid var(--line); }
 #brand { font-weight: 600; color: var(--accent); letter-spacing: .5px; }
