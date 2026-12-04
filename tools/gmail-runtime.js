@@ -21,6 +21,12 @@ const { FX } = require("./gmail-mock.js");
   const menu = async (act, timeout = 4000) => { await page.locator(`#ctx [data-act="${act}"]`).click(); await page.waitForTimeout(timeout === 0 ? 0 : 400); };
   const lastUpload = () => gmail.uploads.at(-1);
   const partsOf = up => mime.listParts(Buffer.from(up.raw, "latin1")).parts.map(p => [p.partId, p.type, p.filename]);
+  // The HTML part as it reads once decoded: quoted-printable wraps its lines at 75 characters, so
+  // a word or an attribute in the raw upload may be cut by a soft line break.
+  const htmlOf = up => {
+    const parsed = mime.listParts(Buffer.from(up.raw, "latin1")), p = parsed.parts.find(x => x.type === "text/html");
+    return p ? Buffer.from(mime.extract(parsed, p.partId).bytes).toString("utf8") : "";
+  };
   const headersOf = up => { const o = {}; for (const line of up.raw.split("\r\n\r\n")[0].replace(/\r\n[ \t]+/g, " ").split("\r\n")) { const c = line.indexOf(":"); if (c > 0) o[line.slice(0, c).toLowerCase()] = line.slice(c + 1).trim(); } return o; };
 
   // without a Google client the sign-in page is the setup guide, for this copy's redirect address,
@@ -349,7 +355,7 @@ const { FX } = require("./gmail-mock.js");
   await page.waitForFunction(() => document.getElementById("st-undo").textContent.startsWith("Sending in"));
   await page.waitForFunction(() => document.getElementById("st-msg").textContent.startsWith("sent"), null, { timeout: 10000 });
   const reply = lastUpload();
-  results.reply.upload = { path: reply.path, meta: reply.meta, headers: headersOf(reply), parts: partsOf(reply), quoted: /Body of/.test(reply.raw), cid: /cid:/.test(reply.raw) };
+  results.reply.upload = { path: reply.path, meta: reply.meta, headers: headersOf(reply), parts: partsOf(reply), quoted: /Body of/.test(htmlOf(reply)), cid: /cid:/.test(htmlOf(reply)) };
 
   // forward: the original's files travel again as parts
   await page.locator("#rows .row", { hasText: "Subject m-3" }).click(); await page.waitForTimeout(600);
@@ -417,7 +423,7 @@ const { FX } = require("./gmail-mock.js");
   await page.keyboard.press("Control+Enter");
   await page.waitForFunction(() => document.getElementById("st-msg").textContent.startsWith("sent"), null, { timeout: 15000 });
   const sent = lastUpload();
-  results.send.upload = { path: sent.path, headers: headersOf(sent), parts: partsOf(sent), cid: /src=(3D)?"cid:/.test(sent.raw), uploads: gmail.uploads.length - uploadsBefore, sentLabel: [...gmail.messages.values()].some(m => m.labelIds.includes("SENT") && m.payload.headers.some(x => x.name === "Subject" && x.value === "Gmail runtime test")) };
+  results.send.upload = { path: sent.path, headers: headersOf(sent), parts: partsOf(sent), cid: /src="cid:/.test(htmlOf(sent)), uploads: gmail.uploads.length - uploadsBefore, sentLabel: [...gmail.messages.values()].some(m => m.labelIds.includes("SENT") && m.payload.headers.some(x => x.name === "Subject" && x.value === "Gmail runtime test")) };
   results.send.closed = await page.locator("#compose").isHidden();
 
   // a draft: opened with its file and inline image, saved again under the same draft id with a
@@ -434,7 +440,7 @@ const { FX } = require("./gmail-mock.js");
   await page.waitForFunction(() => document.getElementById("compose").classList.contains("hidden"), null, { timeout: 8000 });
   await page.waitForTimeout(800);
   const saved = lastUpload();
-  results.draft.save = { path: saved.path, method: saved.method, meta: saved.meta, parts: partsOf(saved), headers: headersOf(saved), edited: /edited/.test(saved.raw), rows: await page.locator("#rows .row").count(), rowsBefore: draftRowsBefore, drafts: gmail.drafts.map(d => d.id) };
+  results.draft.save = { path: saved.path, method: saved.method, meta: saved.meta, parts: partsOf(saved), headers: headersOf(saved), edited: /edited/.test(htmlOf(saved)), rows: await page.locator("#rows .row").count(), rowsBefore: draftRowsBefore, drafts: gmail.drafts.map(d => d.id) };
   await page.locator("#rows .row", { hasText: "Re: Subject m-3" }).first().click();
   await page.waitForSelector("#compose:not(.hidden)", { timeout: 15000 });
   results.draft.reopened = { chips: await page.locator("#c-filelist .c-file").allTextContents(), text: (await page.locator("#c-editor").innerText()).slice(0, 20) };
