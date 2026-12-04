@@ -698,7 +698,8 @@ async function markAllRead(f) {
   const here = f ? state.view.kind === "folder" && state.view.folderId === f.id : !!state.view.starred;
   for (const m of state.messages) if (here || (f ? m.folder?.id === f.id : m.flags?.flagged)) m.flags = { ...m.flags, read: true };
   if (f) { const live = state.byId.get(f.id); if (live) live.unread = 0; }
-  renderList(); updateFolderCounts();
+  // with nothing unread, nothing in it is new (showNew)
+  renderList(); showNew();
   status(`marked ${f ? folderName(f) : "Starred"} read`);
   setTimeout(() => loadFolders(true).catch(() => {}), 4000);
 }
@@ -768,9 +769,12 @@ function updateFolderCounts() {
     // new mail: its own, or a closed parent's for the folders inside it
     const n = fresh.get(f.id) || 0, inside = !n && !!el.querySelector('.tw[data-tw="closed"]') && [...fresh.keys()].some(id => (state.byId.get(id)?.name || "").startsWith(f.name + "/"));
     el.classList.toggle("fresh", !!(n || inside));
-    el.querySelector(".nd")?.setAttribute("title", n ? `${plural(n, "new message")} since you last opened it` : inside ? "New mail in a folder inside" : "");
+    el.querySelector(".nd")?.setAttribute("title", n ? `${plural(n, "new message")} since you last looked at it` : inside ? "New mail in a folder inside" : "");
   }
   updateTitle();
+  // the tab's dot, and what is new kept for a reload, as the counts now are (bumpFolder's too)
+  setNewMail(away && fresh.size > 0);
+  keepNew();
 }
 
 function toggleExpand(name) {
@@ -796,13 +800,14 @@ async function actOnChanges() {
 }
 
 let lastFoldersShown = "", lastTree = "", lastStarredCount = 0;
-async function loadFolders(silent = false, { poll = false } = {}) {
+async function loadFolders(silent = false) {
   const asked = acted;
   const r = await api.folders();
-  // A poll's answer asked for before an action began knows nothing of the counts the action
-  // changed, and would take them back, so that the next poll took them for new mail: it is passed
-  // over whole, and the next poll sees all that changed.
-  if (poll && asked !== acted && state.folders.length) return [];
+  // An answer asked for before an action began knows nothing of the counts the action changed,
+  // and would take them back, so that the next check took them for new mail: it is passed over
+  // whole, and the next check sees all that changed. One asked for within an action cannot be,
+  // since no other action begins while it runs.
+  if (asked !== acted && state.folders.length) return [];
   // the counts on screen: the last answer's, or what an action has made them since (bumpFolder);
   // at the first check, those kept from the last session, for the mail that came meanwhile
   const onScreen = new Map(state.folders.map(f => [f.id, `${f.total}/${f.unread}`]));
@@ -873,62 +878,78 @@ rulerun.watchNotes(renderNotes);
 rulerun.notes().then(renderNotes).catch(() => {});
 
 // ---------- new mail ----------
-// Mail that arrives in a folder while the folder is not in front (another folder or view is open,
-// or the tab is in the background) is new until that folder is opened: a dot on its row in the
-// folder pane (on a closed parent's row for a folder inside it), and a red dot on the tab's icon
-// (all a pinned tab shows) and on the toolbar button while any folder has new mail. It is told by
-// a folder's unread mail growing from one check to the next, whatever filed it there: new mail in
-// Inbox, the mail service's own filters, which file it before the app sees it, or the app's rules,
-// whose filing of new mail (inTurn's arrival) takes what is new along with it. What the user does
-// changes the counts at once (bumpFolder), so it is never taken for new mail. Spam, Trash, Sent,
-// Drafts and Archive (in Gmail, all mail) have no new mail, and a folder's new mail is at most its
-// unread mail. What is new, and the unread counts it is told by, are kept for the account
-// (newMail), so that a reload, or a tab that opens after the browser was closed, finds what came
-// meanwhile. A message a rule tells of (Notify me) dots the tab too while it is in the background.
+// Mail that arrives where the user is not looking is new until they look. Looking at a folder is
+// having it open in the tab while the tab has the focus; away is the tab without it (another app,
+// even with the window on screen, another tab or window, the address bar). New mail puts a dot on
+// its folder's row (on a closed parent's row for a folder inside it) until that folder is looked
+// at, and, when it came while the user was away, a red dot on the tab's icon (all a pinned tab
+// shows) and on the toolbar button until they are back. It is told by a folder's unread mail
+// growing from one check to the next, whatever filed it there: new mail in Inbox, the mail
+// service's own filters, which file it before the app sees it, or the app's rules, whose filing of
+// new mail (inTurn's arrival) takes what is new along with it. What the user does changes the
+// counts at once (bumpFolder), so it is never taken for new mail; a read, or a move out of a
+// folder, takes from that folder's new mail, wherever it is made. Spam, Trash, Sent, Drafts and
+// Archive (in Gmail, all mail) have no new mail, and a folder's new mail is at most its unread
+// mail. What is new, the unread counts it is told by, and whether the user is away are kept for
+// the account (newMail), so that a reload, or a tab that opens after the browser was closed, finds
+// what came meanwhile, and a tab that opens in the background keeps its dot.
 const fresh = new Map();         // folder id -> how many of its messages are new
-let told = false, newMail = false;
+let away = false, awayTimer = 0, newMail = false;
 const NO_NEW = ["BULK", "TRASH", "SENT", "DRAFT", "ARCHIVE"];
 const takesNew = f => !!f && !isHidden(f) && !NO_NEW.includes(folderType(f));
-// The folder the user is looking at: open, in a tab in front.
-const inFront = id => document.visibilityState === "visible" && state.view.kind === "folder" && state.view.folderId === id;
+// The folder the user is looking at: open, in the tab, which has the focus.
+const lookedAt = id => document.hasFocus() && state.view.kind === "folder" && state.view.folderId === id;
 const unreadNow = () => new Map(state.folders.map(f => [f.id, f.unread || 0]));
 // Unread mail grown or shrunk since before (folder id -> unread then): grown is new where its
-// folder is not in front; shrunk (read, or filed elsewhere) takes from what is new.
-function grew(before) {
+// folder is not looked at; shrunk (read, or filed elsewhere) takes from what is new. own: the
+// counts were changed by the app's own action (a rule's filing of new mail), whose shrinking
+// bumpFolder has taken from what is new already.
+function grew(before, own = false) {
+  let added = false;
   for (const f of state.folders) {
     if (!before.has(f.id)) continue;
     const d = (f.unread || 0) - before.get(f.id);
-    if (d > 0 && takesNew(f) && !inFront(f.id)) fresh.set(f.id, (fresh.get(f.id) || 0) + d);
-    else if (d < 0 && fresh.has(f.id)) fresh.set(f.id, fresh.get(f.id) + d);
+    if (d > 0 && takesNew(f) && !lookedAt(f.id)) { fresh.set(f.id, (fresh.get(f.id) || 0) + d); added = true; }
+    else if (d < 0 && !own && fresh.has(f.id)) fresh.set(f.id, fresh.get(f.id) + d);
   }
+  if (added && !document.hasFocus()) goneAway();
   showNew();
 }
-// What is new drawn and kept: none in a folder in front, at most each folder's unread.
+// What is new: none in the folder looked at, at most each folder's unread; updateFolderCounts
+// draws and keeps it.
 function showNew() {
   for (const [id, n] of fresh) {
     const f = state.byId.get(id), most = Math.min(n, f?.unread || 0);
-    if (!takesNew(f) || inFront(id) || most <= 0) fresh.delete(id); else fresh.set(id, most);
+    if (!takesNew(f) || lookedAt(id) || most <= 0) fresh.delete(id); else fresh.set(id, most);
   }
   updateFolderCounts();
-  setNewMail(told || fresh.size > 0);
-  keepNew();
 }
 let keptNew = "";
 function keepNew() {
   const account = $("account").textContent;
   if (!account || !state.folders.length) return;
-  const kept = JSON.stringify({ account, unread: Object.fromEntries(unreadNow()), fresh: Object.fromEntries(fresh) });
+  const kept = JSON.stringify({ account, unread: Object.fromEntries(unreadNow()), fresh: Object.fromEntries(fresh), away });
   if (kept !== keptNew) { keptNew = kept; chrome.storage.local.set({ newMail: JSON.parse(kept) }).catch(() => {}); }
 }
-// The unread counts last kept for this account, what was new then taken up again.
+// The unread counts last kept for this account, what was new then taken up again, and the user
+// still away if they were and the tab does not have the focus now.
 async function keptCounts() {
   const k = (await chrome.storage.local.get("newMail").catch(() => ({}))).newMail;
   if (!k || k.account !== $("account").textContent) return new Map();
   for (const [id, n] of Object.entries(k.fresh || {})) fresh.set(id, n);
+  if (k.away && !document.hasFocus()) goneAway();
   return new Map(Object.entries(k.unread || {}));
 }
-// Coming back to the tab: what the open folder holds is in front, and Notify me's dot goes.
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { told = false; showNew(); } });
+// Back in the tab: the folder open in it is looked at, and the tab's dot goes. The focus can come
+// back into a frame of the page (the message), which tells the page nothing, so while the user is
+// away the page also asks every second.
+function goneAway() { away = true; if (!awayTimer) awayTimer = setInterval(cameBack, 1000); }
+function cameBack() {
+  if (!document.hasFocus()) return;
+  away = false; clearInterval(awayTimer); awayTimer = 0;
+  showNew();
+}
+window.addEventListener("focus", cameBack);
 
 const PLAIN_ICONS = { 16: "icons/16.png", 32: "icons/32.png" };
 async function dottedIcon(size) {
@@ -940,8 +961,6 @@ async function dottedIcon(size) {
   g.beginPath(); g.arc(24.5 * k, 24.5 * k, 7 * k, 0, 2 * Math.PI); g.fill(); g.stroke();
   return { url: c.toDataURL("image/png"), data: g.getImageData(0, 0, size, size) };
 }
-// A message Notify me caught while the tab is in the background (rulerun).
-function toldOf() { if (document.hidden) { told = true; showNew(); } }
 async function setNewMail(on) {
   if (on === newMail) return;
   newMail = on;
@@ -2016,10 +2035,12 @@ function followCursor() {
   if (state.selected >= 0 && !compose.isOpen()) open(state.selected, "auto"); else clearReader();
 }
 
+// A read, or a move out of the folder, also takes from its new mail, as one a check sees does (grew).
 function bumpFolder(id, dTotal, dUnread) {
   const f = state.byId.get(id); if (!f) return;
   f.total = Math.max(0, (f.total || 0) + dTotal);
   f.unread = Math.max(0, (f.unread || 0) + dUnread);
+  if (dUnread < 0 && fresh.has(id)) { const n = fresh.get(id) + dUnread; if (n > 0) fresh.set(id, n); else fresh.delete(id); }
 }
 // The folders whose unread count holds a message: its own, and every label of it that the folder
 // pane lists, since Gmail counts unread mail by label (a Yahoo row has no labels).
@@ -2410,7 +2431,7 @@ async function inTurn(change, { arrival = false } = {}) {
       ran = true;
       const before = arrival ? unreadNow() : null;
       try { out = await change(); } catch (e) { failed = e; }
-      if (before) grew(before);
+      if (before) grew(before, true);
     });
     if (!ran) continue;
     if (failed) throw failed;
@@ -3353,7 +3374,7 @@ async function poll() {
   if (busy || polling) return;
   polling = true; lastPoll = Date.now();
   try {
-    await loadFolders(true, { poll: true });
+    await loadFolders(true);
     renewed();
     // rules file new mail before the list is refreshed for it, unless they take a while
     await Promise.race([rulerun.arrived(), pause(4000)]);
@@ -3797,7 +3818,7 @@ people.init(peopleHooks);
 $("contacts-link").onclick = () => openContacts();
 rulerun.init({
   account: () => $("account").textContent, signedIn: () => state.signedIn, folders: () => state.folders, me: () => ownAddresses,
-  setFlagRows, moveRows, labelRows, inTurn, undoable: pushUndo, status, statusQuietly, notify, toldOf,
+  setFlagRows, moveRows, labelRows, inTurn, undoable: pushUndo, status, statusQuietly, notify,
   about: m => aboutMessages([m], 1, "").trim(), touchedSince,
   quotable: body => inlineImages(cleanHtml(body.html, body), body), scheduleSend, failed: (e, what) => handleError(e, what, { quiet: true }),
 });

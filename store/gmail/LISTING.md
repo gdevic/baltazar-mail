@@ -69,7 +69,7 @@ Description:
 >
 > Attachments open in place: documents, spreadsheets, images and media are previewed without downloading; documents are read inside an isolated sandbox with no access to your session. A label's attachments can be listed in one place, with those of the labels nested under it if you like, and several files downloaded together as one ZIP file.
 >
-> Also: a dot on each label new mail comes to until you open it, and on the tab and the toolbar button, printing, and keyboard shortcuts throughout.
+> Also: a dot on each label new mail comes to until you open it, and on the tab and the toolbar button for mail that came while you were away, printing, and keyboard shortcuts throughout.
 >
 > Privacy: no server, no analytics, no ads. Your mail goes only between your browser and Google; pictures in a message load from the sender's own server, when your setting lets them. The source code is public at github.com/gdevic/baltazar-mail.
 >

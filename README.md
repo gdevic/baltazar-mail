@@ -21,7 +21,7 @@ Everything a mail client does, and:
 - **Sixteen light and dark palettes**, with a dark mode that darkens the messages to match.
 - **Undo for everything:** several levels of undo and redo for mailbox actions and Contacts, an undo history that takes back an older action alone, and undo-send.
 - **Tracking pictures removed** from every message, and **tracking removed from links** when you switch it on.
-- **A new-mail dot** on each folder new mail came to, until you open it, and on the tab and the toolbar button, handy for a pinned tab.
+- **A new-mail dot** on each folder new mail came to while you were looking elsewhere, until you open it, and on the tab and the toolbar button for mail that came while you were away from the tab, handy for a pinned tab.
 - **Keyboard shortcuts** throughout; press `?` in the app.
 
 [docs/features.md](docs/features.md) describes every feature, and what differs in the Gmail edition. [docs/rules.md](docs/rules.md) maps every choice a rule offers.

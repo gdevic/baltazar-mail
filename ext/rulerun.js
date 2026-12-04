@@ -42,10 +42,9 @@ const NOTES_MAX = 100;           // messages Notify me lists at most, the newest
 // hooks: { account(), signedIn(), folders(), me() (the user's addresses, lowercased, a Set),
 //   setFlagRows, moveRows, labelRows (mail.js's changes to rows), inTurn(fn, { arrival }) (a change
 //   in its turn among the user's; arrival: a run's filing of new mail), undoable(entry),
-//   status(msg), statusQuietly(msg), notify(text, opts), toldOf() (a message Notify me caught, for
-//   the tab's dot), about(row) (the history's words for one message), touchedSince(ids, t) (the
-//   ids an action of the user's has changed since t), quotable(body) (the HTML a reply or forward
-//   quotes), scheduleSend(job), failed(e, what) }
+//   status(msg), statusQuietly(msg), notify(text, opts), about(row) (the history's words for one
+//   message), touchedSince(ids, t) (the ids an action of the user's has changed since t),
+//   quotable(body) (the HTML a reply or forward quotes), scheduleSend(job), failed(e, what) }
 let hooks = null;
 const watchers = new Set(), noteWatchers = new Set();
 let store = { v: 1, account: "", list: [] }, loading = null;
@@ -696,7 +695,6 @@ async function apply(items, ctx, { trigger, at, sending = true }) {
   const told = items.filter(it => it.notify.length);
   if (told.length) {
     for (const it of told) records.push({ ...base(it, it.notify[0]), did: "notify" });
-    hooks.toldOf();
     // listed in the mail tab's green bar, each where it is now, after the run's moves
     const landed = new Map(records.filter(r => r.now && r.ok).map(r => [r.id, r.now])), at = Date.now();
     await addNotes(told.map(it => ({ at, id: it.m.id, folder: landed.get(it.m.id) || it.m.folder?.id || "", date: Number(it.m.headers?.date) || 0, email: String(sender(it.m).email || "").toLowerCase(),

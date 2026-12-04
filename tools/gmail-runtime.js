@@ -455,13 +455,13 @@ const { FX } = require("./gmail-mock.js");
   Object.assign(results.ab, { section: await page.locator("#ab-summary, #ab-open").count(), signOut: await page.locator("#signout").isVisible(), version: await page.locator("#app-version").textContent() });
   await page.keyboard.press("Escape");
 
-  // new mail while the tab is in the background: history names Inbox, the count rises, the dot shows
+  // new mail while the focus is in another app: history names Inbox, the count rises, the tab is dotted
   await folder("Inbox");
-  await page.evaluate(() => Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true }));
+  await page.evaluate(() => { document.hasFocus = () => false; });
   gmail.deliver("m99", "Fresh mail");
   await page.waitForFunction(() => document.querySelector('link[rel="icon"]').href.startsWith("data:image/png"), null, { timeout: 15000 }).catch(() => {});
   const dotted = await page.evaluate(() => document.querySelector('link[rel="icon"]').href);
-  await page.evaluate(() => { Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+  await page.evaluate(() => { delete document.hasFocus; window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange")); });
   await page.waitForFunction(() => [...document.querySelectorAll("#rows .row .sb")].some(e => e.textContent.startsWith("Fresh mail")), null, { timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(500);
   results.newMail = { title: await page.title(), unread: [...gmail.messages.values()].filter(m => m.labelIds.includes("INBOX") && m.labelIds.includes("UNREAD")).length, dotted: dotted.slice(0, 22), listed: await page.locator("#rows .row .sb", { hasText: "Fresh mail" }).count(), history: gmail.calls.filter(c => c.path === "/history").length > 0 };

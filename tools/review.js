@@ -3098,7 +3098,7 @@ scenario("new mail is filed by the rule watching its folder before the list show
   expect(r.moved === 1 && JSON.stringify(r.activity) === JSON.stringify([["Newcomers", "move", "Projects", "Fresh one", "arrive", "1"]]), "the new message is filed by the rule: " + JSON.stringify(r));
   expect(/^Redo: star/.test(r.redo || ""), "the user's redo is kept: " + JSON.stringify(r.redo));
   expect(r.contact, "Contacts learned the sender of mail filed out of Inbox: " + JSON.stringify(r.contact));
-  expect(JSON.stringify(r.dot) === '[true,"1 new message since you last opened it"]', "the folder the rule filed new mail into has its dot: " + JSON.stringify(r.dot));
+  expect(JSON.stringify(r.dot) === '[true,"1 new message since you last looked at it"]', "the folder the rule filed new mail into has its dot: " + JSON.stringify(r.dot));
   expect(r.again === 1, "the message is not taken again: " + JSON.stringify(r.again));
 }, { settings: { pollSec: 600 } });
 
@@ -3301,7 +3301,7 @@ scenario("showing a contact or a rule puts away the message being written, as op
     "a click on a rule puts the message away to Drafts and shows the rule: " + JSON.stringify(r.rules));
 }, { settings: { pollSec: 600 } });
 
-scenario("the user's own changes are not taken for new mail: an undone delete, and a move made while a check is out", async (h, expect) => {
+scenario("the user's own changes are not taken for new mail: an undone delete, a move made while a check is out, and a message marked unread just before a reload", async (h, expect) => {
   const { page, folders } = h;
   const inbox = folders.find(f => f.id === "1"), trash = folders.find(f => f.id === "4"), projects = folders.find(f => f.id === "31");
   const dots = () => page.locator("#folder-list .folder").evaluateAll(els => els.filter(e => e.classList.contains("fresh")).map(e => e.querySelector(".nm").textContent));
@@ -3340,21 +3340,67 @@ scenario("the user's own changes are not taken for new mail: an undone delete, a
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await page.waitForTimeout(1500);
   const moved = await dots();
-  expect(!undone.length && held && !moved.length, "no folder is dotted: " + JSON.stringify({ undone, held: !!held, moved }));
+  // a read message in Projects marked unread, as the mail service then counts it, and the page
+  // loaded again before the next check: the counts kept for it already have the change
+  await folder(page, "Projects");
+  await page.locator("#rows .row:not(.unread)").first().click({ modifiers: ["Control"] });
+  await page.locator("#list").focus(); await page.keyboard.press("u");
+  await page.waitForFunction(() => /^marked 1 message unread/.test(document.getElementById("st-msg").textContent), null, { timeout: 8000 }).catch(() => {});
+  projects.unread += 1;
+  await page.reload(); await page.waitForSelector("#rows .row", { timeout: 15000 }); await page.waitForTimeout(800);
+  const reloaded = await dots();
+  expect(!undone.length && held && !moved.length && !reloaded.length, "no folder is dotted: " + JSON.stringify({ undone, held: !!held, moved, reloaded }));
 }, { settings: { markReadSec: null } });
 
-scenario("new mail in the folder open in a tab in the background dots the tab", async (h, expect) => {
-  const { page, folders } = h;
+scenario("new mail that comes while the tab has no focus dots the tab and the folder open in it, also through a reload while away, until the focus is back", async (h, expect) => {
+  const { page, folders } = h, r = {};
   const icon = () => page.evaluate(() => document.querySelector('link[rel="icon"]').getAttribute("href").startsWith("data:"));
-  await page.locator("#rows .row").nth(0).click(); await page.waitForTimeout(500);
-  await page.evaluate(() => { Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true }); Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+  const inboxDot = () => page.locator('#folder-list .folder[data-id="1"]').evaluate(e => e.classList.contains("fresh"));
+  // the user in another app, the tab still on screen
+  await page.evaluate(() => { document.hasFocus = () => false; });
   const inbox = folders.find(x => x.id === "1"); inbox.unread += 1; inbox.total += 1; inbox.highestModSeq++;
   await page.waitForFunction(() => document.title.startsWith("(4)") && document.querySelector('link[rel="icon"]').getAttribute("href").startsWith("data:"), null, { timeout: 12000 }).catch(() => {});
-  const r = { title: await page.title(), icon: await icon(), dot: await page.locator('#folder-list .folder[data-id="1"]').evaluate(e => e.classList.contains("fresh")) };
-  expect(r.title.startsWith("(4)") && r.icon && r.dot, "the tab and Inbox are dotted: " + JSON.stringify(r));
+  r.away = { title: await page.title(), icon: await icon(), dot: await inboxDot() };
+  // the page loaded again while the user is still away (the browser opening with the tab in the background)
+  await page.addInitScript(() => { try { if (window === top && sessionStorage.getItem("away")) document.hasFocus = () => false; } catch { /* a sandboxed frame */ } });
+  await page.evaluate(() => sessionStorage.setItem("away", "1"));
+  await page.reload(); await page.waitForSelector("#rows .row", { timeout: 15000 });
+  await until(page, () => document.querySelector('link[rel="icon"]').getAttribute("href").startsWith("data:"), 5000);
+  r.reloaded = { icon: await icon(), dot: await inboxDot() };
+  // back in the tab: Inbox is looked at, and both dots go
+  await page.evaluate(() => { sessionStorage.removeItem("away"); delete document.hasFocus; window.dispatchEvent(new Event("focus")); });
+  await until(page, () => !document.querySelector('link[rel="icon"]').getAttribute("href").startsWith("data:"), 3000);
+  r.back = { icon: await icon(), dot: await inboxDot() };
+  expect(r.away.title.startsWith("(4)") && r.away.icon && r.away.dot, "the tab and Inbox are dotted: " + JSON.stringify(r.away));
+  expect(r.reloaded.icon && r.reloaded.dot, "a reload while away keeps both dots: " + JSON.stringify(r.reloaded));
+  expect(!r.back.icon && !r.back.dot, "back in the tab, both dots go: " + JSON.stringify(r.back));
 }, { settings: { pollSec: 5 } });
 
-scenario("new mail dots the folder it came to while that folder is not in front (a closed parent for a folder inside) and the tab's icon; opening the folder clears it, and a reload keeps it", async (h, expect) => {
+scenario("a message read or moved outside its folder's list takes from that folder's new mail", async (h, expect) => {
+  const { page, folders } = h, r = {};
+  const inboxDot = () => page.locator('#folder-list .folder[data-id="1"]').evaluate(e => e.classList.contains("fresh") ? e.querySelector(".nd").title : "");
+  const inboxCount = n => page.waitForFunction(c => document.querySelector('#folder-list .folder[data-id="1"] .ct')?.textContent === c, String(n), { timeout: 8000 }).catch(() => {});
+  // two new messages in Inbox while Contacts is open
+  await page.locator("#contacts-link").click(); await page.waitForTimeout(500);
+  const inbox = folders.find(x => x.id === "1"); inbox.unread += 2; inbox.total += 2; inbox.highestModSeq++;
+  await pollUntil(page, () => document.querySelector('#folder-list .folder[data-id="1"] .ct')?.textContent === "5");
+  r.came = await inboxDot();
+  // in a search of all mail, an unread Inbox message opened and read at once, then another moved to Projects
+  await page.locator("#search").fill("Subject"); await page.locator("#search").press("Shift+Enter");
+  await page.waitForSelector("#rows .row.unread", { timeout: 8000 });
+  await page.locator("#rows .row.unread").first().click();
+  await inboxCount(4);
+  r.read = await inboxDot();
+  await page.locator("#rows .row.unread").first().click({ modifiers: ["Control"] });
+  await page.locator("#list").focus(); await page.keyboard.press("v"); await page.keyboard.type("Projects"); await page.keyboard.press("Enter");
+  await inboxCount(3);
+  r.moved = await inboxDot();
+  expect(r.came === "2 new messages since you last looked at it", "the new mail dots Inbox: " + JSON.stringify(r.came));
+  expect(r.read === "1 new message since you last looked at it", "a read takes one off: " + JSON.stringify(r.read));
+  expect(r.moved === "", "a move out of Inbox takes the other: " + JSON.stringify(r.moved));
+}, { settings: { markReadSec: 0 } });
+
+scenario("new mail dots the folder it came to while that folder is not looked at (a closed parent for a folder inside), and not the tab, which has the focus; opening the folder clears it, and a reload keeps it", async (h, expect) => {
   const { page, folders } = h, r = {};
   const dots = () => page.locator("#folder-list .folder").evaluateAll(els => els.filter(e => e.classList.contains("fresh")).map(e => [e.querySelector(".nm").textContent, e.querySelector(".nd").title]));
   const icon = () => page.evaluate(() => document.querySelector('link[rel="icon"]').getAttribute("href").startsWith("data:"));
@@ -3362,16 +3408,16 @@ scenario("new mail dots the folder it came to while that folder is not in front 
   const arrive = (id, n) => { const f = folders.find(x => x.id === id); f.unread += n; f.total += n; f.highestModSeq++; };
   // a check of the mail, until Inbox counts n unread
   const check = n => pollUntil(page, new Function(`return document.querySelector('#folder-list .folder[data-id="1"] .ct')?.textContent === "${n}"`));
-  // Inbox in front: its new mail is on screen, no dot
+  // Inbox looked at: its new mail is on screen, no dot
   arrive("1", 1); await check(4); await page.waitForTimeout(300);
   r.front = { dots: await dots(), icon: await icon() };
   // in Contacts: new mail in Inbox, and in a folder inside a closed one
   await page.locator("#contacts-link").click(); await page.waitForTimeout(500);
   arrive("1", 1); arrive("32", 2); await check(5); await page.waitForTimeout(300);
   r.away = { dots: await dots(), icon: await icon() };
-  // Inbox opened: its dot goes, the other stays, and so does the tab's
+  // Inbox opened: its dot goes, the other stays
   await page.locator('#folder-list .folder[data-id="1"]').click(); await page.waitForTimeout(500);
-  r.inbox = { dots: await dots(), icon: await icon() };
+  r.inbox = await dots();
   // a reload keeps what is new
   await page.reload(); await page.waitForSelector("#rows .row", { timeout: 15000 }); await page.waitForTimeout(500);
   r.reloaded = { dots: await dots(), icon: await icon() };
@@ -3380,12 +3426,13 @@ scenario("new mail dots the folder it came to while that folder is not in front 
   r.open = await dots();
   await page.locator('#folder-list .folder[data-id="32"]').click(); await page.waitForTimeout(500);
   r.done = { dots: await dots(), icon: await icon() };
-  expect(!r.front.dots.length && !r.front.icon, "new mail in the folder in front sets no dot: " + JSON.stringify(r.front));
-  expect(JSON.stringify(r.away.dots) === '[["Inbox","1 new message since you last opened it"],["Projects","New mail in a folder inside"]]' && r.away.icon,
-    "new mail away from its folder dots it, a closed parent for the folder inside, and the tab: " + JSON.stringify(r.away));
-  expect(JSON.stringify(r.inbox.dots) === '[["Projects","New mail in a folder inside"]]' && r.inbox.icon, "opening Inbox clears its dot only: " + JSON.stringify(r.inbox));
-  expect(JSON.stringify(r.reloaded.dots) === '[["Projects","New mail in a folder inside"]]' && r.reloaded.icon, "a reload keeps what is new: " + JSON.stringify(r.reloaded));
-  expect(JSON.stringify(r.open) === '[["FPGA","2 new messages since you last opened it"]]', "the parent opened shows the dot on the folder inside: " + JSON.stringify(r.open));
+  const inside = '["Projects","New mail in a folder inside"]';
+  expect(!r.front.dots.length && !r.front.icon, "new mail in the folder looked at sets no dot: " + JSON.stringify(r.front));
+  expect(JSON.stringify(r.away.dots) === `[["Inbox","1 new message since you last looked at it"],${inside}]` && !r.away.icon,
+    "new mail away from its folder dots it, and a closed parent for the folder inside, but not the tab, which has the focus: " + JSON.stringify(r.away));
+  expect(JSON.stringify(r.inbox) === `[${inside}]`, "opening Inbox clears its dot only: " + JSON.stringify(r.inbox));
+  expect(JSON.stringify(r.reloaded.dots) === `[${inside}]` && !r.reloaded.icon, "a reload keeps what is new: " + JSON.stringify(r.reloaded));
+  expect(JSON.stringify(r.open) === '[["FPGA","2 new messages since you last looked at it"]]', "the parent opened shows the dot on the folder inside: " + JSON.stringify(r.open));
   expect(!r.done.dots.length && !r.done.icon, "opening the last folder with new mail clears every dot: " + JSON.stringify(r.done));
 }, { settings: { pollSec: 600 } });
 
