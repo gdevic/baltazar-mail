@@ -3401,8 +3401,8 @@ async function poll() {
   checkUpdate().catch(() => {});  // network at most once a day; otherwise a storage read
 }
 
-// The installed version heads Settings; when GitHub has a newer release, a note at the foot of
-// Settings says so and the gear gets a dot.
+// The installed version heads Settings; when GitHub has a newer release, a note right under it,
+// where a small screen shows it without scrolling, says so and the gear gets a dot.
 async function checkUpdate() {
   const have = chrome.runtime.getManifest().version, note = $("update-note");
   $("app-version").textContent = `${APP} ${have}`;
