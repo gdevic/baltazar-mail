@@ -2,6 +2,7 @@
   "manifest_version": 3,
   "name": "Baltazar Mail",
   "description": "A fast, ad-free client for Yahoo Mail™ that reuses your existing Yahoo™ sign-in. Not affiliated with Yahoo.",
+  "homepage_url": "https://baltazarstudios.com/baltazar-mail/",
   "minimum_chrome_version": "147",
   "icons": {
     "16": "icons/16.png",
