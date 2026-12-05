@@ -13,7 +13,7 @@ Visibility: Public. Markets: all.
 ## Properties
 
 - Category: Communication if offered, otherwise Productivity.
-- Website: https://github.com/gdevic/baltazar-mail
+- Website: https://baltazarstudios.com/baltazar-mail/
 - Support contact: https://github.com/gdevic/baltazar-mail/issues
 - Mature content: not checked.
 
@@ -72,7 +72,7 @@ Description:
 >
 > Privacy: no server, no analytics, no ads. Your mail goes only between your browser and Yahoo. The source code is public at github.com/gdevic/baltazar-mail.
 >
-> Baltazar Mail is an independent project. Yahoo and Yahoo Mail are trademarks of Yahoo Inc. Baltazar Mail is not created by, affiliated with, or endorsed by Yahoo Inc.
+> Baltazar Mail is an independent project, with its home page at baltazarstudios.com/baltazar-mail. Yahoo and Yahoo Mail are trademarks of Yahoo Inc. Baltazar Mail is not created by, affiliated with, or endorsed by Yahoo Inc.
 
 Logo: `logo-300.png`
 

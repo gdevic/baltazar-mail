@@ -13,7 +13,7 @@ Visibility: Public. Markets: all.
 ## Properties
 
 - Category: Communication if offered, otherwise Productivity.
-- Website: https://github.com/gdevic/baltazar-mail
+- Website: https://baltazarstudios.com/baltazar-mail/
 - Support contact: https://github.com/gdevic/baltazar-mail/issues
 - Mature content: not checked.
 
@@ -73,7 +73,7 @@ Description:
 >
 > Privacy: no server, no analytics, no ads. Your mail goes only between your browser and Google; pictures in a message load from the sender's own server, when your setting lets them. The source code is public at github.com/gdevic/baltazar-mail.
 >
-> Baltazar Mail for Gmail is an independent project. Gmail and Google are trademarks of Google LLC. Baltazar Mail for Gmail is not created by, affiliated with, or endorsed by Google LLC.
+> Baltazar Mail for Gmail is an independent project, with its home page at baltazarstudios.com/baltazar-mail. Gmail and Google are trademarks of Google LLC. Baltazar Mail for Gmail is not created by, affiliated with, or endorsed by Google LLC.
 
 Logo: `logo-300.png`
 
