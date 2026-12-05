@@ -28,9 +28,11 @@ a { color: var(--link); }
 .split:hover, .split.drag { background: var(--sel-line); }
 body.dragging { user-select: none; cursor: inherit; }
 body.dragging iframe { pointer-events: none; }
-#gear { padding: 0 5px; position: relative; display: inline-flex; align-items: center; color: var(--accent); }
+#gear { padding: 0 5px; display: inline-flex; align-items: center; color: var(--accent); }
 #gear svg { width: 16px; height: 16px; }
-#gear.has-update::after { content: ""; position: absolute; top: 2px; right: 1px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+/* A newer release on GitHub: a pill filled with the accent, so that it is not missed */
+#update-mark { flex: none; white-space: nowrap; text-decoration: none; border: 1px solid var(--accent); border-radius: 10px; padding: 0 9px; font-size: calc(11 * var(--fu)); line-height: 17px; font-weight: 600; background: var(--accent); color: var(--on-accent); }
+#update-mark:hover, #update-mark:focus-visible { border-color: var(--fg); filter: brightness(1.15); }
 #app-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 2px; }
 #app-version { font-weight: 600; flex: 1; }
 #app-repo, #app-provider { font-size: 12px; }
@@ -700,6 +702,7 @@ input.ru-name { display: block; box-sizing: border-box; margin: -3px -5px; paddi
   /* a switch's knob and the new-mail dot are backgrounds, kept so that they show */
   .rs, .folder .nd { forced-color-adjust: none; }
   #notice, #rnote { border: 2px solid CanvasText; }
+  #update-mark { border: 1px solid LinkText; }
   .row .sb mark { background: Mark; color: MarkText; }
   #ctx div.off, #history .h-row.off .h-what, #history .h-row.off .h-act { color: GrayText; }
 }

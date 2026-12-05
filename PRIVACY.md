@@ -8,7 +8,7 @@ Each extension talks to its mail service and, when loaded with Load unpacked (a 
 
 | Host | Used for |
 |---|---|
-| `api.github.com` (both) | only for a copy loaded with Load unpacked (a release ZIP or a copy built from the source), which cannot update itself: once a day, a request for the latest release number of this project, so Settings can say when an update is available. It carries no cookies, no account or mail data and no identifier; GitHub sees only what any web request shows (IP address and browser). The answer is used only for the version comparison; nothing is downloaded or installed. An install from a browser store is updated by the browser and never contacts GitHub |
+| `api.github.com` (both) | only for a copy loaded with Load unpacked (a release ZIP or a copy built from the source), which cannot update itself: once a day, a request for the latest release number of this project, so the app can say when an update is available. It carries no cookies, no account or mail data and no identifier; GitHub sees only what any web request shows (IP address and browser). The answer is used only for the version comparison; nothing is downloaded or installed. An install from a browser store is updated by the browser and never contacts GitHub |
 
 Baltazar Mail (the Yahoo Mail edition), using the Yahoo™ sign-in already in your browser:
 

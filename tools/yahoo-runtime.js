@@ -589,7 +589,7 @@ const { launch, watchdog, viewerKey } = require("./harness");
     results.textSize.folderBack = await px(".folder");
   }
   results.update = { top: await page.locator("#app-version").textContent(), note: await page.locator("#update-note").innerText(), href: await page.locator("#update-note a").getAttribute("href"),
-    dot: await page.locator("#gear.has-update").count(), calls: ghCalls.length, url: ghCalls[0]?.url, cookie: ghCalls.some(c => c.cookie) };
+    mark: await page.locator("#update-mark").evaluate(m => ({ shown: !m.classList.contains("hidden"), text: m.textContent, href: m.getAttribute("href") })), gear: await page.locator("#gear").getAttribute("title"), calls: ghCalls.length, url: ghCalls[0]?.url, cookie: ghCalls.some(c => c.cookie) };
   const ab = { noSection: await page.locator("#ab-summary, #ab-open").count(), mainHeight: (await page.locator("#settings-box").boundingBox()).height };
   const sb = await page.locator("#settings-box").boundingBox();
   await page.screenshot({ path: path.join(__dirname, "..", "out", "settings.png"), clip: { x: sb.x, y: sb.y, width: sb.width, height: Math.min(sb.height, 330) } }).catch(() => {});
@@ -995,7 +995,7 @@ const { launch, watchdog, viewerKey } = require("./harness");
   expect(results.vDownload === "report.pdf:true" && results.rawFetches === 1 && !/^chrome-extension/.test(results.rawOrigin || ""), "bytes: " + JSON.stringify([results.vDownload, results.rawFetches, results.rawOrigin]));
   expect(results.card.head.includes("s2@x.com") && /^Last exchange /.test(results.card.stats) && !/wrote|\d+ times?/.test(results.card.stats) && results.card.recent >= 1 && results.cardClosed, "contact card: " + JSON.stringify(results.card));
   expect(/^Version 99\.0\.0 is available\. Download it from GitHub\. Checked daily with GitHub; no data about you is sent\.$/.test(results.update.note) &&
-    results.update.href === "https://github.com/gdevic/baltazar-mail/releases/latest" && results.update.dot === 1 && /^Baltazar Mail for Yahoo™ \d+\.\d+\.\d+$/.test(results.update.top) && results.update.calls === 1 && !results.update.cookie &&
+    results.update.href === "https://github.com/gdevic/baltazar-mail/releases/latest" && results.update.mark.shown && results.update.mark.text === "Update 99.0.0" && results.update.mark.href === results.update.href && results.update.gear === "Settings" && /^Baltazar Mail for Yahoo™ \d+\.\d+\.\d+$/.test(results.update.top) && results.update.calls === 1 && !results.update.cookie &&
     results.update.url === "https://api.github.com/repos/gdevic/baltazar-mail/releases/latest", "update notice: " + JSON.stringify(results.update));
   expect(results.spam.dest === "6" && results.spam.undo.includes("as spam") && !results.spam.next.empty && results.spam.next.subject && results.spam.next.sel.startsWith(results.spam.next.subject) &&
     results.spam.undone.subject === results.spam.was && results.spam.undone.sel.startsWith(results.spam.was) &&

@@ -3411,19 +3411,20 @@ async function poll() {
   checkUpdate().catch(() => {});  // network at most once a day; otherwise a storage read
 }
 
-// The installed version heads Settings; when GitHub has a newer release, a note right under it,
-// where a small screen shows it without scrolling, says so and the gear gets a dot.
+// The installed version heads Settings. When GitHub has a newer release, a pill left of the gear
+// opens its download page, whose notes say how to update; a note right under the version, where a
+// small screen shows it without scrolling, says the same and why GitHub is asked.
 async function checkUpdate() {
-  const have = chrome.runtime.getManifest().version, note = $("update-note");
+  const have = chrome.runtime.getManifest().version, note = $("update-note"), mark = $("update-mark");
   $("app-version").textContent = `${APP} ${have}`;
   $("app-repo").href = update.REPO;
   if (!await loadedFromZip()) return;
   const v = await update.latest().catch(() => null);
   const avail = !!v && update.newer(v, have);
-  $("gear").classList.toggle("has-update", avail);
-  $("gear").title = avail ? `Settings (version ${v} available)` : "Settings";
+  mark.classList.toggle("hidden", !avail);
   note.classList.toggle("hidden", !avail);
   if (!avail) return;
+  Object.assign(mark, { href: update.RELEASES, textContent: `Update ${v}`, title: `Version ${v} is available: open its download page on GitHub` });
   const a = Object.assign(document.createElement("a"), { href: update.RELEASES, target: "_blank", rel: "noopener", textContent: "Download it from GitHub" });
   note.replaceChildren(`Version ${v} is available. `, a, ". Checked daily with GitHub; no data about you is sent.");
 }
