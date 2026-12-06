@@ -592,8 +592,6 @@ const { FX } = require("./gmail-mock.js");
     await page.waitForSelector("#viewer.hidden", { state: "attached", timeout: 5000 }).catch(() => {});
     await page.keyboard.press("Escape"); await page.waitForTimeout(800);
     f.off = { pane: await page.locator("#files-pane").isVisible(), title: await page.locator("#list-title").textContent() };
-    // the choice was Travel's, and it goes with the account at sign-out below
-    f.saved = await page.evaluate(async () => Object.values((await chrome.storage.local.get("folderFiles")).folderFiles || {}).map(a => Object.keys(a)));
   }
 
   // marked unread in Inbox, a message that Projects labels too is unread there as well, as Gmail
@@ -626,7 +624,6 @@ const { FX } = require("./gmail-mock.js");
   results.signOut = { panel: await page.locator("#signin-none").isVisible(), app: await page.locator("#app").isHidden(), revoked: gmail.calls.some(c => c.path === "/revoke"), token: await page.evaluate(async () => (await chrome.storage.session.get("gmToken")).gmToken ?? null),
     guide: await page.locator("#signin-guide").isHidden(), text: await page.locator("#signin-text").textContent(), button: await page.locator("#retry").textContent(), reset: await page.locator("#signin-reset").isVisible(),
     notes: await page.locator("#signin-notes li").count(), client: await page.evaluate(async () => (await chrome.storage.local.get("gmClientId")).gmClientId),
-    files: await page.evaluate(async () => (await chrome.storage.local.get("folderFiles")).folderFiles ?? null),
     rules: await page.evaluate(async () => Object.keys(await chrome.storage.local.get(["rules", "ruleState", "ruleActivity"]))) };
   await page.locator("#signin-trouble").click();
   results.signOut.help = await page.locator("#signin-help:not(.hidden) .g-help-item").count();
@@ -735,8 +732,6 @@ const { FX } = require("./gmail-mock.js");
   expect(fl.subject === "Subject v-3" && fl.viewer.name === "report.pdf" && /2 of 9/.test(fl.viewer.meta) && fl.viewer.fetched && !fl.off.pane && fl.off.title === "Travel",
     "a file's message on a click, its preview, and Esc back to the folder's messages: " + JSON.stringify([fl.subject, fl.viewer, fl.off]));
   expect(results.labelled.marked && !results.labelled.dots.length, "a message marked unread in Inbox is not new mail in its label: " + JSON.stringify(results.labelled));
-  expect(JSON.stringify(fl.saved) === '[["Label_4"]]' && JSON.stringify(results.signOut.files) === "{}",
-    "the folder keeps its Subfolders choice until the account is signed out: " + JSON.stringify([fl.saved, results.signOut.files]));
   const sk = results.signOutDeclined;
   expect(/^Sign out of me@gmail\.com\? /.test(sk.asked) && sk.settings && sk.app && !sk.revoked, "sign out asks first, and Cancel keeps the sign-in: " + JSON.stringify(sk));
   const so = results.signOut;

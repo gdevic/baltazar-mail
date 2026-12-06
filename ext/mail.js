@@ -642,7 +642,6 @@ async function deleteFolderAsk(f) {
   const order = tree.sort((a, b) => b.name.split("/").length - a.name.split("/").length);
   await folderOp("delete folder", async () => { for (const x of order) await deleteOne(x.id); }, `deleted folder "${leafName(f)}"`, () => {
     const shown = state.view.kind === "files" ? state.view.of : state.view.kind === "folder" ? state.view.folderId : null;
-    files.forget(tree.map(x => x.id));
     if (tree.some(x => x.id === shown)) openFolder(inboxId());
   });
 }
@@ -1301,6 +1300,7 @@ function spamLabel(ids) {
 function updateToolbar() {
   const n = state.marked.size || (state.selected >= 0 ? 1 : 0);
   for (const b of $("toolbar").querySelectorAll("button[data-act]")) b.disabled = busy || n === 0;
+  greyBusy();
   paintUndo();
   const first = state.messages.filter(m => state.marked.has(m.id))[0] || state.messages[state.selected];
   $("toolbar").querySelector('[data-act="read"]').textContent = first && !first.flags?.read ? "Mark read" : "Mark unread";
@@ -2592,6 +2592,10 @@ function runAction(act) {
 }
 
 // ---------- context menu ----------
+// The message menu's grey() while it is open: the toolbar's actions in it are greyed out while
+// one runs, as on the toolbar, and come back when it is done.
+let msgMenu = null;
+function greyBusy() { for (const b of $("toolbar").querySelectorAll("button[data-act]")) msgMenu?.(b.dataset.act, busy ? "Waiting for the action under way to finish" : ""); }
 function showContextMenu(x, y) {
   const ids = targetIds(); if (!ids.length) return;
   const first = byIds(ids)[0];
@@ -2616,7 +2620,7 @@ function showContextMenu(x, y) {
     ["star", (first.flags?.flagged ? "Unstar" : "Star") + n, "s"],
     ...(more.length ? [null, ...more] : []),
   ];
-  openMenu(x, y, items, act => {
+  msgMenu = openMenu(x, y, items, act => {
     if (act === "about") openCard({ getBoundingClientRect: () => ({ left: x, top: y, bottom: y }) }, who.email, who.name || "");
     else if (act === "find") findFrom(who.email, outgoing ? "to" : "from");
     else if (act === "conversation") showConversation(state.messages[state.selected]);
@@ -2625,16 +2629,27 @@ function showContextMenu(x, y) {
     else if (act === "reply" || act === "replyAll" || act === "forward") answerRow(state.selected, act);
     else runAction(act);
   });
+  greyBusy();
 }
 // A context menu at (x, y). items: [action, label, shortcut, tooltip, disabled], or null for a
-// separator. A disabled item is greyed out, and a click on it leaves the menu open.
+// separator. A disabled item is greyed out, and a click on it leaves the menu open. Answers
+// grey(action, why): the item greyed out in place, with why as its tooltip, or with why "" no
+// longer greyed and without a tooltip, for what is learned while the menu is open; nothing once
+// the menu has closed or another has opened.
+let menuToken = 0;
 function openMenu(x, y, items, onPick) {
-  const ctx = $("ctx");
+  const ctx = $("ctx"), token = ++menuToken;
   ctx.innerHTML = items.map(it => it ? `<div data-act="${it[0]}"${it[4] ? ' class="off" aria-disabled="true"' : ""}${it[3] ? ` title="${esc(it[3])}"` : ""}><span>${esc(it[1])}</span>${it[2] ? `<kbd>${esc(it[2])}</kbd>` : ""}</div>` : "<hr>").join("");
   ctx.classList.remove("hidden");
   ctx.style.left = Math.min(x, innerWidth - ctx.offsetWidth - 4) + "px";
   ctx.style.top = Math.min(y, innerHeight - ctx.offsetHeight - 4) + "px";
   ctx.onclick = e => { const a = e.target.closest("[data-act]"); if (a?.classList.contains("off")) return; hideContextMenu(); if (a) onPick(a.dataset.act); };
+  return (act, why) => {
+    const el = token === menuToken && !ctx.classList.contains("hidden") && ctx.querySelector(`[data-act="${act}"]`);
+    if (!el) return;
+    el.classList.toggle("off", !!why);
+    if (why) { el.setAttribute("aria-disabled", "true"); el.title = why; } else { el.removeAttribute("aria-disabled"); el.removeAttribute("title"); }
+  };
 }
 function hideContextMenu() { $("ctx").classList.add("hidden"); }
 // Reply or forward a row from the menu: the row is opened first, as the composer answers the
@@ -2804,7 +2819,6 @@ function filesWhere(m, id) {
 }
 const outgoingRow = m => ["SENT", "DRAFT"].includes(folderType(state.byId.get(m.folder?.id)));
 const filesHooks = {
-  storage: chrome.storage.local,
   page: api.LIMITS.filesPage, search: (ids, count, offset) => api.searchScoped(api.queries.files(), { include: { ids } }, count, offset, { whole: true }),
   scope: filesScope, listed: api.isListed,
   who: m => (outgoingRow(m) ? m.headers?.to?.[0] : m.headers?.from?.[0]) || {},
@@ -3317,7 +3331,6 @@ function wireSettings() {
       await rulerun.clear();
       await symbols.forget();
       await chrome.storage.local.remove(CONTACTS_AFTER).catch(() => {});
-      await files.clear();
       location.reload();
     };
   }
@@ -3606,7 +3619,6 @@ async function startUp() {
     $("app-provider").href = api.PROVIDER.settings(s.email);
     // the address book belongs to one account; another one signed in starts it afresh
     if (s.email) await contacts.useAccount(s.email).catch(() => {});
-    await files.useAccount(s.email);
     if (!again) $("app").classList.remove("hidden");
     await loadFolders();
     $("signin").classList.add("hidden"); $("app").classList.remove("hidden");

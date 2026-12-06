@@ -1,7 +1,7 @@
 // A folder's attachments ("Files" in the code): the files attached to its mail in one list, shown
 // in the message list's place when asked for (the folder's menu: Show attachments) until another
-// view is opened. Its Subfolders box adds the subfolders' attachments; the folders that have it
-// ticked are kept per account on this computer.
+// view is opened. Its Subfolders box adds the subfolders' attachments; it starts unticked each
+// time the list is asked for.
 // The list comes from the provider's search for mail with attachments in those folders, a page of
 // messages at a time (PAGE, or fewer when the provider asks: hooks.page). Those rows name each
 // message's files, so no message is fetched to build the list; a file's bytes are fetched only to
@@ -16,7 +16,6 @@ import { norm } from "./mime.js";
 const $ = id => document.getElementById(id);
 const PAGE = 100;               // messages a page of the list reads, unless the provider asks for fewer (hooks.page)
 const page = () => hooks?.page || PAGE;
-const KEY = "folderFiles";
 // "2 attachments", or "100+ attachments" while more pages remain
 const counted = () => `${st.items.length}${st.more ? "+" : ""} attachment${st.items.length === 1 && !st.more ? "" : "s"}`;
 const countText = () => counted() + (st.marked.size ? ` · ${st.marked.size} selected` : "");
@@ -47,46 +46,21 @@ export function filesOf(rows, { seen = new Map(), listed = () => true } = {}) {
   return out;
 }
 
-// ---------- the Subfolders choice ----------
-// { [account]: { [folderId]: { subs: true } } }: the folders whose Files include their subfolders'.
-// Folder ids stay the same when a folder is renamed or moved.
-let all = {}, account = "", mine = {};
-export async function useAccount(email) {
-  account = String(email || "");
-  try { all = (await hooks.storage.get(KEY))[KEY] || {}; } catch { all = {}; }
-  mine = Object.fromEntries(Object.entries(all[account] || {}).filter(([, v]) => v?.subs));
-}
-function store() {
-  if (Object.keys(mine).length) all[account] = mine; else delete all[account];
-  return hooks.storage.set({ [KEY]: all }).catch(() => {});
-}
-const withSubs = id => !!mine[id]?.subs;
-function setSubs(id, on) {
-  if (on) mine[id] = { subs: true }; else delete mine[id];
-  store();
-}
-// Deleted folders keep no choice, and an account signed out keeps none.
-export function forget(ids) {
-  const gone = ids.filter(id => mine[id]);
-  for (const id of gone) delete mine[id];
-  if (gone.length) store();
-}
-export function clear() { mine = {}; return store(); }
-
 // ---------- the pane ----------
-// hooks: { storage, page (messages a page reads), search(ids, count, offset) -> { messages, ms },
+// hooks: { page (messages a page reads), search(ids, count, offset) -> { messages, ms },
 //   scope(folderId, subs) -> { ids, name, full, subs } | null, listed(a), who(row) -> { name,
 //   email }, where(row, folderId) -> the subfolder a row is in, or "", date(epoch), openRow(row,
 //   how), isOpen(msgId) -> whether the reader shows that message, menu(x, y, items, onPick),
 //   goTo(row), status(msg, ms), fail(e) }
 let hooks = null;
-// selected: the cursor's entry; marked: the keys of the selected entries; anchor: where a Shift-click range starts
-const st = { folderId: null, items: [], rows: 0, more: false, loading: false, failed: false, token: 0, selected: -1, marked: new Set(), anchor: -1, seen: new Map(), shown: false };
+// selected: the cursor's entry; marked: the keys of the selected entries; anchor: where a Shift-click range starts;
+// subs: the Subfolders box is ticked
+const st = { folderId: null, subs: false, items: [], rows: 0, more: false, loading: false, failed: false, token: 0, selected: -1, marked: new Set(), anchor: -1, seen: new Map(), shown: false };
 const memory = new Map();        // folder id -> key of the entry last selected there, this session
 
 export function init(h) {
   hooks = h;
-  $("f-subs-box").onchange = e => { setSubs(st.folderId, e.target.checked); load("fresh"); };
+  $("f-subs-box").onchange = e => { st.subs = e.target.checked; load("fresh"); };
   $("f-more-btn").onclick = () => load("more");
   const rows = $("f-rows");
   const at = e => { const el = e.target.closest(".frow"); return el ? Number(el.dataset.i) : -1; };
@@ -111,10 +85,10 @@ export function init(h) {
 }
 
 // The folders the list covers, to refresh it when one of them changes.
-export const scopeIds = () => (st.shown && hooks.scope(st.folderId, withSubs(st.folderId))?.ids) || [];
+export const scopeIds = () => (st.shown && hooks.scope(st.folderId, st.subs)?.ids) || [];
 
 export async function show(id) {
-  st.shown = true;
+  st.shown = true; st.subs = false;
   if (st.folderId !== id) { st.folderId = id; st.items = []; st.rows = 0; st.selected = -1; }
   await load("fresh");
 }
@@ -133,7 +107,7 @@ export function reload(told = false) { if (st.shown) return load("reload", told)
 async function load(mode, told = mode !== "reload") {
   // a next page only after the one before it, and never in place of a list still coming
   if (mode === "more" && (!st.more || st.loading)) return;
-  const id = st.folderId, sc = hooks.scope(id, withSubs(id));
+  const id = st.folderId, sc = hooks.scope(id, st.subs);
   if (!sc) return;
   const token = ++st.token;
   const count = mode === "reload" ? Math.max(page(), st.rows) : page(), offset = mode === "more" ? st.rows : 0;
@@ -162,14 +136,14 @@ async function load(mode, told = mode !== "reload") {
 }
 
 function render() {
-  const sc = hooks.scope(st.folderId, withSubs(st.folderId));
+  const sc = hooks.scope(st.folderId, st.subs);
   const name = noBidi(sc?.full || "");
   $("f-title").textContent = `Attachments in ${noBidi(sc?.name || "")}`;
-  $("f-title").title = `Attachments in the mail of ${name}${withSubs(st.folderId) && sc?.subs ? ` and its ${plural(sc.subs, "subfolder")}` : ""}; Esc goes back to its messages`;
+  $("f-title").title = `Attachments in the mail of ${name}${st.subs && sc?.subs ? ` and its ${plural(sc.subs, "subfolder")}` : ""}; Esc goes back to its messages`;
   $("f-count").textContent = (st.loading || st.failed) && !st.items.length ? "" : countText();
   $("f-subs").classList.toggle("hidden", !sc?.subs);
-  $("f-subs-box").checked = withSubs(st.folderId);
-  $("f-subs").title = `List the attachments of its ${plural(sc?.subs || 0, "subfolder")} too; the folder keeps this choice`;
+  $("f-subs-box").checked = st.subs;
+  $("f-subs").title = `List the attachments of its ${plural(sc?.subs || 0, "subfolder")} too`;
   const box = $("f-rows"), top = box.scrollTop;
   box.setAttribute("aria-label", `Attachments in ${name}`);
   if (st.items.length) box.innerHTML = st.items.map(rowHtml).join("");
@@ -180,7 +154,7 @@ function render() {
 }
 
 function emptyHtml(sc, name) {
-  const subs = sc?.subs || 0, on = withSubs(st.folderId);
+  const subs = sc?.subs || 0, on = st.subs;
   const sub = !subs ? "" : on ? "" : `Its ${plural(subs, "subfolder")} ${subs === 1 ? "is" : "are"} not included: tick Subfolders to list ${subs === 1 ? "its" : "their"} attachments too.`;
   return `<div>No attachments in ${esc(name)}${on && subs ? " or its subfolders" : ""}.</div>${sub ? `<div class="sub">${sub}</div>` : ""}`;
 }
@@ -285,7 +259,7 @@ function rowMenu(x, y) {
   });
 }
 function zip(list) {
-  const sc = hooks.scope(st.folderId, withSubs(st.folderId));
+  const sc = hooks.scope(st.folderId, st.subs);
   downloadZip(list.map(a => ({ ...a, date: a.row.headers?.date })), `${sc?.name || "Folder"} attachments`);
 }
 

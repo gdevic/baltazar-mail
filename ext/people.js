@@ -78,7 +78,8 @@ const NO_PIN = "Unhide it first: a hidden address cannot be pinned";
 //   person (openId: the message to open there), find(emails, "from" | "to"), recent(email, count)
 //   -> { messages }, draft(row) -> whether it is a draft, trash: the trash bin a message row
 //   shows, as markup, subject(row) -> its subject as text,
-//   date(epoch), menu(x, y, items, onPick), status(msg), leave() -> back to the view Contacts was
+//   date(epoch), menu(x, y, items, onPick) -> grey(action, why) (an item of the open menu greyed out
+//   in place, or why "" not), status(msg), leave() -> back to the view Contacts was
 //   opened from, undoable({ label, count, touches, auto, undo(), redo() }) -> a change the app's
 //   undo can take back (touches: the keys of the contacts it changed; auto: made by the app
 //   itself, not the user, so it leaves what could be redone but for changes to the same
@@ -454,13 +455,16 @@ async function remove(t, at = -1) {
 // What a change makes of a row, as the piles see it.
 const after = what => what === "hide" ? { hidden: true } : what === "unhide" ? { hidden: false } : what === "pin" ? { pinned: 1 } : { pinned: 0 };
 
+// One person's menu greys out All mail, Mail from and Mail to as their page does, also when that
+// is learned with the menu open (paintWays).
+let menuOf = null;               // { email, grey } of the menu opened on one person
 function rowMenu(x, y) {
   const t = targets(); if (!t.length) return;
   const n = t.length, one = n === 1, k = one ? "" : ` (${n})`;
   const anyHidden = t.some(r => r.hidden), anyPinned = t.some(r => r.pinned), canHide = t.some(r => !r.hidden && !r.pinned), canPin = t.some(r => !r.pinned && !r.hidden);
   const tooMany = n > FIND_MAX ? `A search can name ${FIND_MAX} addresses at most` : "";
   const none = what => one ? noMail(t[0].email, what) : "";      // why one person's search would find nothing, if that is known
-  hooks.menu(x, y, [
+  const grey = hooks.menu(x, y, [
     ["write", one ? "Write" : `Write to all${k}`, "c", n > WRITE_MAX ? `A message can be started to ${WRITE_MAX} people at most` : "", n > WRITE_MAX],
     ...(one ? [["mail", "All mail", "Enter", none("mail"), !!none("mail")]] : []),
     ["from", one ? "Mail from" : `Mail from any${k}`, "", tooMany || none("from"), !!(tooMany || none("from"))], ["to", one ? "Mail to" : `Mail to any${k}`, "", tooMany || none("to"), !!(tooMany || none("to"))], null,
@@ -471,6 +475,7 @@ function rowMenu(x, y) {
     ["copy", one ? "Copy address" : `Copy addresses${k}`],
     ["rule", "Create rule...", "", n > RULE_MAX ? `A rule can name ${RULE_MAX} addresses at most` : one ? RULE_TIP : RULES_TIP, n > RULE_MAX],
   ], a => act(a));
+  menuOf = one ? { email: t[0].email, grey } : null;
 }
 
 // ---------- the page of whoever is selected ----------
@@ -549,9 +554,10 @@ function learnWays(email, messages) {
   ways.set(email, { mail: messages.length > 0, from: from || (all ? false : null), to: to || (all ? false : null) });
   paintWays(email);
 }
-// The page's All mail, Mail from and Mail to as what is known lets them be.
+// The page's All mail, Mail from and Mail to, and the open menu's, as what is known lets them be.
 const WAY_TIPS = { mail: "All mail from or to this address (Enter)", from: "Mail this address sent", to: "Mail sent to this address" };
 function paintWays(email) {
+  if (menuOf?.email === email) for (const what of ["mail", "from", "to"]) menuOf.grey(what, noMail(email, what));
   if (pageFor !== email) return;
   for (const what of ["mail", "from", "to"]) {
     const b = $("person").querySelector(`.p-actions button[data-p="${what}"]`); if (!b) continue;

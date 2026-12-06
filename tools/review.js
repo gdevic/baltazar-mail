@@ -831,6 +831,46 @@ scenario("a double-click on a contact's bin stays in Contacts", async ({ page },
   expect(r.contacts, "still in Contacts: " + JSON.stringify(r));
 });
 
+scenario("a contact's menu greys out what its page greys out, also when that is learned with the menu open", async (h, expect) => {
+  const { page } = h, r = {};
+  mailWith(h);
+  await contactsOpen(page);
+  await contactsTab(page, "others");
+  const item = act => page.locator(`#ctx [data-act="${act}"]`).evaluate(e => ({ off: e.classList.contains("off"), why: e.title }));
+  const menu = async () => ({ open: await page.locator("#ctx").isVisible(), mail: await item("mail"), from: await item("from"), to: await item("to") });
+  // s5 only ever wrote: right-clicked before anything is known of its mail, the menu greys Mail to once its page learns it
+  await contactRow(page, "s5@x.com").click({ button: "right" });
+  r.first = await menu();
+  await page.waitForFunction(() => document.querySelector('#person button[data-p="to"]')?.disabled, null, { timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(100);
+  r.learned = await menu();
+  await page.locator("#p-filter").click();
+  await contactRow(page, "s5@x.com").click({ button: "right" });
+  r.again = await menu();
+  const right = m => m.open && !m.mail.off && !m.from.off && m.to.off && m.to.why === "No mail to this address";
+  expect(right(r.learned) && right(r.again), "Mail to is greyed out in the menu as on the page, and nothing else is: " + JSON.stringify(r));
+});
+
+scenario("the message menu greys out the toolbar's actions while one runs, and gives them back in place", async (h, expect) => {
+  const { page } = h, r = {};
+  const item = act => page.locator(`#ctx [data-act="${act}"]`).evaluate(e => ({ off: e.classList.contains("off"), why: e.title }));
+  const row = page.locator("#rows .row").first();
+  // a mark read held at Yahoo keeps the app busy: the menu opened meanwhile greys the toolbar's
+  // actions, and gives them back in place once it is done
+  let release; const gate = new Promise(ok => { release = ok; });
+  h.mock.handler = async ({ name }) => { if (name === "messages.readFlagUpdate") await gate; return null; };
+  await row.click(); await page.locator("#list").focus(); await page.keyboard.press("u");
+  await page.waitForFunction(() => document.querySelector('#toolbar [data-act="archive"]').disabled, null, { timeout: 3000 }).catch(() => {});
+  await row.click({ button: "right" }); await page.waitForTimeout(100);
+  r.busy = { archive: await item("archive"), read: await item("read"), reply: await item("reply") };
+  release();
+  await page.waitForFunction(() => !document.querySelector('#toolbar [data-act="archive"]').disabled, null, { timeout: 5000 }).catch(() => {});
+  r.done = { open: await page.locator("#ctx").isVisible(), archive: await item("archive"), read: await item("read") };
+  const wait = "Waiting for the action under way to finish";
+  expect(r.busy.archive.off && r.busy.archive.why === wait && r.busy.read.off && !r.busy.reply.off && r.done.open && !r.done.archive.off && !r.done.archive.why && !r.done.read.off,
+    "the toolbar's actions are greyed out in the menu while one runs, and come back in the open menu: " + JSON.stringify([r.busy, r.done]));
+});
+
 scenario("Contacts forgets an address with no mail left, on its page and when its mail is deleted, and undo brings it back", async (h, expect) => {
   const { page } = h, r = {};
   const text = sel => page.locator(sel).first().textContent().catch(() => "");

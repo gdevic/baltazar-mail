@@ -877,7 +877,7 @@ const { launch, watchdog, viewerKey } = require("./harness");
     const listed = async () => ({ pane: await page.locator("#files-pane").isVisible(), rows: await page.locator("#rows .row").count(), title: await page.locator("#list-title").textContent() });
     await page.keyboard.press("Escape"); await page.waitForTimeout(600);
     f.esc = await listed();
-    // a folder with a subfolder offers Subfolders, which adds it to the search and is kept
+    // a folder with a subfolder offers Subfolders, which adds it to the search
     await showFiles("Projects");
     const box = page.locator("#f-subs-box");
     f.subs = { shown: await page.locator("#f-subs").isVisible(), ticked: await box.isChecked() };
@@ -885,8 +885,7 @@ const { launch, watchdog, viewerKey } = require("./harness");
     await box.click(); await page.waitForTimeout(800);
     f.subs.query = lists(n1)[0] || "";
     f.subs.after = await box.isChecked();
-    f.saved = await page.evaluate(async () => (await chrome.storage.local.get("folderFiles")).folderFiles);
-    // another folder leaves Files; asked for again, Projects lists its subfolders' files at once
+    // another folder leaves Files; asked for again, Projects starts with Subfolders unticked
     await tree("Inbox").click(); await page.waitForTimeout(600);
     f.left = await listed();
     const n2 = calls.length;
@@ -894,15 +893,6 @@ const { launch, watchdog, viewerKey } = require("./harness");
     // the files' search among the lists asked for since (a list of the folder left may still come in)
     const filesQuery = since => lists(since).find(q => /has:attachment/.test(q)) || "";
     f.again = { ticked: await box.isChecked(), query: filesQuery(n2) };
-    // a reload opens the Inbox's messages, and the choice is still kept; unticked, it is not
-    await page.reload(); await page.waitForSelector("#rows .row", { timeout: 15000 });
-    f.reloaded = await listed();
-    const n3 = calls.length;
-    await showFiles("Projects");
-    f.reloaded.ticked = await box.isChecked();
-    f.reloaded.query = filesQuery(n3);
-    await box.click(); await page.waitForTimeout(800);
-    f.unticked = await page.evaluate(async () => (await chrome.storage.local.get("folderFiles")).folderFiles);
   }
   results.cspViolations = cspViolations;
   console.log(JSON.stringify(results, null, 1));
@@ -1075,10 +1065,10 @@ const { launch, watchdog, viewerKey } = require("./harness");
       "a row's badge is outlined under the mouse and opens the file over its message: " + JSON.stringify(f.badge));
     expect(!f.esc.pane && f.esc.rows > 0 && f.esc.title === "Inbox" && !f.left.pane && f.left.rows > 0 && f.left.title === "Inbox",
       "Esc, or another folder, leaves Files for messages: " + JSON.stringify([f.esc, f.left]));
-    expect(f.subs.shown && !f.subs.ticked && /folderId:\(31 OR 32\) has:attachment/.test(f.subs.query) && f.subs.after && JSON.stringify(f.saved) === '{"me@yahoo.com":{"31":{"subs":true}}}',
-      "Subfolders adds the folder's subfolders to the search, and the folder keeps the choice per account: " + JSON.stringify([f.subs, f.saved]));
-    expect(f.again.ticked && /folderId:\(31 OR 32\) has:attachment/.test(f.again.query) && !f.reloaded.pane && f.reloaded.title === "Inbox" && f.reloaded.ticked && /folderId:\(31 OR 32\) has:attachment/.test(f.reloaded.query) && JSON.stringify(f.unticked) === "{}",
-      "asked for again, and after a reload, the kept choice lists the subfolders' files at once; unticked, nothing is kept: " + JSON.stringify([f.again, f.reloaded, f.unticked]));
+    expect(f.subs.shown && !f.subs.ticked && /folderId:\(31 OR 32\) has:attachment/.test(f.subs.query) && f.subs.after,
+      "Subfolders adds the folder's subfolders to the search: " + JSON.stringify(f.subs));
+    expect(!f.again.ticked && /folderId:31 has:attachment/.test(f.again.query),
+      "asked for again, the list starts with Subfolders unticked and searches the folder alone: " + JSON.stringify(f.again));
   }
   if (errors.length) { console.error("FAILED:", errors); process.exit(1); }
   console.log("PASS");
