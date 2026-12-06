@@ -639,17 +639,18 @@ async function scenes(b, o) {
 // apart in a store as the two icons do in the toolbar. The Yahoo edition's envelope sits on a dark
 // tile, and its promotional tiles are dark, in the Graphite palette, around the light-theme
 // screenshot; the Gmail edition's envelope has no background, and its tiles are light, in the
-// Paper palette, around the dark-theme one.
+// Paper palette, around the dark-theme one. Each says how its edition is set up, which differs.
 const TILE = {
-  yahoo: { of: "", tag: "Fast, ad-free Yahoo Mail™ client", shot: "light.png", back: "radial-gradient(circle at 25% 30%,#242a31,#15181c 70%)",
+  yahoo: { of: "", tag: "Fast, ad-free Yahoo Mail™ client", setup: "No setup, just install and go", shot: "light.png", back: "radial-gradient(circle at 25% 30%,#242a31,#15181c 70%)",
     name: "#efe9da", accent: "#d9a441", text: "#c9c4b7", edge: "#3a424c", shadow: "rgba(0,0,0,.55)" },
-  gmail: { of: "for Gmail™", tag: "Fast, ad-free mail client", shot: "dark.png", back: "radial-gradient(circle at 25% 30%,#fbf9f4,#e4dece 75%)",
+  gmail: { of: "for Gmail™", tag: "Fast, ad-free mail client", setup: "Guided setup with OAuth sign-in", shot: "dark.png", back: "radial-gradient(circle at 25% 30%,#fbf9f4,#e4dece 75%)",
     name: "#1c1a17", accent: "#94570e", text: "#4f4c44", edge: "#c2bbac", shadow: "rgba(40,30,10,.35)" },
 };
 // What the large tile says of the app, in the order a reader takes it in: what the screenshot
-// beside it shows, what webmail does not, and why it can be trusted with mail.
-const POINTS = ["PDFs, documents and photos open in place", "Undo for everything, even Send", "Rules that file and answer mail by themselves",
-  "No tracking pictures, no server in between"];
+// beside it shows, what webmail does not, how the edition is set up, what else it holds, and why
+// it can be trusted with mail.
+const POINTS = setup => ["PDFs, documents and photos open in place", "Undo for everything, even Send", setup,
+  "Contacts from your own mail, flexible rules", "No tracking pictures, no server in between"];
 async function brand(b, o, edition) {
   const icon = `data:image/svg+xml;base64,${fs.readFileSync(path.join(b.ext, "icons", "icon.svg")).toString("base64")}`;
   const pg = await b.ctx.newPage();
@@ -673,7 +674,7 @@ async function brand(b, o, edition) {
         <div style="display:flex;align-items:center;gap:22px"><img src="${icon}" width="104" height="104">
           <div style="font-size:60px;font-weight:700;color:${t.name};letter-spacing:-1px;line-height:1.05">Baltazar<br>Mail${of ? `<div style="font-size:32px;font-weight:600;letter-spacing:-0.3px;margin-top:6px">${of}</div>` : ""}</div></div>
         <div style="font-size:27px;color:${t.accent};margin:26px 0 22px">${tag}</div>
-        ${POINTS.map(p =>
+        ${POINTS(t.setup).map(p =>
           `<div style="font-size:21px;color:${t.text};margin:6px 0;display:flex;align-items:center;gap:14px"><span style="flex:none;width:9px;height:9px;border-radius:50%;background:${t.accent}"></span>${p}</div>`).join("")}
       </div>
       <img src="${shot}" style="position:absolute;left:720px;top:70px;width:900px;border-radius:10px;box-shadow:0 18px 50px ${t.shadow};border:1px solid ${t.edge}">`],
