@@ -35,6 +35,8 @@ body.dragging iframe { pointer-events: none; }
 #update-mark:hover, #update-mark:focus-visible { border-color: var(--fg); filter: brightness(1.15); }
 #app-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 2px; }
 #app-version { font-weight: 600; flex: 1; }
+#app-home { color: inherit; text-decoration: none; }
+#app-home[href]:hover { text-decoration: underline; }
 #app-repo, #app-provider { font-size: 12px; }
 #app-trademark { font-size: 11px; color: var(--fg2); margin-bottom: 4px; }
 /* Sign out sits up here, small and away from Close, as a link-like action, so it is not hit by accident. */

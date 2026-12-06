@@ -3416,7 +3416,7 @@ async function poll() {
 // small screen shows it without scrolling, says the same and why GitHub is asked.
 async function checkUpdate() {
   const have = chrome.runtime.getManifest().version, note = $("update-note"), mark = $("update-mark");
-  $("app-version").textContent = `${APP} ${have}`;
+  $("app-number").textContent = have;
   $("app-repo").href = update.REPO;
   if (!await loadedFromZip()) return;
   const v = await update.latest().catch(() => null);
@@ -3866,6 +3866,12 @@ $("rules-link").onclick = () => openRules();
 $("ru-server").title = `${api.PROVIDER.name}'s own filters, which run even when Baltazar Mail is closed`;
 $("app-provider").textContent = `${api.PROVIDER.name} settings`;
 $("app-provider").title = `${api.PROVIDER.name}'s own settings, open at ${api.PROVIDER.settingsTab}`;
+// The product's name heads Settings and opens its home page: the manifest's homepage_url, which the
+// browser's menu on the toolbar button and its extensions page open too. It reads as the heading
+// it is, and shows that it is a link only under the pointer.
+const homePage = chrome.runtime.getManifest().homepage_url;
+$("app-home").textContent = APP;
+if (homePage) Object.assign($("app-home"), { href: homePage, title: `Home page: ${homePage.replace(/^https:\/\/|\/$/g, "")}` });
 // Ctrl+wheel over a contact's recent messages zooms them, not the tab.
 $("person").addEventListener("wheel", e => { if (e.ctrlKey && e.target.closest?.(".p-recent")) { e.preventDefault(); zoomContact(e.deltaY < 0 ? 1 : -1); } }, { passive: false });
 $("toolbar").onclick = e => { const b = e.target.closest("button[data-act]"); if (b && !b.disabled) runAction(b.dataset.act); };
