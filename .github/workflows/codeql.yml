@@ -1,5 +1,7 @@
 # GitHub code scanning with CodeQL: the extension's JavaScript and these workflow files.
 # Bundled libraries are excluded; they are checked against their published sources instead.
+# The test and build tools in tools/ are excluded too: they never ship, and their assertions read as
+# sanitizers to CodeQL.
 name: CodeQL
 
 on:
@@ -30,6 +32,7 @@ jobs:
           config: |
             paths-ignore:
               - ext/vendor
+              - tools
       - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           category: /language:${{ matrix.language }}

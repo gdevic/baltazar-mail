@@ -95,9 +95,10 @@ const int = (v, lo, hi, dflt) => { const n = Math.round(Number(v)); return Numbe
 const and = (xs, word = "and") => xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} ${word} ${xs.at(-1)}`;
 const article = w => /^[aeiou]/i.test(w) ? `an ${w}` : `a ${w}`;
 const EMAIL = /^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]+$/;
+// Base 32, so every random byte maps to a digit with equal chance.
 function newId() {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
-  return "r-" + [...bytes].map(b => (b % 36).toString(36)).join("");
+  return "r-" + [...bytes].map(b => (b % 32).toString(32)).join("");
 }
 // A local calendar day, YYYY-MM-DD.
 const ymd = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
