@@ -136,22 +136,22 @@ for (const [e, want] of cases) if (isHidden(e) !== want) { fail++; console.log("
 // the people, the others and the hidden by address; what is written is read back the same.
 {
   const rows = [
-    { name: "Maya Chen", email: "maya.chen@x.example", pinned: 20, hidden: false, lastSent: 5 },
+    { name: "Maya Chen", email: "maya.chen@x.example", pinned: 20, hidden: false, lastSent: 1793000000 },
     { name: "Kos, Ana", email: "ana.kos@x.example", pinned: 10, hidden: false, lastSent: 0 },
-    { name: "Robin Hale", email: "robin.hale@x.example", pinned: 0, hidden: false, lastSent: 9 },
+    { name: "Robin Hale", email: "robin.hale@x.example", pinned: 0, hidden: false, lastSent: 1794000000 },
     { name: "", email: "ana@mac.example", pinned: 0, hidden: false, lastSent: 0 },
     { name: '#1 "Deals" <now>', email: "deals@shop.example", pinned: 0, hidden: true, lastSent: 0 },
   ];
   const text = file.format(rows, { account: "me@yahoo.com", date: "2026-11-20" });
   const body = text.split("\n").filter(l => l && !l.startsWith("# ")).join("|");
   check(text.startsWith("# Baltazar Mail contacts of me@yahoo.com, 2026-11-20\n") && text.endsWith("\n") && ["# Pinned", "# People", "# Others", "# Hidden"].every(h => text.includes(`\n\n${h}\n`)), "the file starts with what it is and how it is written, and heads each group: " + JSON.stringify(text.slice(0, 80)));
-  check(body === '"Kos, Ana" <ana.kos@x.example> pinned|Maya Chen <maya.chen@x.example> pinned|Robin Hale <robin.hale@x.example>|ana@mac.example|"#1 \\"Deals\\" <now>" <deals@shop.example> hidden', "a contact a line, quoted only where the name needs it: " + body);
+  check(body === '"Kos, Ana" <ana.kos@x.example> pinned|Maya Chen <maya.chen@x.example> pinned wrote 2026-10-26|Robin Hale <robin.hale@x.example> wrote 2026-11-06|ana@mac.example|"#1 \\"Deals\\" <now>" <deals@shop.example> hidden', "a contact a line, quoted only where the name needs it: " + body);
   check(file.format([{ name: "Two\nLines\tHere", email: "two@x.example", pinned: 0, hidden: false, lastSent: 0 }]).includes("\nTwo Lines Here <two@x.example>\n"), "a name is written on one line, whatever line breaks it has");
   const back = file.parse(file.format(rows, { eol: "\r\n" }));
   check(!back.errors.length && JSON.stringify(back.entries.map(e => [e.name, e.email, e.pinned, e.hidden])) === JSON.stringify([rows[1], rows[0], rows[2], rows[3], rows[4]].map(r => [r.name, r.email, !!r.pinned, r.hidden])), "what is written is read back the same, with either line ending: " + JSON.stringify(back));
   const odd = file.parse("\uFEFFAna <A@B.example> Pinned\nBob b@c.example\n<c@d.example>\nx@y.example pined\nq@r.example pinned hidden\n# a note\n\nAna Two <a@b.example>\na@x.example, b@x.example\nEve <not an address>\n");
   check(JSON.stringify(odd.entries.map(e => [e.email, e.name, e.pinned, e.line])) === '[["c@d.example","",false,3],["a@b.example","Ana Two",false,8]]', "an address is read without regard to case, once, as its last line has it: " + JSON.stringify(odd.entries));
-  check(JSON.stringify(odd.errors.map(e => e.line)) === "[2,4,5,9,10]" && /is not pinned or hidden$/.test(odd.errors[1].why) && odd.errors[2].why === "pinned and hidden at once" && /several addresses/.test(odd.errors[3].why), "the lines that are not a contact are told apart, with the reason: " + JSON.stringify(odd.errors));
+  check(JSON.stringify(odd.errors.map(e => e.line)) === "[2,4,5,9,10]" && /is not pinned, hidden, named, wrote or last$/.test(odd.errors[1].why) && odd.errors[2].why === "pinned and hidden at once" && /several addresses/.test(odd.errors[3].why), "the lines that are not a contact are told apart, with the reason: " + JSON.stringify(odd.errors));
 }
 // What an import makes of the book: merging takes what the file says and leaves the rest;
 // replacing makes the book what the file says; and a file written from the book changes nothing.
@@ -190,9 +190,42 @@ for (const [e, want] of cases) if (isHidden(e) !== want) { fail++; console.log("
   check(!kept.put.length && !kept.drop.length && kept.counts.removed === 0, "the book's own file does not touch a deleted contact, even replacing: " + JSON.stringify(kept));
   check(again.put.length === 1 && !("deleted" in again.put[0]) && again.put[0].added && again.counts.restored === 1 && again.counts.added === 0, "a line that names a deleted contact brings it back: " + JSON.stringify(again));
   const word = file.parse("Dead One <dead@x.example> deleted\n");
-  check(!word.entries.length && word.errors.length === 1 && /"deleted" after the address is not pinned or hidden/.test(word.errors[0].why), "a line marked deleted is not one the file reads: " + JSON.stringify(word));
+  check(!word.entries.length && word.errors.length === 1 && /"deleted" after the address is not pinned, hidden, named, wrote or last/.test(word.errors[0].why), "a line marked deleted is not one the file reads: " + JSON.stringify(word));
   const back = planImport(new Map([["ms@x.example", { ...book().get("ms@x.example"), given: "Mislav" }]]), [x("ms@x.example")], { replace: true, now: 1000 });
   check(back.put.length === 1 && !("given" in back.put[0]) && back.put[0].name === "MS", "replacing with a line that has no name takes the user's name back: " + JSON.stringify(back.put));
+  setOwnAddresses([]);
+}
+// What the mail taught a book goes into its file (named, wrote, last), and a book imported from that
+// file on another computer is the one a build would make there: the contacts learned, not added,
+// with their dates, the people written to among People, and the user's own names their own.
+{
+  setOwnAddresses(["me@yahoo.com"]);
+  const D = s => Date.UTC(...s.split("-").map((v, i) => i === 1 ? v - 1 : +v)) / 1000;
+  const book = new Map([
+    { email: "maya@x.example", name: "Maya Chen", nameBy: { mine: { "Maya Chen": 2 } }, last: D("2026-12-01") + 3600, lastSent: D("2026-11-03") + 60, pinned: 100 },
+    { email: "robin@x.example", name: "Rob", given: "Rob", nameBy: { self: { "Robin Hale": 1 } }, last: D("2026-10-10"), lastSent: 0 },
+    { email: "news@shop.example", name: "Shop", nameBy: { self: { Shop: 1 } }, last: D("2026-12-02"), lastSent: 0 },
+  ].map(e => [e.email, e]));
+  const rows = [...book.values()].map(e => ({ name: e.name, email: e.email, pinned: e.pinned || 0, hidden: isHidden(e), given: e.given || "", last: e.last, lastSent: e.lastSent }));
+  const text = file.format(rows);
+  check(text.includes("\nMaya Chen <maya@x.example> pinned wrote 2026-11-03 last 2026-12-01\n") && text.includes("\nRob <robin@x.example> named last 2026-10-10\n") && text.includes("\nShop <news@shop.example> hidden last 2026-12-02\n"),
+    "a line says the day the user last wrote to the contact and the day of the last mail with it, in UTC, and named for a name of the user's own: " + JSON.stringify(text));
+  const read = file.parse(text).entries;
+  check(JSON.stringify(read.map(e => [e.email, e.named, e.wrote, e.last])) === JSON.stringify([["maya@x.example", false, D("2026-11-03"), D("2026-12-01")], ["robin@x.example", true, 0, D("2026-10-10")], ["news@shop.example", false, 0, D("2026-12-02")]]),
+    "and reads them back, as the start of each day: " + JSON.stringify(read));
+  for (const replace of [false, true]) { const p = planImport(book, read, { replace, now: 1000 }); check(!p.put.length && !p.drop.length, `the book's own dated file changes nothing (${replace ? "replacing" : "merging"}): ` + JSON.stringify(p.put)); }
+  const fresh = planImport(new Map(), read, { replace: true, now: 1000 }), got = Object.fromEntries(fresh.put.map(e => [e.email, e]));
+  check(!got["maya@x.example"].added && got["maya@x.example"].lastSent === D("2026-11-03") && pileOf({ ...got["maya@x.example"], hidden: isHidden(got["maya@x.example"]) }) === "people" && got["maya@x.example"].name === "Maya Chen" && !got["maya@x.example"].given &&
+    got["robin@x.example"].given === "Rob" && !got["robin@x.example"].added && got["news@shop.example"].last === D("2026-12-02") && isHidden(got["news@shop.example"]) && fresh.counts.added === 3,
+    "imported into an empty book, the contacts are learned ones with their dates, the people written to among People, a name of the user's own still theirs: " + JSON.stringify(fresh.put));
+  const later = planImport(book, [{ ...read[0], wrote: D("2026-12-05"), last: D("2026-12-05") }], { now: 1000 });
+  check(later.put.length === 1 && later.put[0].lastSent === D("2026-12-05") && later.put[0].last === D("2026-12-05"), "a later day in the file moves the book's dates on: " + JSON.stringify(later.put));
+  const earlier = planImport(book, [{ ...read[0], wrote: D("2025-01-01"), last: D("2025-01-01") }], { now: 1000 });
+  check(!earlier.put.length, "an earlier one leaves them: " + JSON.stringify(earlier.put));
+  const notMine = planImport(book, [{ ...read[1], named: false }], { replace: true, now: 1000 });
+  check(notMine.put.length === 1 && !("given" in notMine.put[0]) && notMine.put[0].name === "Robin Hale", "replacing, a name the dated line does not call the user's own is not theirs here either: " + JSON.stringify(notMine.put));
+  const bad = file.parse("Ana <a@x.example> wrote 2026-13-01\nBo <b@x.example> last\nCy <c@x.example> wrote 2026-02-30\n");
+  check(!bad.entries.length && bad.errors.length === 3 && bad.errors.every(e => /is followed by a day, written YYYY-MM-DD$/.test(e.why)), "a date that is not one is said: " + JSON.stringify(bad.errors));
   setOwnAddresses([]);
 }
 // An unchanged export imported changes nothing, whatever the user chose: a contact unhidden, a

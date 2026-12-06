@@ -286,7 +286,7 @@ const FAILED = {
   "delete folder": "Could not delete the folder.", empty: "Could not empty the folder.", "mark all read": "Could not mark the folder read.",
   "sign in": "Could not sign in.", "sign out": "Could not sign out.", files: "Could not list the folder's attachments.",
   rules: "Could not run the rules.", "rule send": "A message a rule was to send was not sent.", export: "Could not write the file.", import: "Could not read the file.",
-  "keep in mailbox": "Could not keep the rules in the mailbox.",
+  "keep in mailbox": "Could not keep the rules in the mailbox.", "stop the build": "Could not stop building Contacts.",
 };
 // A lost connection (api.Offline) in words: no network at all, or one the provider does not answer
 // over. A request the browser could not make while others got through is not the connection's.
@@ -3384,7 +3384,7 @@ function wireSettings() {
   $("awake").onchange = () => { settings.awake = $("awake").checked; applyAwake(); saveSettings(); renderAwake(); };
   $("awake-how").onclick = () => showAwakeSteps($("awake-steps").classList.contains("hidden"));
   $("keep-rules").onchange = () => keepInMailbox($("keep-rules").checked);
-  $("ct-rebuild").onclick = () => rebuildContacts();
+  $("ct-rebuild").onclick = () => contactsBuilt ? rebuildContacts() : stopContacts();
   $("composeFont").onchange = () => { settings.composeFont = $("composeFont").value; saveSettings(); showFontSample(); };
   $("composeSize").onchange = () => { settings.composeSize = Number($("composeSize").value) || 13; saveSettings(); showFontSample(); };
   const sample = $("font-sample");
@@ -3743,12 +3743,15 @@ let lastInput = Date.now();
 const markActive = () => { lastInput = Date.now(); };
 const ACTIVITY = ["pointerdown", "keydown", "wheel"];
 for (const t of ACTIVITY) document.addEventListener(t, markActive, { capture: true, passive: true });
+// Stop wakes the wait at once (wakeContacts).
+let wakeContacts = () => {};
 async function untilIdle() {
   for (;;) {
+    if (contactsStopping) return;
     const after = (await chrome.storage.local.get(CONTACTS_AFTER))[CONTACTS_AFTER] || 0;
     const wait = contacts.paceWait({ now: Date.now(), after, lastInput, idle: api.LIMITS.scanIdle, hidden: document.hidden });
     if (!wait) return;
-    await new Promise(ok => setTimeout(ok, Math.min(wait, 30e3) + 50));
+    await new Promise(ok => { const t = setTimeout(ok, Math.min(wait, 30e3) + 50); wakeContacts = () => { clearTimeout(t); ok(); }; });
   }
 }
 // What the build has to read, for its progress and for saying beforehand how long it takes: Sent,
@@ -3760,12 +3763,13 @@ function buildTotals() {
 // The sync under way: one at a time, and a rebuild waits for it. One asked for meanwhile (a poll
 // that saw new mail during the first build) runs once it ends, so that mail is learned while it is
 // still in Inbox or Sent.
-let contactsRun = null, contactsAgain = false;
+let contactsRun = null, contactsAgain = false, contactsAbort = null;
 function syncContacts() {
   if (contactsRun) { contactsAgain = true; return contactsRun; }
   return contactsRun = runContactsSync().finally(() => { contactsRun = null; if (contactsAgain) { contactsAgain = false; syncContacts(); } });
 }
 async function runContactsSync() {
+  if (contactsStopping) return;
   try {
     const own = [$("account").textContent];
     try { own.push(...(await api.accounts()).accounts.map(a => a.email)); } catch {}
@@ -3774,7 +3778,8 @@ async function runContactsSync() {
     const slow = first && !!api.LIMITS.scanAfter;
     if (slow && !(await chrome.storage.local.get(CONTACTS_AFTER))[CONTACTS_AFTER]) await chrome.storage.local.set({ [CONTACTS_AFTER]: Date.now() + api.LIMITS.scanAfter });
     let shownAt = 0;
-    const n = await contacts.sync({ inbox: inboxId(), sent: folderByType("SENT")?.id, drafts: folderByType("DRAFT")?.id, totals: buildTotals(), pace: slow ? untilIdle : null,
+    contactsAbort = new AbortController();
+    const n = await contacts.sync({ inbox: inboxId(), sent: folderByType("SENT")?.id, drafts: folderByType("DRAFT")?.id, totals: buildTotals(), pace: slow ? untilIdle : null, stopped: () => contactsStopping, signal: contactsAbort.signal,
       progress: first ? ({ read, total }) => {
         building = { read, total, from: building?.from ?? read, at: building?.at ?? Date.now() };
         statusQuietly(`building Contacts: ${buildProgress()}`);
@@ -3784,25 +3789,47 @@ async function runContactsSync() {
     building = null;
     // The routine learn after a poll says nothing: a status would cover one the user is reading,
     // such as the confirmation of a send.
-    if (first) status(`Contacts: ${(await contacts.count()).toLocaleString()} addresses${n ? ` (${n.toLocaleString()} message headers read)` : ""}`);
+    if (first && !contactsStopping) status(`Contacts: ${(await contacts.count()).toLocaleString()} addresses${n ? ` (${n.toLocaleString()} message headers read)` : ""}`);
     if ((n || first) && people.isShown()) people.reload();
   } catch (e) { status(`Contacts: ${e.message}`); }
   finally { building = null; renderContactsRow(); }
 }
 
 // ---------- Settings › Contacts ----------
-// How many contacts there are, or how far their build has come, and Rebuild, which reads the
-// headers of all the mail again: minutes of requests, so it asks first and says how long, and is
-// greyed out while a build is under way. Of what the user chose it keeps the pins and the names
-// they gave (contacts.rebuild), and it lets the first build's own path do the rest, so a rebuild
-// cut short carries on the next time.
+// How many contacts there are, or how far their build has come, and one button: Stop while the
+// build runs or waits to start, Rebuild otherwise. Stop ends the build for good: the contacts
+// learned so far stay, and from then on only new mail adds to them (contacts.stopBuild), so a list
+// imported from a file can take the build's place. Rebuild reads the headers of all the mail again:
+// minutes of requests, so it asks first and says how long. Of what the user chose it keeps the pins
+// and the names they gave (contacts.rebuild), and it lets the first build's own path do the rest,
+// so a rebuild cut short carries on the next time.
 const STEP_MS = 400;             // what a step of the build takes at the provider, besides its pause
+const STOP_TITLE = "Stop building Contacts: the contacts learned so far stay, and from now on new mail adds to them; Rebuild reads all your mail later";
+const REBUILD_TITLE = "Read the headers of all your mail again and build Contacts anew, keeping only your pins and the names you gave";
+let contactsBuilt = true, contactsStopping = false;
 async function renderContactsRow() {
   if ($("settings").classList.contains("hidden")) return;
-  const [built, n] = await Promise.all([contacts.isBuilt().catch(() => true), contacts.count().catch(() => 0)]);
+  const [built, stopped, n] = await Promise.all([contacts.isBuilt().catch(() => true), contacts.isStopped().catch(() => false), contacts.count().catch(() => 0)]);
   const count = `${n.toLocaleString()} contact${n === 1 ? "" : "s"}`;
-  $("ct-count").textContent = built ? `${count}, learned from your message headers.` : `Being built: ${buildProgress() || "about to start"}. ${count} so far.`;
-  $("ct-rebuild").disabled = !built;
+  $("ct-count").textContent = !built ? `Being built: ${buildProgress() || "about to start"}. ${count} so far.`
+    : stopped ? `${count}, learned from part of your message headers: the build was stopped.` : `${count}, learned from your message headers.`;
+  contactsBuilt = built;
+  Object.assign($("ct-rebuild"), { textContent: contactsStopping ? "Stopping..." : built ? "Rebuild..." : "Stop", title: built ? REBUILD_TITLE : STOP_TITLE, disabled: contactsStopping });
+}
+// Stop: the build under way gives up its step at once (its wait for the user to be away woken, its
+// requests not yet made aborted), none asked for meanwhile follows it, and the book is kept as it is.
+async function stopContacts() {
+  contactsStopping = true;
+  wakeContacts(); contactsAbort?.abort();
+  renderContactsRow();
+  try {
+    do { contactsAgain = false; await contactsRun?.catch(() => {}); } while (contactsRun);
+    await contacts.stopBuild({ inbox: inboxId(), sent: folderByType("SENT")?.id });
+    status(`Contacts: the build was stopped; ${(await contacts.count()).toLocaleString()} contacts kept, and new mail adds to them`);
+  } catch (e) { handleError(e, "stop the build"); }
+  finally { contactsStopping = false; building = null; }
+  renderContactsRow();
+  if (people.isShown()) people.reload();
 }
 function rebuildTakes() {
   if (api.LIMITS.scanAfter) return ", a little at a time while you are not using the app";
@@ -3852,7 +3879,7 @@ function importContacts(replace) {
       if (!entries.length) { notify(`No contacts were found in ${named}. ${unread}`.trim(), { info: true }); return; }
       if (replace && errors.length) { notify(`Contacts were not replaced, since a line that cannot be read would take its contact out: in ${named}, ${unread}`, { info: true }); return; }
       // a build under way would put back, one by one, what a replacement has just taken out
-      if (replace && !(await contacts.isBuilt())) { notify("Contacts are still being built from your mail; replace them once that is done.", { info: true }); return; }
+      if (replace && !(await contacts.isBuilt())) { notify("Contacts are still being built from your mail; replace them once that is done, or stop the build in Settings › Contacts.", { info: true }); return; }
       if (replace && !confirm(`Replace Contacts with the ${plural(entries.length, "contact")} in ${named}? Every contact that is not in the file is removed; the mail brings one back when it names it again. Undo (z) puts the list back as it is now.`)) return;
       const opts = { replace };
       let done = await contacts.importList(entries, opts);

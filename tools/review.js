@@ -1080,7 +1080,7 @@ scenario("Contacts are exported to a text file, and a file is merged into them o
   r.items = (await page.locator("#contacts-link").click({ button: "right" }), await page.locator("#ctx [data-act]").allTextContents());
   const [dl] = await Promise.all([page.waitForEvent("download"), page.locator('#ctx [data-act="export"]').click()]);
   const file = require("fs").readFileSync(await dl.path(), "utf8");
-  r.exported = { name: dl.suggestedFilename(), status: await text("#st-msg"), head: file.split(/\r?\n/)[0], people: /\n# People\r?\nOther <o@x\.com>\r?\n/.test(file), others: (file.match(/^Sender \d <s\d@x\.com>$/gm) || []).length };
+  r.exported = { name: dl.suggestedFilename(), status: await text("#st-msg"), head: file.split(/\r?\n/)[0], people: /\n# People\r?\nOther <o@x\.com>( [a-z]+ \d{4}-\d\d-\d\d)+\r?\n/.test(file), others: (file.match(/^Sender \d <s\d@x\.com>( [a-z]+ \d{4}-\d\d-\d\d)*$/gm) || []).length };
   const before = await book();
   // merging: a name, a new address pinned, a hide, and a line that is not a contact, which is said and skipped
   await pick("merge", "mine.txt", "Sender One <s1@x.com>\nnew.person@y.example pinned\nSender 2 <s2@x.com> hidden\nthis line is wrong\n");
@@ -1092,7 +1092,7 @@ scenario("Contacts are exported to a text file, and a file is merged into them o
   // replacing with the exported file less one line takes that contact out, once asked; undo brings it back
   let asked = "";
   page.once("dialog", d => { asked = d.message(); d.accept(); });
-  await pick("replace", "list.txt", file.replace(/^Sender 8 <s8@x\.com>\r?\n/m, ""));
+  await pick("replace", "list.txt", file.replace(/^Sender 8 <s8@x\.com>[^\r\n]*\r?\n/m, ""));
   await said(/^replaced Contacts with list\.txt/);
   r.replaced = { asked, status: await text("#st-msg"), s8: (await book())["s8@x.com"] || null, count: Object.keys(await book()).length };
   await page.locator("#list").focus(); await page.keyboard.press("z");
@@ -1140,6 +1140,35 @@ scenario("Settings counts the contacts and rebuilds them when asked, keeping onl
     r.after.book.s2 === "Sender 2/false/false" && r.after.book.s3 === "Three/false/false" && r.after.book.s4 === "Sender 4/false/false" && r.after.book.s5 === "Sender 5/false/true" &&
     r.after.book.gone === null && r.after.book.added === null && r.after.book.n === r.before - 1,
     "Rebuild asks first, reads the mail again, drops what no mail names, keeps what the user pinned and named, and lets the mail decide what they hid, added and deleted: " + JSON.stringify(r.after));
+}, { settings: { pollSec: 600 } });
+
+scenario("Settings stops a build under way for good: Stop keeps the contacts learned so far, and the next load builds nothing", async (h, expect) => {
+  const { page, mock } = h, r = {};
+  const text = sel => page.locator(sel).first().textContent().catch(() => "");
+  const book = () => page.evaluate(async () => { const c = await import("./contacts.js"); return { built: await c.isBuilt(), stopped: await c.isStopped() }; });
+  await page.waitForFunction(() => /^Contacts:/.test(document.getElementById("st-msg").textContent), null, { timeout: 15000 }).catch(() => {});   // the first build has finished
+  await page.locator("#list").focus(); await page.keyboard.press(",");
+  await page.waitForSelector("#settings:not(.hidden)", { timeout: 5000 }).catch(() => {});
+  r.idle = await text("#ct-rebuild");
+  // a rebuild whose every page is slow is still under way when Stop is pressed
+  mock.listDelay = 2500;
+  page.once("dialog", d => d.accept());
+  await page.locator("#ct-rebuild").click();
+  await page.waitForFunction(() => document.getElementById("ct-rebuild").textContent === "Stop", null, { timeout: 5000 }).catch(() => {});
+  r.during = { button: await text("#ct-rebuild"), title: await page.locator("#ct-rebuild").getAttribute("title"), count: await text("#ct-count") };
+  await page.locator("#ct-rebuild").click();
+  await page.waitForFunction(() => /^Contacts: the build was stopped/.test(document.getElementById("st-msg").textContent), null, { timeout: 10000 }).catch(() => {});
+  r.stopped = { status: await text("#st-msg"), button: await text("#ct-rebuild"), count: await text("#ct-count"), book: await book() };
+  mock.listDelay = 0;
+  await page.reload();
+  await page.waitForSelector("#rows .row", { timeout: 15000 });
+  await page.waitForTimeout(2500);
+  r.reloaded = { status: await text("#st-msg"), book: await book() };
+  expect(r.idle === "Rebuild..." && r.during.button === "Stop" && /^Stop building Contacts/.test(r.during.title) && /^Being built: /.test(r.during.count),
+    "while a build runs the button is Stop, and Rebuild otherwise: " + JSON.stringify([r.idle, r.during]));
+  expect(/^Contacts: the build was stopped; [\d,]+ contacts kept, and new mail adds to them$/.test(r.stopped.status) && r.stopped.button === "Rebuild..." && /learned from part of your message headers: the build was stopped\.$/.test(r.stopped.count) && r.stopped.book.built && r.stopped.book.stopped,
+    "Stop ends the build, keeps the contacts learned so far and says so: " + JSON.stringify(r.stopped));
+  expect(!/building Contacts|^Contacts: [\d,]+ addresses/.test(r.reloaded.status) && r.reloaded.book.built && r.reloaded.book.stopped, "a reload builds nothing: " + JSON.stringify(r.reloaded));
 }, { settings: { pollSec: 600 } });
 
 scenario("the trash bin on a row deletes contacts, in any pile but not a pinned one; they stay out whatever mail names them, an export leaves them out, and an import brings one back", async (h, expect) => {

@@ -21,6 +21,8 @@ import { nameLine } from "./contactsfile.js";
 //    still starts afresh), so it is built anew as a first build is, keeping all that the user
 //    chose for an address (CHOICES, see resetRows): the user did not ask for this build, so it
 //    takes nothing of theirs away, unlike a Rebuild (rebuild);
+//  - a book whose first build the user stopped (stopBuild) is kept as it is, its bookmarks with
+//    it: it never was a whole build, and the user asked for none;
 //  - a book of a higher version, which a newer copy of the extension made, cannot be opened as
 //    this one at all: it is dropped whole, the user's choices with it, and a new one begun.
 // A book of this version is kept as built, however often it is opened.
@@ -42,7 +44,10 @@ function openDb() {
     req.onupgradeneeded = e => {
       const d = req.result;
       // an older book is built anew, for the account it was kept for
-      if (e.oldVersion) { const meta = req.transaction.objectStore(META); meta.delete(IDBKeyRange.upperBound("account", true)); meta.delete(IDBKeyRange.lowerBound("account", true)); }
+      if (e.oldVersion) {
+        const meta = req.transaction.objectStore(META), stopped = meta.get("stopped");
+        stopped.onsuccess = () => { if (!stopped.result) { meta.delete(IDBKeyRange.upperBound("account", true)); meta.delete(IDBKeyRange.lowerBound("account", true)); } };
+      }
       else { d.createObjectStore(STORE, { keyPath: "email" }); d.createObjectStore(META, { keyPath: "key" }); }
     };
     req.onsuccess = () => ok(req.result);
@@ -249,9 +254,12 @@ export function scanStep(when, newest, { full, newestSeen, now }) {
 // inSent: the folder is Sent, so every message in it is the user's (see record). skip: ids of
 // folders whose mail is left out: the provider is asked not to list it, and a row of theirs that
 // comes all the same is passed over (see sync). progress(recorded, read): messages recorded and
-// rows read so far. pace: awaited before each step (see sync). Gives { recorded, read }: the
-// messages this call recorded, and the rows of the folder read in all.
-async function scanFolder(folderId, inSent, full, progress, pace, skip = null) {
+// rows read so far. pace: awaited before each step (see sync). stopped(): the user stopped the
+// build in this tab, which a full scan checks before each step, as it checks the book's own mark
+// of a stop made in another tab; signal: aborted by that stop, which gives up the step under way
+// (a provider that paces its requests, Gmail, can take a while over one). Gives { recorded, read }:
+// the messages this call recorded, and the rows of the folder read in all.
+async function scanFolder(folderId, inSent, full, progress, pace, skip = null, stopped = null, signal = null) {
   await loadAll();
   const metaKey = `scan:${folderId}`, fillKey = `fill:${folderId}`, page = api.LIMITS.scanPage || SCAN_PAGE;
   const prev = full ? null : await getMeta(metaKey);
@@ -265,8 +273,11 @@ async function scanFolder(folderId, inSent, full, progress, pace, skip = null) {
   const pending = new Map(), now = Date.now() / 1000;
   while (!done) {
     await pace?.();
+    if (full && (stopped?.() || await getMeta("stopped"))) break;
     // background: a provider with a request quota (Gmail) paces the scan to leave room for browsing
-    const r = await (folderId === EVERYWHERE ? api.listAll(page, offset, { background: true, exclude: [...(skip || [])] }) : api.list(folderId, page, offset, { background: true }));
+    let r;
+    try { r = await (folderId === EVERYWHERE ? api.listAll(page, offset, { background: true, exclude: [...(skip || [])], signal }) : api.list(folderId, page, offset, { background: true, signal })); }
+    catch (e) { if (full && stopped?.()) break; throw e; }
     for (const m of r.messages) {
       const step = scanStep(Number(m.headers?.date) || 0, newest, { full, newestSeen, now });
       if (step.stop) { done = true; break; }
@@ -294,7 +305,9 @@ async function scanFolder(folderId, inSent, full, progress, pace, skip = null) {
 // stopped the next time; full starts one afresh. pace: awaited before each step of the scan, by a
 // provider whose first build goes only as the user allows (see paceWait). totals: how many
 // messages { sent, inbox, rest } hold, rest being what the last pass has to read. progress({ read,
-// total }): rows read so far of those the passes have to read, as far as totals says.
+// total }): rows read so far of those the passes have to read, as far as totals says. stopped():
+// the user stopped the build (see stopBuild): a full sync ends at its next step, unbuilt; signal:
+// aborted by that stop, which gives up the step under way.
 // One tab at a time reads mail into the book. A sync asked for in another tab while one runs is
 // left to that one, which fills the same book, so two tabs never ask for every page twice; a full
 // sync (a rebuild) waits its turn instead.
@@ -302,7 +315,7 @@ export function sync(opts = {}) {
   const locks = globalThis.navigator?.locks;
   return locks ? locks.request("baltazar-mail-contacts", { ifAvailable: !opts.full }, lock => lock ? syncNow(opts) : 0) : syncNow(opts);
 }
-async function syncNow({ inbox, sent, drafts, totals = {}, full = false, progress, pace } = {}) {
+async function syncNow({ inbox, sent, drafts, totals = {}, full = false, progress, pace, stopped = null, signal = null } = {}) {
   setInbox(inbox);
   await loadAll();
   const built = await getMeta("built");
@@ -319,12 +332,34 @@ async function syncNow({ inbox, sent, drafts, totals = {}, full = false, progres
   const total = folders.reduce((sum, id) => sum + holds(id), 0);
   let n = 0, before = 0;
   for (const id of folders) {
-    const r = await scanFolder(id, id === sent, doFull, progress && ((seen, read) => progress({ read: total ? Math.min(total, before + read) : before + read, total })), pace, id === EVERYWHERE ? elsewhere : null);
+    if (doFull && stopped?.()) break;
+    const r = await scanFolder(id, id === sent, doFull, progress && ((seen, read) => progress({ read: total ? Math.min(total, before + read) : before + read, total })), pace, id === EVERYWHERE ? elsewhere : null, stopped, signal);
     n += r.recorded; before += r.read;
   }
-  if (doFull) { await setMeta("built", Date.now()); await dropMeta("filling", ...fills); }
+  if (doFull && !stopped?.() && !(await getMeta("stopped"))) { await setMeta("built", Date.now()); await dropMeta("filling", ...fills); }
   return n;
 }
+
+// The first build stopped by the user (Settings › Contacts › Stop, once the build has ended its
+// step): the book is kept as it is and counts as built, so from then on only the new mail of Sent
+// and Inbox is read into it, each from where the build's pass over it got to (the newest message it
+// read there), or from now, until a Rebuild. Contacts imported from a file fill it where the build
+// did not (see planImport).
+export async function stopBuild({ inbox, sent } = {}) {
+  if (await getMeta("built")) return;
+  const now = Math.floor(Date.now() / 1000);
+  for (const id of new Set([sent, inbox].filter(Boolean))) {
+    if (await getMeta(`scan:${id}`)) continue;
+    const fill = await getMeta(`fill:${id}`);
+    await setMeta(`scan:${id}`, { newest: fill?.newest || now, at: Date.now() });
+  }
+  await dropMeta("filling", ...[sent, inbox, EVERYWHERE].filter(Boolean).map(id => `fill:${id}`));
+  await setMeta("stopped", Date.now());
+  await setMeta("built", Date.now());
+  changed();
+}
+// Whether the book's first build was stopped (and no Rebuild has run since).
+export async function isStopped() { return !!(await getMeta("stopped")); }
 
 // How long the first build waits before its next step (0: go now): until after, the time it may
 // start, and then until the user has left the app alone for idle ms since their last input
@@ -488,7 +523,12 @@ export async function rebuild() {
 }
 
 // What an import makes of the book. rows: the stored entries, by address; entries: the contacts a
-// file names ({ email, name, pinned, hidden }, see contactsfile.js).
+// file names ({ email, name, pinned, hidden, named, wrote, last }, see contactsfile.js).
+// A line with a date (wrote or last) is one Export wrote from a book, and brings what the mail
+// taught that book: the dates, which go where they are later than the book's, and its name, as a
+// name the mail gave (the user's own where the line says named), so that the contact is one a build
+// would have learned, not one the user added; replacing, a name the line does not say is the
+// user's own is not theirs here either. A line without one is read as follows.
 // Merging takes what the file says and leaves the rest: a name that is not the one shown becomes
 // the user's own name for the contact, the word pinned pins it and hidden hides it, and an address
 // the book lacks is added.
@@ -511,13 +551,19 @@ export function planImport(rows, entries, { replace = false, now = Math.floor(Da
   const pinAt = new Map(fresh.map((x, i) => [x.email, now - fresh.length + 1 + i]));
   for (const x of mine) {
     listed.add(x.email);
-    const stored = rows.get(x.email);
+    const stored = rows.get(x.email), dated = !!(x.wrote || x.last);
     // a contact the user deleted is one the book lacks, and its line brings it back
     const was = stored?.deleted ? null : stored;
-    const e = stored ? structuredClone(stored) : { email: x.email, name: "", nameBy: {}, last: 0, lastSent: 0, copied: false, added: true };
-    if (stored?.deleted) { delete e.deleted; e.added = true; }
+    const e = stored ? structuredClone(stored) : { email: x.email, name: "", nameBy: {}, last: 0, lastSent: 0, copied: false, ...(dated ? {} : { added: true }) };
+    if (stored?.deleted) { delete e.deleted; if (!dated) e.added = true; }
+    if (dated) {
+      e.last = Math.max(e.last || 0, x.last || 0, x.wrote || 0); e.lastSent = Math.max(e.lastSent || 0, x.wrote || 0);
+      const learned = bestName({ ...e, given: "" });
+      if (x.named) { if (x.name && x.name !== learned) e.given = x.name; }
+      else { if (x.name && !learned) noteName(e, x.name, x.wrote ? "mine" : "self"); if (replace) delete e.given; }
+    }
     // a given name the file shows unchanged stays the user's, though the mail now says the same
-    if (replace) { const learned = bestName({ ...e, given: "" }); if (x.name && x.name !== learned) e.given = x.name; else if (x.name !== bestName(e)) delete e.given; }
+    else if (replace) { const learned = bestName({ ...e, given: "" }); if (x.name && x.name !== learned) e.given = x.name; else if (x.name !== bestName(e)) delete e.given; }
     else if (x.name && x.name !== bestName(e)) e.given = x.name;
     // hidden and shown are written as a choice only where the guess about the address says
     // otherwise, and a contact already shown or hidden as the file says keeps the choice it has
@@ -534,7 +580,7 @@ export function planImport(rows, entries, { replace = false, now = Math.floor(Da
       if (a.pinned !== b.pinned) counts[a.pinned ? "pinned" : "unpinned"]++;
       if (a.hidden !== b.hidden) counts[a.hidden ? "hidden" : "shown"]++;
     }
-    if (!was || CHOICES.some(k => e[k] !== was[k])) put.push(e);
+    if (!was || CHOICES.some(k => e[k] !== was[k]) || e.last !== was.last || e.lastSent !== was.lastSent || e.name !== was.name) put.push(e);
   }
   // what the user deleted is in no list to be taken out of, and stays known as unwanted
   const drop = replace ? [...rows.keys()].filter(k => !listed.has(k) && !rows.get(k).deleted) : [];
