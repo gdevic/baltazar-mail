@@ -294,7 +294,9 @@ async function call(method, path, opts = {}, tries = { auth: true, again: 3 }) {
   // Gmail refused it before doing anything (a rate limit), never after a server error
   // twice: asked again when no answer begins (see timed): a read, unless it has a deadline longer
   // than a batch's (an attachment's bytes), or a change the caller says is safe to repeat
-  const { query = null, json = null, body = null, type = null, base = API, timeout = TIMEOUTS.batch, units = 1, cap = FOREGROUND, signal = null, once = false, twice = method === "GET" && timeout <= TIMEOUTS.batch } = opts;
+  // stored: for a request that may have taken effect though Gmail answered with a server error (a
+  // new draft), asked before the request is asked again: what it finds is taken as the answer
+  const { query = null, json = null, body = null, type = null, base = API, timeout = TIMEOUTS.batch, units = 1, cap = FOREGROUND, signal = null, once = false, twice = method === "GET" && timeout <= TIMEOUTS.batch, stored = null } = opts;
   const background = cap === BACKGROUND;
   await quota(units, cap, signal);
   const t = await getToken();
@@ -312,6 +314,8 @@ async function call(method, path, opts = {}, tries = { auth: true, again: 3 }) {
   if (text) { try { doc = JSON.parse(text); } catch { doc = null; } }
   if (retriable(resp.status, doc) && tries.again > 0 && !(once && resp.status >= 500)) {
     await pause(pauseFor(resp, doc, tries.again, background), background ? null : SAYS.again, signal);
+    const found = stored && resp.status >= 500 ? await stored() : null;
+    if (found) return found;
     return call(method, path, opts, { ...tries, again: tries.again - 1 });
   }
   // a token without the mail permission (left unticked on Google's consent page, or withdrawn since)
@@ -1094,13 +1098,14 @@ async function original(id) {
 const bareSubject = s => String(s || "").replace(/^(\s*(re|fwd?|fw)\s*:)+/i, "").trim().toLowerCase();
 
 // The raw message for d (see compose.js collect()), with forwarded attachments fetched and
-// embedded, and the threading headers of the message it answers.
-async function rawFor(d) {
+// embedded, and the threading headers of the message it answers. messageId: its Message-ID,
+// without the angle brackets (a new one when not given).
+async function rawFor(d, messageId = undefined) {
   checkIds([...(d.inReplyTo ? [d.inReplyTo.id] : []), ...(d.refs || []).map(r => r.messageId)]);
   const orig = d.inReplyTo ? await original(d.inReplyTo.id) : null;
   const extra = await Promise.all((d.refs || []).map(async r => { const b = await partBytes(r.messageId, { partId: r.partId, filename: r.filename }); return { name: r.filename || b.filename || "attachment", type: b.type, bytes: b.bytes }; }));
   const raw = await build({
-    from: d.from, replyTo: d.replyTo, to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, html: d.html, text: d.text, inline: d.inline, files: d.files, extra, auto: d.auto,
+    from: d.from, replyTo: d.replyTo, to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, html: d.html, text: d.text, inline: d.inline, files: d.files, extra, auto: d.auto, messageId,
     ...(orig ? replyHeaders(orig.messageId, orig.references) : {}),
   });
   const threadId = orig && bareSubject(orig.subject) === bareSubject(d.subject) ? orig.threadId : null;
@@ -1116,32 +1121,55 @@ function withoutThread({ threadId, ...meta }) { return meta.message ? { ...meta,
 // part is the message itself. A thread Gmail refuses (400) is tried once without. A send that got
 // no answer may have gone: one that timed out, failed at Gmail (5xx), or lost its connection while
 // the browser was online, since fetch cannot tell a request never sent from one whose answer was
-// lost; only one made while the browser knew itself offline surely did not go.
-async function upload(method, path, meta, raw, what) {
+// lost; only one made while the browser knew itself offline surely did not go. stored: see call.
+async function upload(method, path, meta, raw, what, stored = null) {
   const boundary = `rel_${crypto.randomUUID()}`;
   const head = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: message/rfc822\r\n\r\n`;
   const body = new Blob([head, raw, `\r\n--${boundary}--\r\n`]);
   const timeout = TIMEOUTS.batch + Math.ceil(raw.length / 1048576) * TIMEOUTS.perMB, online = globalThis.navigator?.onLine !== false;
   try {
-    return await call(method, path, { query: { uploadType: "multipart" }, body, type: `multipart/related; boundary=${boundary}`, base: UPLOAD, timeout, units: what === "send" ? UNITS.send : method === "PUT" ? UNITS.draftUpdate : UNITS.draftCreate, once: what === "send" });
+    return await call(method, path, { query: { uploadType: "multipart" }, body, type: `multipart/related; boundary=${boundary}`, base: UPLOAD, timeout, units: what === "send" ? UNITS.send : method === "PUT" ? UNITS.draftUpdate : UNITS.draftCreate, once: what === "send", stored });
   } catch (e) {
-    if (e instanceof ApiError && e.detail?.status === 400 && threadOf(meta)) return upload(method, path, withoutThread(meta), raw, what);
+    if (e instanceof ApiError && e.detail?.status === 400 && threadOf(meta)) return upload(method, path, withoutThread(meta), raw, what, stored);
     if (what === "send" && (e instanceof Timeout || e.detail?.status >= 500 || (e instanceof Offline && online))) { e.mayHaveSent = true; e.message += "; it may still have been sent, so check Sent before sending it again"; }
     throw e;
   }
 }
 
+// First saves that failed, by the client's csid: the Message-IDs they carried, the last three.
+// Such a save may have made the draft all the same (Gmail failed after storing it, or its answer
+// was lost), so the next save or send of that message looks for it before making another.
+const unsure = new Map();
+// The draft whose message has one of these Message-IDs, in the shape of Gmail's answer to a new
+// draft, or null.
+async function draftWith(messageIds) {
+  for (const mid of messageIds) {
+    const r = await call("GET", "/drafts", { query: { q: `rfc822msgid:<${mid}>`, maxResults: 1, fields: "drafts(id,message/id)" }, units: 5 });
+    const dr = r?.drafts?.[0];
+    if (dr?.id && dr.message?.id) return { id: dr.id, message: { id: dr.message.id } };
+  }
+  return null;
+}
+const unsureDraft = async csid => unsure.has(csid) ? (await draftWith(unsure.get(csid)))?.id || null : null;
+
 // Saves the message to Drafts: a new draft the first time, then the same draft again (its draft
 // id is the csid the client keeps). The answer names no stored parts, so the client uploads the
-// files again with every save, which keeps the draft whole.
+// files again with every save, which keeps the draft whole. A new draft is made only once Gmail
+// is known not to hold it already: a server error is asked again only after the draft is looked
+// for by the Message-ID of the save, and a first save that failed is looked for by the next.
 export async function saveDraft(d) {
   const t0 = performance.now();
-  const { raw, threadId } = await rawFor(d);
+  const messageId = `${crypto.randomUUID()}@baltazar-mail`;
+  const { raw, threadId } = await rawFor(d, messageId);
   const meta = { message: threadId ? { threadId } : {} };
-  const id = knownDrafts.has(d.csid) ? d.csid : null;
+  const id = knownDrafts.has(d.csid) ? d.csid : await unsureDraft(d.csid);
   // a draft deleted or sent elsewhere (404) is saved as a new one
-  const r = (id ? await upload("PUT", `/drafts/${id}`, { id, ...meta }, raw, "save").catch(e => { if (!isGone(e)) throw e; dropDraft(id); return null; }) : null)
-    || await upload("POST", "/drafts", meta, raw, "save");
+  let r = id ? await upload("PUT", `/drafts/${id}`, { id, ...meta }, raw, "save").catch(e => { if (!isGone(e)) throw e; dropDraft(id); return null; }) : null;
+  if (!r) {
+    try { r = await upload("POST", "/drafts", meta, raw, "save", () => draftWith([messageId])); }
+    catch (e) { unsure.set(d.csid, [...(unsure.get(d.csid) || []), messageId].slice(-3)); throw e; }
+  }
+  unsure.delete(d.csid);
   knownDrafts.add(r.id);
   for (const [m, dr] of draftOf) if (dr === r.id) draftOf.delete(m);
   draftOf.set(r.message.id, r.id);
@@ -1149,19 +1177,20 @@ export async function saveDraft(d) {
   return { message: { id: r.message.id, csid: r.id, attachments: [] }, partial: false, ms: Math.round(performance.now() - t0) };
 }
 
-// Sends the message: the draft it was saved as, updated with what is sent now, or a message of
-// its own. Gmail files the copy in Sent and removes the draft. The folder for sent mail is Gmail's
-// own, so sentFolderId is not needed.
+// Sends the message: the draft it was saved as (or that a failed first save may have made),
+// updated with what is sent now, or a message of its own. Gmail files the copy in Sent and
+// removes the draft. The folder for sent mail is Gmail's own, so sentFolderId is not needed.
 export async function send(d) {
   const t0 = performance.now();
   const { raw, threadId } = await rawFor(d);
   const meta = { message: threadId ? { threadId } : {} };
-  const id = knownDrafts.has(d.csid) ? d.csid : null;
+  const id = knownDrafts.has(d.csid) ? d.csid : await unsureDraft(d.csid).catch(() => null);
   // a draft deleted or sent elsewhere (404) leaves the message to be sent on its own; a send that
   // may have gone out is never sent again
   const r = (id ? await upload("POST", "/drafts/send", { id, ...meta }, raw, "send").catch(e => { if (!isGone(e) || e.mayHaveSent) throw e; return null; }) : null)
     || await upload("POST", "/messages/send", meta.message, raw, "send");
   if (id) dropDraft(id);
+  unsure.delete(d.csid);
   return { message: { id: r.id, csid: d.csid }, ms: Math.round(performance.now() - t0) };
 }
 function dropDraft(id) {

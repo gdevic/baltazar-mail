@@ -227,8 +227,14 @@ function createGmail(opts = {}) {
       const all = [...state.messages.values()].filter(x => x.threadId === m[1]).sort((a, b) => Number(a.internalDate) - Number(b.internalDate));
       return all.length ? ok({ id: m[1], historyId: state.profile.historyId, messages: all.map(x => view(x, q)) }) : err(404, "Requested entity was not found.");
     }
-    // no drafts: no body at all, as Gmail answers an empty list under a fields mask
-    if (p === "/drafts" && method === "GET") return state.drafts.length ? ok({ drafts: state.drafts.map(d => ({ id: d.id, message: { id: d.message.id } })) }) : { status: 200, json: null };
+    // no drafts: no body at all, as Gmail answers an empty list under a fields mask; a search by
+    // Message-ID (rfc822msgid:) lists only the draft whose message has it
+    if (p === "/drafts" && method === "GET") {
+      const mid = (q.get("q") || "").match(/^rfc822msgid:(\S+)$/)?.[1];
+      const hasId = d => state.messages.get(d.message.id)?.payload.headers.some(h => h.name === "Message-ID" && h.value === mid);
+      const list = mid ? state.drafts.filter(hasId) : state.drafts;
+      return list.length ? ok({ drafts: list.map(d => ({ id: d.id, message: { id: d.message.id } })) }) : { status: 200, json: null };
+    }
     if ((m = p.match(/^\/drafts\/([^/]+)$/)) && method === "DELETE") { const i = state.drafts.findIndex(d => d.id === m[1]); if (i < 0) return err(404, "Not Found"); remove([state.drafts[i].message.id]); state.drafts.splice(i, 1); return { status: 204, json: null }; }
     if (p === "/settings/sendAs") return ok({ sendAs: state.sendAs });
     if (p.startsWith("/upload/")) return uploadAnswer(method, p, body, h);

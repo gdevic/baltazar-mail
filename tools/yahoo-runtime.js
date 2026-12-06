@@ -361,10 +361,14 @@ const { launch, watchdog, viewerKey } = require("./harness");
   await page.waitForFunction(() => document.getElementById("st-msg").textContent.startsWith("sent"), null, { timeout: 8000 });
   const fwdCall = calls.filter(c => c.name === "messages.saveAndSend").pop();
   const fwdSave = fwdCall.envelope.requests[0];
-  results.fwd = { uri: fwdSave.uri, atts: fwdSave.payloadParts[0].payload.message.attachments, inReplyTo: fwdSave.payloadParts[0].payload.message.inReplyTo };
+  // a message that forwards attachments is saved alone before it is sent
+  const fwdChecked = calls.slice(0, calls.lastIndexOf(fwdCall)).filter(c => c.name === "messages.saveV3").pop()?.envelope.requests[0].payloadParts[0].payload.message;
+  results.fwd = { uri: fwdSave.uri, atts: fwdSave.payloadParts[0].payload.message.attachments, inReplyTo: fwdSave.payloadParts[0].payload.message.inReplyTo,
+    savedFirst: fwdChecked?.csid === fwdSave.payloadParts[0].payload.message.csid && !!fwdChecked.attachments?.some(a => a.messageReference) };
 
   // reply: quote present, recipients right
   await page.keyboard.press("a"); await page.waitForSelector("#compose:not(.hidden)");
+  const callsAtReply = calls.length;
   const chips = async id => (await page.locator(`#${id} .chip`).allTextContents()).join(" | ");
   results.replyAll = { title: await page.locator("#c-title").textContent(), to: await chips("c-to"), cc: await chips("c-cc"), subject: await page.inputValue("#c-subject"), quoteHidden: await page.locator("#c-quote").isHidden() };
   // clicking another message while composing: composer closes (saved only if changed), message shows
@@ -372,7 +376,7 @@ const { launch, watchdog, viewerKey } = require("./harness");
   await page.locator("#rows .row").nth(3).click();
   await page.waitForFunction(() => document.getElementById("compose").classList.contains("hidden"));
   await page.waitForTimeout(600);
-  results.clickAway = { composerHidden: await page.locator("#compose").isHidden(), readerText: (await frameText()).slice(0, 20), draftSaved: calls.some(c => c.name === "messages.saveV3") };
+  results.clickAway = { composerHidden: await page.locator("#compose").isHidden(), readerText: (await frameText()).slice(0, 20), draftSaved: calls.slice(callsAtReply).some(c => c.name === "messages.saveV3") };
 
   // a message that cannot be saved is never thrown away: Escape and clicking another message
   // leave the composer open with the reason in a notice, until the save succeeds
@@ -1003,7 +1007,7 @@ const { launch, watchdog, viewerKey } = require("./harness");
   // The original's 7 attachments go by reference; its three inline images (Yahoo part, part taken
   // from the message source, data: spacer) travel as uploaded inline parts.
   const refs = results.fwd.atts.filter(x => x.messageReference), inl = results.fwd.atts.filter(x => x.disposition === "inline");
-  expect(results.fwdChips.length === 7 && refs.length === 7 && refs[0].messageReference?.pid === "2" && inl.length === 3 && results.fwd.uri.includes("uploadCount=3&totalAttachments=10") && results.fwd.inReplyTo.forwarded, "forward with attachments: " + JSON.stringify(results.fwd));
+  expect(results.fwdChips.length === 7 && refs.length === 7 && refs[0].messageReference?.pid === "2" && inl.length === 3 && results.fwd.uri.includes("uploadCount=3&totalAttachments=10") && results.fwd.inReplyTo.forwarded && results.fwd.savedFirst, "forward with attachments, saved alone before it is sent: " + JSON.stringify(results.fwd));
   expect(results.palette === 16, "16 text colours");
   expect(results.fontInitial[0] === "Arial" && results.fontInitial[1] === "13" && results.fontAfter[0] === "Georgia" && results.fontAfter[1] === "18", "font controls track caret: " + JSON.stringify([results.fontInitial, results.fontAfter]));
   expect(results.noListOnOpen && results.listOnClick && results.noListAfterPick, "address list only on click: " + JSON.stringify([results.noListOnOpen, results.listOnClick, results.noListAfterPick]));

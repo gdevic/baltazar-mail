@@ -85,7 +85,7 @@ scenario("printing loads no Yahoo-host image", async (h, expect) => {
   expect(!h.mock.probes.length, "no request for a Yahoo host from the print page: " + JSON.stringify(h.mock.probes));
   expect(trackers(h.mock, "print.html").length > 0, "images through Yahoo's proxy still print when allowed: " + JSON.stringify(trackers(h.mock, "print.html")));
   await p.close();
-}, { allow: /Content Security Policy|probe-|ERR_NAME_NOT_RESOLVED|status of 404/ });
+}, { allow: /probe-|ERR_NAME_NOT_RESOLVED|status of 404/ });
 
 scenario("printing from Spam loads no remote image", async (h, expect) => {
   h.mock.patchBody = leakyIn("MSG6_");
@@ -94,7 +94,7 @@ scenario("printing from Spam loads no remote image", async (h, expect) => {
   const p = await printOpen(h);
   expect(!trackers(h.mock, "print.html").length && !h.mock.probes.length, "a Spam message prints without remote images: " + JSON.stringify({ trackers: trackers(h.mock, "print.html"), probes: h.mock.probes }));
   await p.close();
-}, { allow: /Content Security Policy|probe-|ERR_NAME_NOT_RESOLVED|status of 404/ });
+}, { allow: /probe-|ERR_NAME_NOT_RESOLVED|status of 404/ });
 
 // The print dialog blocks the mail tab too, so the mail tab says why for as long as the print tab is open.
 scenario("the mail tab says it is paused while the print tab is open", async (h, expect) => {
@@ -114,7 +114,7 @@ scenario("a reply's quoted original loads no Yahoo-host image", async (h, expect
   await h.page.locator("#list").focus(); await h.page.keyboard.press("r"); await h.page.waitForSelector("#compose:not(.hidden)");
   await h.page.waitForTimeout(800);
   expect(!h.mock.probes.length, "the quote frame requests no Yahoo host: " + JSON.stringify(h.mock.probes));
-}, { allow: /Content Security Policy|probe-|ERR_NAME_NOT_RESOLVED|status of 404/ });
+}, { allow: /probe-|ERR_NAME_NOT_RESOLVED|status of 404/ });
 
 scenario("a reopened draft loads no Yahoo-host image", async (h, expect) => {
   h.mock.patchBody = leakyIn("MSG3_");
@@ -123,7 +123,7 @@ scenario("a reopened draft loads no Yahoo-host image", async (h, expect) => {
   await h.page.waitForSelector("#compose:not(.hidden)", { timeout: 15000 });
   await h.page.waitForTimeout(800);
   expect(!h.mock.probes.length, "the draft editor requests no Yahoo host: " + JSON.stringify(h.mock.probes));
-}, { allow: /Content Security Policy|probe-|ERR_NAME_NOT_RESOLVED|status of 404/ });
+}, { allow: /probe-|ERR_NAME_NOT_RESOLVED|status of 404/ });
 
 // ---------- links ----------
 scenario("relative links cannot open extension pages", async (h, expect) => {
@@ -1570,7 +1570,7 @@ scenario("Load images goes away once images load, and counts CSS backgrounds", a
   await page.locator("#rows .row").nth(3).click(); await page.waitForTimeout(600);
   const bg = await page.locator("#r-images").isVisible();
   expect(before && !after && bg, "shown, gone after loading, shown for a CSS background: " + JSON.stringify({ before, after, bg }));
-}, { settings: { images: "never" }, allow: /ERR_NAME_NOT_RESOLVED|Content Security Policy/ });
+}, { settings: { images: "never" }, allow: /ERR_NAME_NOT_RESOLVED/ });
 
 scenario("an error in the reader does not stay after leaving", async ({ page, mock }, expect) => {
   mock.handler = async ({ name, uri }) => name === "messages.getBody" && uri.includes("MSG1_2/") ? { error: { code: "EC-5003", message: "Internal error" } } : undefined;
@@ -1714,7 +1714,7 @@ scenario("a sign-in to confirm at start shows the panel, whose Sign in loads the
   expect(shown.text === "Yahoo™ asks you to confirm your sign-in." && shown.button === "Sign in" && !shown.link, "the panel says what Yahoo asks, with one button: " + JSON.stringify(shown));
   expect(waiting === "Yahoo's window is open. It closes by itself once you are signed in.", "it says the window is open while it is: " + waiting);
   expect(popup.isClosed() && await page.locator("#app").isVisible() && await page.locator("#rows .row").count() > 0 && mock.logins.some(l => l.page), "the window closes itself and the mailbox loads: " + JSON.stringify(mock.logins));
-}, { mock: { renew: "all" }, noWait: true, allow: RENEWAL });
+}, { mock: { renew: "all" }, noWait: true, allow: RENEWAL, csp: /^mail\.html: Connecting to 'https:\/\/login\.yahoo\.com\// });
 
 scenario("folders failing after sign-in can be retried, and polling starts", async ({ page, calls, mock }, expect) => {
   const shown = { panel: await page.locator("#signin-fail").isVisible(), text: await page.locator("#fail-text").textContent() };
@@ -3454,6 +3454,13 @@ scenario("a rule whose folder is gone does not run, and says why; deleting a fol
   expect(r.rows[0][1] && /The folder "Empty" is gone: choose another/.test(r.rows[0][2]), "the rule says its folder is gone: " + JSON.stringify(r.rows));
 }, { settings: { pollSec: 600 } });
 
+// What the Content Security Policy blocks fails a scenario, unless the scenario provokes it on
+// purpose (its csp pattern) or it is a message frame's policy at work: a frame (about:srcdoc)
+// refuses every picture while images are held (img-src 'none'), and otherwise a picture on Yahoo's
+// mail hosts, which would carry the session, or a cid: part the app could not fetch.
+const framePolicy = v => /^about:srcdoc: Loading the image /.test(v)
+  && (/"img-src 'none'"/.test(v) || /^about:srcdoc: Loading the image '(https:\/\/([^/']*\.)?mail\.yahoo\.com\/|cid:)/.test(v));
+
 (async () => {
   const args = process.argv.slice(2);
   const only = args.find(a => !a.startsWith("--"));
@@ -3471,6 +3478,7 @@ scenario("a rule whose folder is gone does not run, and says why; deleting a fol
     } catch (e) { local.push("threw: " + (e.stack || e.message)); }
     if (h.unexpectedHosts.size) local.push("requests left for the real network: " + [...h.unexpectedHosts].join(", "));
     local.push(...h.errors.filter(e => !s.opts.allow?.test(e)));
+    local.push(...h.cspViolations.filter(v => !framePolicy(v) && !s.opts.csp?.test(v)).map(v => "blocked by the Content Security Policy: " + v));
     await h.close();
     console.log(`${local.length ? "FAIL" : "ok  "} ${s.name}`);
     for (const f of local) console.log("     " + f);

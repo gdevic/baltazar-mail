@@ -1917,6 +1917,8 @@ function scheduleSend(job) {
       // whose own status would otherwise cover it at once.
       await loadFolders(true).catch(() => {}); await actOnChanges().catch(() => {});
       status(`sent: ${job.label.replace(/^send /, "")}`, r.ms);
+      // what the provider says went missing from a message that went all the same
+      if (r.warning) notify(r.warning);
     }
     catch (e) { handleError(e, job.what || "send"); await job.restore(); hideReaderForCompose(compose.isOpen()); }
   };

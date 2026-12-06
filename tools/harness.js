@@ -325,7 +325,8 @@ async function launch(opts = {}) {
     // Playwright adds its own listeners to a frame it has looked into; in the reader frame, where
     // no script may run, the browser blocks them and says so on every click and key.
     if (/^about:srcdoc/.test(m.location()?.url || "") && t.includes("the 'allow-scripts' permission is not set")) return;
-    if (/Content Security Policy|violates the following/.test(t)) cspViolations.push(`${(m.location()?.url || "").replace(/^chrome-extension:\/\/[^/]+\//, "")}: ${t.slice(0, 220)}`);
+    // a long address (a data: URL) is cut short, so the directive after it is kept
+    if (/Content Security Policy|violates the following/.test(t)) cspViolations.push(`${(m.location()?.url || "").replace(/^chrome-extension:\/\/[^/]+\//, "")}: ${t.replace(/'([^'\s]{80})[^'\s]+'/g, "'$1...'").slice(0, 300)}`);
     // EC-5003 is the error the failed-archive step provokes on purpose; the app logs it
     else if (m.type() === "error" && !t.includes("net::ERR_FAILED") && !t.includes('"code":"EC-5003"')) errors.push("console: " + t.slice(0, 200));
   };

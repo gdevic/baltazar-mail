@@ -583,6 +583,35 @@ const lastMod = () => modsOf().at(-1);
   mock.drafts.splice(mock.drafts.findIndex(x => x.id === g2.message.csid), 1);
   const g3 = await api.send({ ...plain, csid: g2.message.csid }, "SENT");
   ok(/^sent\d+$/.test(g3.message.id) && mock.uploads.at(-1).path === "/upload/messages/send", "a send of a draft gone elsewhere is sent on its own: " + mock.uploads.at(-1).path);
+  // a first save that Gmail stores but fails to answer is found by its Message-ID rather than made
+  // again: at once after a server error, and by the next save or the send after a lost answer
+  const draftsOf = subject => mock.drafts.filter(x => JSON.stringify(mock.messages.get(x.message.id) || "").includes(subject)).length;
+  const storedOnce = answer => {
+    before = (method, url, body, headers) => {
+      if (method !== "POST" || !/\/upload\/gmail\/v1\/users\/me\/drafts\?/.test(url)) return null;
+      before = null;
+      gm.respond(method, url, body, headers);           // Gmail stores the draft
+      return answer();
+    };
+  };
+  storedOnce(() => ({ status: 503, json: { error: { code: 503, message: "The service is currently unavailable.", errors: [{ reason: "backendError" }] } } }));
+  const s503 = await outcome(api.saveDraft({ ...plain, csid: "13", subject: "Stored, answered 503" }));
+  before = null;
+  const looked = lastCall("GET", /^\/drafts$/)?.q?.q || "";
+  ok(s503.value && draftsOf("Stored, answered 503") === 1 && mock.drafts.some(x => x.id === s503.value.message.csid) && /^rfc822msgid:<[^>]+@baltazar-mail>$/.test(looked),
+    "a first save stored but answered 503 is found, not made again: " + JSON.stringify({ e: s503.e?.message, drafts: draftsOf("Stored, answered 503"), looked }));
+  storedOnce(() => { throw new TypeError("Failed to fetch"); });
+  const lost1 = await outcome(api.saveDraft({ ...plain, csid: "14", subject: "Stored, answer lost" }));
+  before = null;
+  const lost2 = await outcome(api.saveDraft({ ...plain, csid: "14", subject: "Stored, answer lost" }));
+  ok(lost1.e instanceof api.Offline && lost2.value && draftsOf("Stored, answer lost") === 1 && mock.uploads.at(-1).method === "PUT" && mock.drafts.some(x => x.id === lost2.value.message.csid),
+    "a first save whose answer was lost is found by the next save, which updates it: " + JSON.stringify({ e1: lost1.e?.message, e2: lost2.e?.message, drafts: draftsOf("Stored, answer lost"), last: mock.uploads.at(-1).method }));
+  storedOnce(() => { throw new TypeError("Failed to fetch"); });
+  await outcome(api.saveDraft({ ...plain, csid: "15", subject: "Stored, then sent" }));
+  before = null;
+  const sentAfter = await outcome(api.send({ ...plain, csid: "15", subject: "Stored, then sent" }, "SENT"));
+  ok(sentAfter.value && draftsOf("Stored, then sent") === 0 && mock.uploads.at(-1).path === "/upload/drafts/send",
+    "a send after a first save whose answer was lost sends that draft, leaving none behind: " + JSON.stringify({ e: sentAfter.e?.message, drafts: draftsOf("Stored, then sent"), path: mock.uploads.at(-1).path }));
 }
 // background work (the address-book build): small batches, one request every few seconds, out of
 // the way of the user's own calls; Gmail refusing it for quota holds it alone

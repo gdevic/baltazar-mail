@@ -718,12 +718,35 @@ function saveResult(r) {
 
 const allFiles = d => (d.files || []).concat((d.inline || []).map(i => i.file));
 
+// What Yahoo could not copy from the original: the names of the forwarded attachments (d.refs) a
+// saved message does not hold, or "some attachments" when none can be told (what), and the
+// pronoun for them (them).
+function notCopied(d, message) {
+  const held = new Set((message?.attachments || []).filter(a => a.disposition !== "inline").map(a => a.filename));
+  const names = (d.refs || []).map(r => r.filename || "Untitled").filter(n => !held.has(n));
+  return { what: names.length ? names.join(", ") : "some attachments", them: names.length === 1 ? "it" : "them" };
+}
+
 export async function saveDraft(d) {
   const r = await batch("messages.saveV3", [saveRequest(d)], true, allFiles(d));
   return { ...saveResult(r), ms: r.ms };
 }
 
+// A message that forwards another's attachments carries them by reference, and Yahoo copies them
+// from the original as it saves, which can leave some out (HTTP 206). The send is chained under
+// the save and would go all the same, so such a message is first saved alone, and sent only when
+// that save holds every attachment; one left out then is an error, with the saved copy in Drafts
+// (savedId). A part dropped between that save and the send's own went out missing, which the
+// answer's warning says.
 export async function send(d, sentFolderId) {
+  if (d.refs?.length) {
+    const { message, partial } = saveResult(await batch("messages.saveV3", [saveRequest(d)], true, allFiles(d)));
+    if (partial) {
+      const e = new ApiError(`Yahoo could not copy ${notCopied(d, message).what} from the original message.`);
+      e.savedId = message?.id || null;
+      throw e;
+    }
+  }
   const req = saveRequest(d);
   req.filters = { select: { messageId: "$..message.immutableid", csid: "$..message.csid", cid: "$..message.conversationId" } };
   const sendReq = {
@@ -751,7 +774,7 @@ export async function send(d, sentFolderId) {
     if (e instanceof Timeout || (e instanceof Offline && online) || unclear) { e.mayHaveSent = true; e.message += "; it may still have been sent, so check Sent before sending it again"; }
     throw e;
   }
-  const { message } = saveResult(r);
+  const { message, partial } = saveResult(r);
   const sent = r.find(x => x.id === "SendMessage");
   const code = sent?.httpCode ?? 0;
   if (code < 200 || code >= 300) {
@@ -760,5 +783,7 @@ export async function send(d, sentFolderId) {
     e.savedId = message?.id || null;
     throw e;
   }
-  return { message, ms: r.ms };
+  if (!partial) return { message, ms: r.ms };
+  const left = notCopied(d, message);
+  return { message, ms: r.ms, warning: `The message was sent without ${left.what}: Yahoo could not copy ${left.them} from the original message.` };
 }

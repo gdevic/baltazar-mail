@@ -87,6 +87,39 @@ ok(throws({ ...base, refs: [{ messageId: "a/b", partId: "2" }] }), "bad attachme
   ok(refused && !refused.mayHaveSent && tooLarge && !tooLarge.mayHaveSent, "one whose request Yahoo refused did not: " + JSON.stringify({ refused: refused?.message, tooLarge: tooLarge?.message }));
 }
 
+// A forward is saved alone first, and not sent when Yahoo could not copy all of the original's
+// attachments (HTTP 206): the error names those left out and the copy saved in Drafts. A part the
+// send's own save dropped is a warning on the answer, since the message went.
+{
+  const boot = '<script>window.AppBootstrapData={"appId":"A","mailWssid":"W","primaryMailbox":{"id":"M","email":"e@x"}}</script>';
+  const asked = [];
+  let saveCode = 206, sendSaveCode = 200;
+  globalThis.fetch = async url => {
+    if (String(url) === "https://mail.yahoo.com/") return new Response(boot);
+    const name = new URL(String(url)).searchParams.get("name");
+    asked.push(name);
+    const message = { id: "DRAFT1", immutableid: "IMM1", csid: "1", attachments: [{ partId: "2", filename: "kept.pdf", disposition: "attachment" }] };
+    const responses = [{ id: "SaveMessage", httpCode: name === "messages.saveV3" ? saveCode : sendSaveCode, response: { result: { message } } }];
+    if (name === "messages.saveAndSend") responses.push({ id: "GetSimpleBody", httpCode: 200, response: { result: {} } }, { id: "SendMessage", httpCode: 200, response: { result: {} } });
+    return new Response(JSON.stringify({ result: { responses, status: {} }, error: null }));
+  };
+  const attempt = async d => { try { return { value: await send(d, "2") }; } catch (e) { return { e }; } };
+  const fwd = { ...base, to: [{ email: "x@y.z" }], inReplyTo: { id: "AJk9", forwarded: true },
+    refs: [{ messageId: "AJk9", partId: "2", filename: "kept.pdf" }, { messageId: "AJk9", partId: "3", filename: "lost.zip" }] };
+  const held = await attempt(fwd);
+  ok(held.e && held.e.message === "Yahoo could not copy lost.zip from the original message." && held.e.savedId === "DRAFT1" && !held.e.mayHaveSent && asked.join() === "messages.saveV3",
+    "a forward Yahoo saved without some attachments is not sent: " + JSON.stringify({ e: held.e?.message, savedId: held.e?.savedId, asked }));
+  asked.length = 0; saveCode = 200;
+  const whole = await attempt(fwd);
+  ok(whole.value && !whole.value.warning && asked.join() === "messages.saveV3,messages.saveAndSend", "a whole save is then sent: " + JSON.stringify({ e: whole.e?.message, asked }));
+  asked.length = 0; sendSaveCode = 206;
+  const late = await attempt(fwd);
+  ok(late.value?.warning === "The message was sent without lost.zip: Yahoo could not copy it from the original message.", "a part dropped by the send's own save is said: " + JSON.stringify({ e: late.e?.message, warning: late.value?.warning }));
+  asked.length = 0; sendSaveCode = 200;
+  const plainSend = await attempt({ ...base, to: [{ email: "x@y.z" }] });
+  ok(plainSend.value && asked.join() === "messages.saveAndSend", "a message that forwards nothing is saved and sent in one request: " + JSON.stringify(asked));
+}
+
 // A message's headers come from the start of its source: what follows the empty line that ends them
 // is never read, and the download is stopped. The headers are kept for the next rule that asks.
 {
