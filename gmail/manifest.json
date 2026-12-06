@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Baltazar Mail for Gmail™",
-  "description": "A fast, ad-free client for Gmail™ that signs in with your Google™ account. Not affiliated with Google.",
+  "description": "A fast, ad-free client for Gmail™ that signs in with your Google™ account after a guided setup. Not affiliated with Google.",
   "homepage_url": "https://baltazarstudios.com/baltazar-mail/",
   "minimum_chrome_version": "147",
   "icons": {

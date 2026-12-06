@@ -49,7 +49,7 @@ The description names features in sentences, not lists: the Chrome Web Store rej
 
 Extension name: Baltazar Mail for Gmail™ (from the manifest)
 
-Short description (from the manifest): A fast, ad-free client for Gmail™ that signs in with your Google™ account. Not affiliated with Google.
+Short description (from the manifest): A fast, ad-free client for Gmail™ that signs in with your Google™ account after a guided setup. Not affiliated with Google.
 
 Description:
 
