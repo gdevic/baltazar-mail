@@ -1,7 +1,7 @@
 // The file Contacts are exported to and imported from: plain text, a contact a line, written as
 // mail writes an address, so that it can be read, edited by hand and pasted into a message's To:
 //   "Name" <address> pinned      the word after the address is optional: pinned or hidden
-//   address                      a contact no name is known for
+//   address                      a contact no name is known for (<address> when it starts with #)
 // and after them, as Export writes them, what the mail taught the book, so that a book imported on
 // another computer is the one a build there would make: named when the name is the user's own,
 // wrote and a date when the user last wrote to the contact, last and a date when the last mail with
@@ -46,16 +46,18 @@ const cut = n => [...n].slice(0, NAME_MAX).join("");
 // with an angle bracket is a broken header's recipients run together, not a name: "". The same name
 // again gives itself.
 export const nameLine = name => {
-  const n = unwrap(cut(unwrap(unwrap(noBidi(oneLine(name))).replace(/"/g, "'").replace(/\\/g, "").replace(/\s+/g, " "))));
-  return /[<>]/.test(n) ? "" : n;
+  const n = unwrap(unwrap(noBidi(oneLine(name))).replace(/"/g, "'").replace(/\\/g, "").replace(/\s+/g, " "));
+  return /[<>]/.test(n) ? "" : unwrap(cut(n));
 };
 // The name of the contact at an address: nameLine, and none when it only repeats the address (as
 // mail programs write a recipient that has no name).
 export const nameFor = (name, email) => { const n = nameLine(name); return n.toLowerCase() === String(email || "").toLowerCase() ? "" : n; };
+// A contact's line: an address with no name is written alone, or between angle brackets where it
+// starts with # (alone, it would be a note).
 const lineOf = (r, name) => {
   const wrote = r.lastSent ? day(r.lastSent) : "", last = r.last ? day(r.last) : "";
   const learned = [r.given && name ? "named" : "", wrote && `wrote ${wrote}`, last && `last ${last}`].filter(Boolean).join(" ");
-  return `${name ? `"${name}" <${r.email}>` : r.email}${r.hidden ? " hidden" : r.pinned ? " pinned" : ""}${learned ? ` ${learned}` : ""}`;
+  return `${name ? `"${name}" <${r.email}>` : r.email.startsWith("#") ? `<${r.email}>` : r.email}${r.hidden ? " hidden" : r.pinned ? " pinned" : ""}${learned ? ` ${learned}` : ""}`;
 };
 // A row's line, read back with parse before it is written, so that every line of the file imports
 // as the contact it was written for: null for a row whose line does not (Contacts keeps only single
@@ -79,7 +81,7 @@ export function format(rows, { account = "", date = "", eol = "\n" } = {}) {
     "# One contact per line: \"Name\" <address>, or the address alone.",
     "# After the address: pinned or hidden. Lines that start with # are notes.",
     "# Then what your mail taught Contacts: named (the name is your own), wrote and the day you last wrote to the contact, last and the day of the last mail with it.",
-    "# Import and merge takes the names, pins and hides written here, and adds the addresses that are new.",
+    "# Import and merge takes the names, pins and hides written here, and adds the addresses that are new; a name on a line with days is taken as your own only with named after it.",
     "# Import and replace makes the list what this file says: a contact that is not in it is removed."];
   for (const [title, list] of [["Pinned", pinned], ["People", rest.filter(r => r.lastSent).sort(by)], ["Others", rest.filter(r => !r.lastSent).sort(by)], ["Hidden", hidden]]) {
     const lines = list.map(lineFor).filter(Boolean);

@@ -231,7 +231,37 @@ for (const [e, want] of cases) if (isHidden(e) !== want) { fail++; console.log("
   check(notMine.put.length === 1 && !("given" in notMine.put[0]) && notMine.put[0].name === "Robin Hale", "replacing, a name the dated line does not call the user's own is not theirs here either: " + JSON.stringify(notMine.put));
   const bad = file.parse("Ana <a@x.example> wrote 2026-13-01\nBo <b@x.example> last\nCy <c@x.example> wrote 2026-02-30\n");
   check(!bad.entries.length && bad.errors.length === 3 && bad.errors.every(e => /is followed by a day, written YYYY-MM-DD$/.test(e.why)), "a date that is not one is said: " + JSON.stringify(bad.errors));
+  // a name the line calls the user's own is theirs here, whatever this book's mail gives or the
+  // user named it here; one it does not leaves a name this book's mail gives
+  const ana = { email: "ana@x.example", name: "Ana K", given: "Ana K", nameBy: { mine: { "Ana Kovac": 3 } }, last: D("2026-11-01"), lastSent: D("2026-11-01") };
+  const anaLine = file.parse('"Ana Kovac" <ana@x.example> named wrote 2026-11-01 last 2026-11-01').entries;
+  for (const replace of [false, true]) {
+    const p = planImport(new Map([[ana.email, ana]]), anaLine, { replace, now: 1000 });
+    check(p.put[0]?.given === "Ana Kovac" && p.put[0].name === "Ana Kovac" && p.counts.renamed === 1, `a named name is the user's own here (${replace ? "replacing" : "merging"}): ` + JSON.stringify(p));
+  }
+  const edited = planImport(new Map([[ana.email, { ...ana, given: undefined, name: "Ana Kovac" }]]), file.parse('"Ana Kovacic" <ana@x.example> wrote 2026-11-01').entries, { now: 1000 });
+  check(!edited.put.length, "a name on a dated line without named leaves the name this book's mail gives: " + JSON.stringify(edited.put));
+  // a dated line without hidden says the contact is shown there (for mail copied to it, or the
+  // user's choice, which the file does not carry): merged too, it is shown here
+  const shownThere = file.parse("info@shop.example last 2026-12-01\nbob@mail.isp-net.example last 2026-12-01\n").entries;
+  const merged = planImport(new Map(), shownThere, { now: 1000 });
+  check(merged.put.length === 2 && merged.put.every(e => !isHidden(e)), "a dated line without hidden is a shown contact, merged into a book that would guess it hidden: " + JSON.stringify(merged.put));
+  const kept = planImport(new Map(), file.parse("info@shop.example\n").entries, { now: 1000 });
+  check(kept.put.length === 1 && isHidden(kept.put[0]), "a line without a day says nothing of it, and the guess stands: " + JSON.stringify(kept.put));
   setOwnAddresses([]);
+}
+// A name that is the name of what every object has counts as any other.
+{
+  const e = { email: "x@y.example" };
+  noteName(e, "constructor", "self"); noteName(e, "constructor", "self"); noteName(e, "toString", "others");
+  check(JSON.stringify(e.nameBy) === '{"self":{"constructor":2},"others":{"toString":1}}' && bestName(e) === "constructor", "names such as constructor are counted as names: " + JSON.stringify(e.nameBy));
+}
+// An address with no name that starts with # is written between angle brackets, as alone it would
+// be a note; and a name whose angle bracket comes past the length kept is no name all the same.
+{
+  const text = file.format([{ name: "", email: "#team@x.example", pinned: 0, hidden: false }, { name: "x".repeat(120) + " <a@b.example>, other", email: "c@x.example", pinned: 0, hidden: false }]);
+  const back = file.parse(text);
+  check(text.includes("\n<#team@x.example>\n") && JSON.stringify(back.entries.map(e => [e.email, e.name])) === '[["#team@x.example",""],["c@x.example",""]]', "both come back as they are kept: " + JSON.stringify(back));
 }
 // An unchanged export imported changes nothing, whatever the user chose: a contact unhidden, a
 // given name the mail now gives too, pins made together; and pins an import gives end now.

@@ -9,7 +9,10 @@
 // does not know is carried through; a draft its own search cannot find is written again in its
 // place once, then no more; a step that fails midway leaves nothing behind that the next one does
 // not mend; a duplicate that cannot be deleted makes no more saves; switching off leaves the draft;
-// another account switches it off, and switching on for it starts afresh.
+// another account switches it off, and switching on for it starts afresh; an edit on a computer
+// whose clock is behind is kept all the same, and a change not stamped is not; a draft dated far
+// ahead counts as dated now, taken and not replaced; more rules than a copy holds are not written,
+// said once; a session of another account than the record's is left alone.
 // node tools/kept-test.mjs
 import { create, rulesSection, parse, FORMAT } from "../ext/kept.js";
 import { mailsOut, does } from "../ext/rules.js";
@@ -62,11 +65,12 @@ function computer(box, { skew = 0, account = "me@y.com" } = {}) {
     },
     watch: () => {},
   };
-  pc.k = create({
+  pc.hooks = {
     storage: { get: async () => structuredClone(pc.record), set: async v => { pc.record = structuredClone(v); } },
     box: box.boxFor(clock), sections: [rulesSection(run)], account: () => pc.account, ready: () => pc.ready, now: clock,
     undoable: e => pc.entries.push(e), said: text => pc.said.push(text), failed: e => { throw e; },
-  });
+  };
+  pc.k = create(pc.hooks);
   pc.edit = (fn, { stamp = true } = {}) => { pc.list = fn(structuredClone(pc.list)); if (stamp) pc.at = Math.max(clock(), pc.at + 1); };
   return pc;
 }
@@ -252,7 +256,6 @@ let box0;
   const plant = sections => box.drafts.splice(0, box.drafts.length, { id: `p${++planted}`, csid: `cp${planted}`, date: T, text: JSON.stringify({ format: FORMAT, version: 1, sections }) });
   for (const [what, sections] of [["rules that are not a list", { rules: { v: 1, at: T, data: { x: 1 } } }],
     ["a rule whose actions are not a list", { rules: { v: 1, at: T, data: [{ ...rule("r-zzzz", "Odd"), then: "spam" }] } }],
-    ["a time a week ahead", { rules: { v: 1, at: T + 7 * DAY, data: [] } }],
     ["a time past what a number holds exactly", { rules: { v: 1, at: 2 ** 60, data: [] } }]]) {
     plant(sections);
     pc.record = null; pc.entries.length = 0;
@@ -264,6 +267,71 @@ let box0;
   const saves = box.calls.save;
   for (let i = 0; i < 3; i++) { tick(); await pc.k.sync(); }
   check("a newer version's rules are neither taken nor written, said once", [names(pc), box.calls.save - saves, pc.said.filter(t => t.startsWith("A newer Baltazar Mail")).length], [["Bills"], 0, 1]);
+}
+
+// ---------- clocks set wrong, more rules than a copy holds, another account's session ----------
+{
+  // the same rules at both before either keeps them, the laptop's clock half an hour slow: an edit
+  // there after both switched on is newer than the copy they agreed on, and the main computer takes it
+  const box = box0 = mailbox();
+  const main = computer(box), laptop = computer(box, { skew: -30 * MIN });
+  const same = [rule("r-aaaa", "Bills", { changed: T - DAY })];
+  main.list = structuredClone(same); main.at = T - 5 * MIN;
+  laptop.list = structuredClone(same); laptop.at = T - 2 * DAY;
+  await main.k.setOn("rules", true); tick(); await laptop.k.setOn("rules", true);
+  let saves = box.calls.save;
+  tick(2 * MIN); laptop.edit(l => l.map(r => ({ ...r, name: "Bills paid" })));
+  tick(); await laptop.k.sync(); tick(); await main.k.sync();
+  check("an edit on a computer whose clock is behind is kept, and taken by the other", [box.calls.save - saves, names(main), names(laptop)], [1, ["Bills paid"], ["Bills paid"]]);
+  check("and then all is still", await settle(main, laptop), [0, [0, 0]]);
+  // a change not stamped there (a folder's path brought up to date) is not written, though that
+  // computer's own stamp is newer than the copy they agreed on
+  laptop.edit(l => l.map(r => ({ ...r, when: { arrive: [{ id: "1", path: "Inbox (renamed)", type: "INBOX" }] } })), { stamp: false });
+  check("a change not stamped is not written", await settle(main, laptop), [0, [0, 0]]);
+}
+{
+  // a draft dated a week ahead (written by a computer whose clock was wrong) counts as dated now: it
+  // is taken, not replaced as a bad one, and nothing is written over and over
+  const box = box0 = mailbox();
+  const ahead = computer(box, { skew: 7 * DAY }), pc = computer(box);
+  const aheadAt = T + 7 * DAY;
+  ahead.list = [rule("r-aaaa", "Bills")]; ahead.at = aheadAt;
+  await ahead.k.setOn("rules", true);
+  pc.list = [rule("r-bbbb", "Old")]; pc.at = T - DAY;
+  tick(); await pc.k.setOn("rules", true);
+  check("a draft dated a week ahead is taken, and not replaced", [names(pc), box.drafts.length, doc(box)?.sections.rules.at], [["Bills"], 1, aheadAt]);
+  check("then the two write nothing more", await settle(ahead, pc), [0, [0, 0]]);
+  // its own copy, once its clock is set right, is not replaced either
+  const fixed = computer(box);
+  fixed.list = structuredClone(ahead.list); fixed.at = ahead.at; fixed.record = structuredClone(ahead.record);
+  check("nor by the computer that wrote it, once its clock is right", await settle(fixed, pc), [0, [0, 0]]);
+}
+{
+  // more rules than a copy holds: not written (no computer could take it), said once, and no
+  // step writes it again
+  const box = box0 = mailbox();
+  const pc = computer(box);
+  pc.list = Array.from({ length: 501 }, (_, i) => rule(`r-${String(i).padStart(4, "0")}`, `R${i}`));
+  pc.at = T;
+  await pc.k.setOn("rules", true);
+  const said = pc.said.filter(t => /keeps at most 500 rules, and there are 501 here/.test(t)).length;
+  check("more rules than a copy holds are not written, and that is said once", [box.calls.save, said, await settle(pc)], [0, 1, [0, [0]]]);
+}
+{
+  // the provider's session is another account's than the record's (it signed in again by itself):
+  // a step neither reads nor writes that mailbox's drafts
+  const box = box0 = mailbox();
+  const pc = computer(box);
+  pc.list = [rule("r-aaaa", "Bills")]; pc.at = T;
+  let who = "me@y.com";
+  pc.k = create({ ...pc.hooks, who: async () => who });
+  await pc.k.setOn("rules", true);
+  const saves = box.calls.save, finds = box.calls.find;
+  who = "other@y.com"; pc.edit(l => l.map(r => ({ ...r, name: "Bills paid" })));
+  for (let i = 0; i < 3; i++) { tick(); await pc.k.sync(); }
+  check("another account's session is left alone", [box.calls.save - saves, box.calls.find - finds], [0, 0]);
+  who = "me@y.com"; tick(); await pc.k.sync();
+  check("and its own again carries on", [box.calls.save - saves, doc(box)?.sections.rules.data.map(r => r.name)], [1, ["Bills paid"]]);
 }
 
 // ---------- a step that fails midway, a duplicate that cannot be deleted ----------

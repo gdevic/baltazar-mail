@@ -22,7 +22,7 @@ export const FORMAT = "baltazar-mail-kept";
 export const VERSION = 1;
 const NAME = /^[a-z][a-z0-9-]{0,31}$/;
 const TEXT_MAX = 8 * 1024 * 1024;   // a draft's file longer than this is not read
-const AHEAD = 86400e3;              // a copy may say it changed up to a day ahead of this computer's clock
+const AHEAD = 86400e3;              // a copy may say it changed up to a day ahead of this computer's clock, and counts as dated now past that
 
 // A value's JSON with every object's keys in order, so that two copies of a thing compare equal
 // whatever order their keys were written in.
@@ -46,6 +46,8 @@ export const rulesSection = run => ({
   read: () => run.stored(),
   stamp: () => run.stamp(),
   valid: list => Array.isArray(list) && list.length <= MAX.rules && list.every(r => r && typeof r === "object" && !Array.isArray(r) && (r.then == null || Array.isArray(r.then))),
+  // why a list here is not valid: the one way it can be (rulerun keeps any number of rules)
+  why: list => list.length > MAX.rules ? `it keeps at most ${MAX.rules} rules, and there are ${list.length} here` : "",
   print: list => hash(stable(list.map(r => { const { made, changed, v, ...rest } = r; if (mailsOut(r)) delete rest.on; return rest; }))),
   take: (list, at) => run.takeKept(list, at),
   watch: fn => run.watch(fn),
@@ -79,11 +81,13 @@ const and = xs => xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} 
 //   ({ id, csid }; row: the draft saved again, or null for a new one), remove(rows) }, sections,
 //   account(), ready() (this tab does the work: signed in, folders known, the tab that runs the
 //   rules), now(), undoable(entry), said(text, { notice }) (what a step did: notice, a change made
-//   here), failed(e), changed() (the record changed: the switch shown follows) }
+//   here), failed(e), changed() (the record changed: the switch shown follows), who() (the
+//   address of the mailbox the provider works in now; optional) }
 // The record: { account (the one the switches are for), present (kept drafts last found, while
-// something is kept here), sections: { name: { at, print } } (a section is kept here while it
-// has an entry; at and print come with the first step: when its copy here last changed, and that
-// copy's print), draft: { id, csid } (the draft this computer last wrote) }.
+// something is kept here), sections: { name: { at, print, stamp } } (a section is kept here while
+// it has an entry; at, print and stamp come with the first step: when its copy here last changed,
+// that copy's print, and the section's own stamp as that step saw it), draft: { id, csid } (the
+// draft this computer last wrote) }.
 export function create(h) {
   const now = () => h.now ? h.now() : Date.now();
   const blank = () => ({ account: "", present: 0, sections: {} });
@@ -107,15 +111,19 @@ export function create(h) {
   function soon(ms = 2000) { clearTimeout(timer); timer = setTimeout(quietly, ms); }
 
   // A draft's document as this build can use it: a section it knows but whose copy is not one (not
-  // valid, dated more than a day ahead, or one its print cannot read) is left out, and the draft is
-  // marked bad, to be replaced. A newer version's section stays as it is, to be carried on.
+  // valid, or one its print cannot read) is left out, and the draft is marked bad, to be replaced. A
+  // copy dated more than a day ahead of this computer's clock (a clock set wrong, here or where it
+  // was written) counts as dated now: it neither wins every comparison nor is replaced as a bad one
+  // (which the computer that wrote it would write again). A newer version's section stays as it
+  // is, to be carried on.
   function usable(d) {
     if (!d) return null;
     for (const s of h.sections) {
       const c = d.sections[s.name];
       if (!c || c.v > s.v) continue;
-      let ok = c.at <= now() + AHEAD;
-      try { ok = ok && s.valid(c.data) && typeof s.print(c.data) === "string"; } catch { ok = false; }
+      if (c.at > now() + AHEAD) c.at = now();
+      let ok;
+      try { ok = s.valid(c.data) && typeof s.print(c.data) === "string"; } catch { ok = false; }
       if (!ok) { delete d.sections[s.name]; d.bad = true; }
     }
     return d;
@@ -135,6 +143,10 @@ export function create(h) {
     const r0 = await load();
     if (!keeping(r0)) return true;
     if (r0.account !== account()) { await store(blank()); return false; }
+    // the mailbox the provider works in now: a session it renewed by itself may be another account
+    // the browser has signed in to since, whose drafts are not this record's
+    const who = String((await h.who?.().catch(() => "")) || "").toLowerCase();
+    if (who && who !== r0.account) return true;
     const rows = await h.box.find(), live = rows.filter(x => !stuck.has(x.id));
     // the draft this computer wrote is not found: it is written again once, in its place, and then
     // no more until a draft shows, so that a search that cannot see it never fills Drafts
@@ -156,28 +168,38 @@ export function create(h) {
       const mine = r.sections[s.name], t = theirs[s.name];
       if (!mine) continue;      // not kept here: the draft's copy stays as it is
       if (t && t.v > s.v) { once(`v:${s.name}`, `A newer Baltazar Mail keeps ${named([s])} in the mailbox: update this one to keep them in step`); continue; }
-      const local = await s.read(), lp = s.print(local), first = mine.print === undefined;
-      // when the copy here changed: by its own stamp the first time, and after that by the stamp of
-      // a change made since, a change not stamped (not the user's) leaving it as it was
-      const at = first ? await s.stamp() : lp !== mine.print ? Math.max(await s.stamp(), mine.at) : mine.at;
+      const local = await s.read(), lp = s.print(local), first = mine.print === undefined, stamp = await s.stamp();
+      // when the copy here changed: by its own stamp the first time; after that, a change the user
+      // made since the last step (its stamp moved past the one that step saw) is newer than any copy
+      // this computer has recorded, whatever its clock says, and a change not stamped (not the
+      // user's) leaves the time as it was
+      const edited = lp !== mine.print && stamp > (mine.stamp ?? mine.at);
+      const at = first ? stamp : edited ? Math.max(stamp, mine.at + 1) : mine.at;
       seen.set(s.name, lp);
-      if (t && s.print(t.data) === lp) r.sections[s.name] = { at: t.at, print: lp };
+      if (t && s.print(t.data) === lp) r.sections[s.name] = { at: t.at, print: lp, stamp };
       // just switched on, the draft's copy is taken whatever its time
       else if (t && (first || t.at > at)) {
         const entry = await s.take(t.data, t.at);
         if (entry) h.undoable?.({ ...entry, auto: true });
         const p = s.print(await s.read());
         seen.set(s.name, p);
-        r.sections[s.name] = { at: t.at, print: p };
+        r.sections[s.name] = { at: t.at, print: p, stamp: await s.stamp() };
         took.push(s);
       } else if (!t || at > t.at) {
+        r.sections[s.name] = { at, print: lp, stamp };
+        // a copy no computer could read (more rules than a copy holds) is not written: it would be
+        // taken for a bad one, here and on the others, and written again at every step
+        if (!s.valid(local)) { once(`invalid:${s.name}`, `Keep in mailbox does not keep the ${s.label} here: ${s.why?.(local) || `it cannot keep them as they are`}`); continue; }
         out[s.name] = { v: s.v, at, data: local };
-        r.sections[s.name] = { at, print: lp };
         write = true; kept.push(s);
-      } else r.sections[s.name] = { at, print: lp };    // as new as the draft's, not the same: left until one changes
+      } else r.sections[s.name] = { at, print: lp, stamp };    // as new as the draft's, not the same: left until one changes
     }
+    const text = write ? JSON.stringify({ format: FORMAT, version: VERSION, saved: new Date(now()).toISOString(), sections: out }, null, 2) + "\n" : "";
+    // a draft too long to be read back is not written, for the same reason
+    if (text.length > TEXT_MAX) { once("long", `Keep in mailbox does not keep ${named(kept)} here: they are too long for its draft`); write = false; kept.length = 0; }
+    // no draft and nothing to put in one: none is made
+    if (!live.length && !Object.keys(out).length) write = false;
     if (write) {
-      const text = JSON.stringify({ format: FORMAT, version: VERSION, saved: new Date(now()).toISOString(), sections: out }, null, 2) + "\n";
       const labels = h.sections.filter(s => out[s.name]).map(s => s.label);
       const saved = await h.box.save(text, live[0] || r0.draft || null, `Baltazar Mail keeps ${and(labels) || "settings"} in this draft, so that your other computers take them up. Please do not send it or delete it. To stop keeping them, uncheck Keep in mailbox in Baltazar Mail on each computer, and then delete this draft.`);
       docs.set(saved.id, usable(parse(text)));

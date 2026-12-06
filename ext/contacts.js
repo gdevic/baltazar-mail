@@ -108,7 +108,7 @@ function tidyNames(e) {
   if (e.given !== undefined) { const g = nameFor(e.given, e.email); if (g) e.given = g; else delete e.given; }
   for (const s of Object.keys(e.nameBy || {})) {
     const m = {};
-    for (const [n, c] of Object.entries(e.nameBy[s] || {})) { const k = nameFor(n, e.email); if (k) m[k] = (m[k] || 0) + c; }
+    for (const [n, c] of Object.entries(e.nameBy[s] || {})) { const k = nameFor(n, e.email); if (k) m[k] = seenTimes(m, k) + (Number(c) > 0 ? Number(c) : 1); }
     e.nameBy[s] = m;
   }
   e.name = e.nameBy || e.given ? bestName(e) : nameFor(e.name, e.email);
@@ -179,11 +179,14 @@ export const isHidden = e => e.hidden ?? (!e.lastSent && guessed(e));
 // entry a name of their own (given), which is shown before any of them.
 const SOURCES = ["mine", "self", "others"];
 const NAMES_KEPT = 8;
+// How often a source gave a name: its own count only, so that a name such as "constructor" is not
+// read as what every object has.
+const seenTimes = (m, n) => Object.hasOwn(m, n) ? Number(m[n]) || 0 : 0;
 export function noteName(e, raw, source) {
   const n = nameFor(raw, e.email);
   if (!n) return;
   const m = ((e.nameBy ||= {})[source] ||= {});
-  m[n] = (m[n] || 0) + 1;
+  m[n] = seenTimes(m, n) + 1;
   const keys = Object.keys(m);
   if (keys.length > NAMES_KEPT) delete m[keys.reduce((lo, k) => m[k] < m[lo] ? k : lo)];
 }
@@ -294,13 +297,14 @@ async function scanFolder(folderId, inSent, full, progress, pace, skip = null, s
   const newestSeen = prev?.newest || 0;
   let offset = resume?.offset || 0, newest = resume?.newest || newestSeen, seen = resume?.seen || 0, done = false;
   const pending = new Map(), now = Date.now() / 1000;
+  let halted = false;
   while (!done) {
     await pace?.();
-    if (full && (stopped?.() || await getMeta("stopped"))) break;
+    if (full && (stopped?.() || await getMeta("stopped"))) { halted = true; break; }
     // background: a provider with a request quota (Gmail) paces the scan to leave room for browsing
     let r;
     try { r = await (folderId === EVERYWHERE ? api.listAll(page, offset, { background: true, exclude: [...(skip || [])], signal }) : api.list(folderId, page, offset, { background: true, signal })); }
-    catch (e) { if (full && stopped?.()) break; throw e; }
+    catch (e) { if (full && stopped?.()) { halted = true; break; } throw e; }
     for (const m of r.messages) {
       const step = scanStep(Number(m.headers?.date) || 0, newest, { full, newestSeen, now });
       if (step.stop) { done = true; break; }
@@ -316,7 +320,9 @@ async function scanFolder(folderId, inSent, full, progress, pace, skip = null, s
     if (!done && api.LIMITS.scanGap) await new Promise(ok => setTimeout(ok, api.LIMITS.scanGap));
   }
   await flush(pending);
-  await setMeta(metaKey, { newest, at: Date.now() });
+  // a scan the stop ended leaves the folder's bookmark to stopBuild, which takes it from where the
+  // scan had come (a bookmark of 0 would have the next refresh read the whole folder)
+  if (!halted) await setMeta(metaKey, { newest, at: Date.now() });
   return { recorded: seen - (resume?.seen || 0), read: offset };
 }
 
@@ -370,15 +376,19 @@ async function syncNow({ inbox, sent, drafts, totals = {}, full = false, progres
 // did not (see planImport).
 export async function stopBuild({ inbox, sent } = {}) {
   if (await getMeta("built")) return;
-  const now = Math.floor(Date.now() / 1000);
+  const now = Math.floor(Date.now() / 1000), at = Date.now(), marks = [];
   for (const id of new Set([sent, inbox].filter(Boolean))) {
     if (await getMeta(`scan:${id}`)) continue;
-    const fill = await getMeta(`fill:${id}`);
-    await setMeta(`scan:${id}`, { newest: fill?.newest || now, at: Date.now() });
+    marks.push({ key: `scan:${id}`, value: { newest: (await getMeta(`fill:${id}`))?.newest || now, at } });
   }
-  await dropMeta("filling", ...[sent, inbox, EVERYWHERE].filter(Boolean).map(id => `fill:${id}`));
-  await setMeta("stopped", Date.now());
-  await setMeta("built", Date.now());
+  // in one transaction: a tab closed meanwhile leaves the build as it was or stopped, never a book
+  // neither built nor being built (which the next sync would empty and build again)
+  await tx(META, "readwrite", s => {
+    for (const m of marks) s.put(m);
+    for (const k of ["filling", ...[sent, inbox, EVERYWHERE].filter(Boolean).map(id => `fill:${id}`)]) s.delete(k);
+    s.put({ key: "stopped", value: at });
+    s.put({ key: "built", value: at });
+  });
   changed();
 }
 // Whether the book's first build was stopped (and no Rebuild has run since).
@@ -549,9 +559,12 @@ export async function rebuild() {
 // file names ({ email, name, pinned, hidden, named, wrote, last }, see contactsfile.js).
 // A line with a date (wrote or last) is one Export wrote from a book, and brings what the mail
 // taught that book: the dates, which go where they are later than the book's, and its name, as a
-// name the mail gave (the user's own where the line says named), so that the contact is one a build
-// would have learned, not one the user added; replacing, a name the line does not say is the
-// user's own is not theirs here either. A line without one is read as follows.
+// name the mail gave where the book knows none (the user's own, whatever the book says, where the
+// line says named), so that the contact is one a build would have learned, not one the user added;
+// replacing, a name the line does not say is the user's own is not theirs here either. Export
+// writes hidden for every hidden contact, so such a line without it says the contact is shown (the
+// book there may have shown it for what the file does not carry: mail copied to it, or the user
+// showing it), merging too. A line without a date is read as follows.
 // Merging takes what the file says and leaves the rest: a name that is not the one shown becomes
 // the user's own name for the contact, the word pinned pins it and hidden hides it, and an address
 // the book lacks is added.
@@ -582,7 +595,7 @@ export function planImport(rows, entries, { replace = false, now = Math.floor(Da
     if (dated) {
       e.last = Math.max(e.last || 0, x.last || 0, x.wrote || 0); e.lastSent = Math.max(e.lastSent || 0, x.wrote || 0);
       const learned = bestName({ ...e, given: "" });
-      if (x.named) { if (x.name && x.name !== learned) e.given = x.name; }
+      if (x.named) { if (x.name) e.given = x.name; }
       else { if (x.name && !learned) noteName(e, x.name, x.wrote ? "mine" : "self"); if (replace) delete e.given; }
     }
     // a given name the file shows unchanged stays the user's, though the mail now says the same
@@ -595,6 +608,7 @@ export function planImport(rows, entries, { replace = false, now = Math.floor(Da
     if (x.hidden) { set(true); delete e.pinned; }
     else if (x.pinned) { set(false); if (pinAt.has(x.email)) e.pinned = pinAt.get(x.email); }
     else if (replace) { set(false); delete e.pinned; }
+    else if (dated) set(false);
     e.name = bestName(e);
     const a = { name: e.name, pinned: !!e.pinned, hidden: isHidden(e) }, b = was && { name: bestName(was), pinned: !!was.pinned, hidden: isHidden(was) };
     if (!was) counts[stored ? "restored" : "added"]++;

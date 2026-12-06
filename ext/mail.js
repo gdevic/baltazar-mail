@@ -3749,6 +3749,7 @@ async function untilIdle() {
   for (;;) {
     if (contactsStopping) return;
     const after = (await chrome.storage.local.get(CONTACTS_AFTER))[CONTACTS_AFTER] || 0;
+    if (contactsStopping) return;     // a Stop made during the read woke nothing yet
     const wait = contacts.paceWait({ now: Date.now(), after, lastInput, idle: api.LIMITS.scanIdle, hidden: document.hidden });
     if (!wait) return;
     await new Promise(ok => { const t = setTimeout(ok, Math.min(wait, 30e3) + 50); wakeContacts = () => { clearTimeout(t); ok(); }; });
@@ -4020,6 +4021,7 @@ const keeper = kept.create({
   box: keptbox.create({ drafts: () => folderByType("DRAFT")?.id ?? null }),
   sections: [kept.rulesSection(rulerun)],
   account: () => $("account").textContent,
+  who: async () => (await api.bootstrap()).email,
   ready: () => state.signedIn && state.folders.length > 0 && rulerun.holds() && !!folderByType("DRAFT"),
   undoable: pushUndo,
   said: (text, { notice = false } = {}) => notice ? notify(text.replace(/^./, c => c.toUpperCase()), { info: true, key: "kept" }) : statusQuietly(text),
