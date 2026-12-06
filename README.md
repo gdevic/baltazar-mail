@@ -1,11 +1,20 @@
 # Baltazar Mail
 
+[![Release](https://img.shields.io/github/v/release/gdevic/baltazar-mail)](https://github.com/gdevic/baltazar-mail/releases)
+[![Chrome Web Store](https://img.shields.io/chrome-web-store/v/kkphbfhheikioedcgnjmeldabekdcnib?label=Chrome%20Web%20Store)](https://chromewebstore.google.com/detail/baltazar-mail/kkphbfhheikioedcgnjmeldabekdcnib)
+[![Edge Add-ons](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmicrosoftedge.microsoft.com%2Faddons%2Fgetproductdetailsbycrxid%2Ffmfafokapbejponlbknighiecagfcnai&query=%24.version&prefix=v&label=Edge%20Add-ons&color=ea7233)](https://microsoftedge.microsoft.com/addons/detail/baltazar-mail/fmfafokapbejponlbknighiecagfcnai)
+[![Tests](https://github.com/gdevic/baltazar-mail/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/gdevic/baltazar-mail/actions/workflows/tests.yml)
+[![CodeQL](https://github.com/gdevic/baltazar-mail/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/gdevic/baltazar-mail/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 A fast, ad-free mail client for Yahoo Mail™ and Gmail™, as an extension for Chrome, Edge and other Chromium browsers. It comes in two editions, which can be installed side by side:
 
 - **Baltazar Mail**, for Yahoo™, uses the Yahoo sign-in already in your browser. There is nothing to set up.
 - **Baltazar Mail for Gmail** signs in with your Google™ account. Its sign-in page guides you through a one-time setup of about two minutes.
 
 No server, no analytics, no ads: your mail goes only between your browser and your mail service.
+
+Home page: [baltazarstudios.com/baltazar-mail](https://baltazarstudios.com/baltazar-mail/)
 
 ![Baltazar Mail in the light theme: folders, two of them dotted for new mail, message list and preview, with photo attachments listed under the message](docs/screenshots/light.png)
 
