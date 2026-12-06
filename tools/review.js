@@ -1076,11 +1076,32 @@ scenario("Contacts are exported to a text file, and a file is merged into them o
   const pick = async (act, name, body) => { const item = await menu(act); const [fc] = await Promise.all([page.waitForEvent("filechooser"), item.click()]); await fc.setFiles({ name, mimeType: "text/plain", buffer: Buffer.from(body, "utf8") }); };
   const said = re => page.waitForFunction(s => new RegExp(s).test(document.getElementById("st-msg").textContent), re.source, { timeout: 5000 }).catch(() => {});
   await page.waitForFunction(() => /^Contacts:/.test(document.getElementById("st-msg").textContent), null, { timeout: 15000 }).catch(() => {});   // the build has finished
+  // stored rows as a broken header and mail programs' names left them: the book drops the row whose
+  // address is not one and cleans the names of the other as it loads
+  r.planted = await page.evaluate(async () => {
+    const open = () => new Promise((ok, no) => { const q = indexedDB.open("baltazar-mail"); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+    let db = await open();
+    await new Promise((ok, no) => {
+      const t = db.transaction("contacts", "readwrite"), s = t.objectStore("contacts");
+      s.put({ email: ",\t<pavani@x.com>", name: "'Kalika'\" <k@x.com>,\t\"Alex", nameBy: { others: { x: 1 } }, last: 1548359101, lastSent: 0 });
+      s.put({ email: "q@x.com", name: "q@x.com", nameBy: { mine: { "q@x.com": 3 }, self: { "'Q Person'": 2 } }, last: 1548359101, lastSent: 0 });
+      t.oncomplete = ok; t.onerror = () => no(t.error);
+    });
+    db.close();
+    const bc = new BroadcastChannel("baltazar-contacts"); bc.postMessage("changed"); bc.close();
+    await new Promise(ok => setTimeout(ok, 100));
+    const all = await (await import("./contacts.js")).all();
+    db = await open();
+    const stored = await new Promise(ok => { const g = db.transaction("contacts").objectStore("contacts").getAll(); g.onsuccess = () => ok(g.result); });
+    db.close();
+    return { shown: all.filter(x => x.email === "q@x.com" || x.email.includes("pavani")).map(x => [x.email, x.name]), stored: stored.filter(x => x.email === "q@x.com" || x.email.includes("pavani")).map(x => [x.email, x.name, x.nameBy]) };
+  });
   // Export writes a contact a line, in a file named for the day
   r.items = (await page.locator("#contacts-link").click({ button: "right" }), await page.locator("#ctx [data-act]").allTextContents());
   const [dl] = await Promise.all([page.waitForEvent("download"), page.locator('#ctx [data-act="export"]').click()]);
   const file = require("fs").readFileSync(await dl.path(), "utf8");
-  r.exported = { name: dl.suggestedFilename(), status: await text("#st-msg"), head: file.split(/\r?\n/)[0], people: /\n# People\r?\nOther <o@x\.com>( [a-z]+ \d{4}-\d\d-\d\d)+\r?\n/.test(file), others: (file.match(/^Sender \d <s\d@x\.com>( [a-z]+ \d{4}-\d\d-\d\d)*$/gm) || []).length };
+  r.exported = { name: dl.suggestedFilename(), status: await text("#st-msg"), head: file.split(/\r?\n/)[0], people: /\n# People\r?\n"Other" <o@x\.com>( [a-z]+ \d{4}-\d\d-\d\d)+\r?\n/.test(file), others: (file.match(/^"Sender \d" <s\d@x\.com>( [a-z]+ \d{4}-\d\d-\d\d)*$/gm) || []).length,
+    q: /\n"Q Person" <q@x\.com> last 2019-01-24\r?\n/.test(file), broken: /pavani/.test(file) };
   const before = await book();
   // merging: a name, a new address pinned, a hide, and a line that is not a contact, which is said and skipped
   await pick("merge", "mine.txt", "Sender One <s1@x.com>\nnew.person@y.example pinned\nSender 2 <s2@x.com> hidden\nthis line is wrong\n");
@@ -1092,7 +1113,7 @@ scenario("Contacts are exported to a text file, and a file is merged into them o
   // replacing with the exported file less one line takes that contact out, once asked; undo brings it back
   let asked = "";
   page.once("dialog", d => { asked = d.message(); d.accept(); });
-  await pick("replace", "list.txt", file.replace(/^Sender 8 <s8@x\.com>[^\r\n]*\r?\n/m, ""));
+  await pick("replace", "list.txt", file.replace(/^"Sender 8" <s8@x\.com>[^\r\n]*\r?\n/m, ""));
   await said(/^replaced Contacts with list\.txt/);
   r.replaced = { asked, status: await text("#st-msg"), s8: (await book())["s8@x.com"] || null, count: Object.keys(await book()).length };
   await page.locator("#list").focus(); await page.keyboard.press("z");
@@ -1103,10 +1124,12 @@ scenario("Contacts are exported to a text file, and a file is merged into them o
   await page.waitForFunction(() => /^Contacts were not replaced/.test(document.getElementById("notice-text").textContent), null, { timeout: 5000 }).catch(() => {});
   r.refused = { notice: await text("#notice-text"), same: JSON.stringify(await book()) === JSON.stringify(before) };
   expect(r.items.join("|") === "Export...|Import and merge...|Import and replace..." && /^baltazar-contacts-\d{4}-\d\d-\d\d\.txt$/.test(r.exported.name) && r.exported.status === `exported ${Object.keys(before).length} contacts to ${r.exported.name}` &&
-    /^# Baltazar Mail contacts of me@yahoo\.com, \d{4}-\d\d-\d\d$/.test(r.exported.head) && r.exported.people && r.exported.others === 8, "the Contacts row's menu exports every contact, a line each: " + JSON.stringify([r.items, r.exported]));
+    /^# Baltazar Mail contacts, version 1, of me@yahoo\.com, \d{4}-\d\d-\d\d$/.test(r.exported.head) && r.exported.people && r.exported.others === 8 && r.exported.q && !r.exported.broken, "the Contacts row's menu exports every contact, a line each, every name in quotes: " + JSON.stringify([r.items, r.exported]));
+  expect(JSON.stringify(r.planted) === JSON.stringify({ shown: [["q@x.com", "Q Person"]], stored: [["q@x.com", "Q Person", { mine: {}, self: { "Q Person": 2 } }]] }),
+    "the book drops a stored row whose address is not one, and cleans stored names, as it loads: " + JSON.stringify(r.planted));
   expect(/^Merged mine\.txt: 1 added, 1 renamed, 1 hidden\. 1 line could not be read: line 4, /.test(r.merged.status) && r.merged.undo === "Undo: merge mine.txt (z)" && r.merged.book["s1@x.com"] === "Sender One/others" && r.merged.book["new.person@y.example"] === "people/pinned/added" && r.merged.book["s2@x.com"] === "Sender 2/hidden" && r.merged.book["s3@x.com"] === before["s3@x.com"] && r.unmerged,
     "merging takes what the file says, says what it could not read, and is one undo: " + JSON.stringify([r.merged, r.unmerged]));
-  expect(/^Replace Contacts with the 8 contacts in list\.txt\?/.test(r.replaced.asked) && r.replaced.status === "replaced Contacts with list.txt: 1 removed" && r.replaced.s8 === null && r.replaced.count === Object.keys(before).length - 1 && r.unreplaced,
+  expect(/^Replace Contacts with the 9 contacts in list\.txt\?/.test(r.replaced.asked) && r.replaced.status === "replaced Contacts with list.txt: 1 removed" && r.replaced.s8 === null && r.replaced.count === Object.keys(before).length - 1 && r.unreplaced,
     "replacing asks first, takes out who is not in the file, and is one undo: " + JSON.stringify([r.replaced, r.unreplaced]));
   expect(/^Contacts were not replaced/.test(r.refused.notice) && /line 2/.test(r.refused.notice) && r.refused.same, "a file with a line that cannot be read replaces nothing: " + JSON.stringify(r.refused));
 }, { settings: { pollSec: 600 } });

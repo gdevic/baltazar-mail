@@ -1,5 +1,5 @@
 import * as api from "./api.js";
-import { nameLine } from "./contactsfile.js";
+import { nameFor, isAddress } from "./contactsfile.js";
 
 // Address book built from the headers of the user's own mail (every folder but Spam, Trash and
 // Drafts when the book is first built, Inbox and Sent from then on), kept in IndexedDB. It feeds
@@ -86,12 +86,33 @@ const updateRows = (emails, mutate) => openDb().then(d => new Promise((ok, no) =
   t.onerror = () => no(t.error);
 }));
 
+// The book is tidied as it loads, in the transaction that reads it, to what it takes in from mail
+// (see record and noteName): a row whose address is not one address, which can be neither suggested
+// nor written to the contacts file and read back, is dropped, and names are kept as nameFor gives
+// them.
 async function loadAll() {
   channel();
   if (cache) return cache;
-  const rows = await tx(STORE, "readonly", s => s.getAll());
-  cache = new Map((rows || []).map(r => [r.email, r]));
+  const rows = (await tx(STORE, "readwrite", s => {
+    const r = s.getAll();
+    r.onsuccess = () => { for (const e of r.result) if (!isAddress(e.email)) s.delete(e.email); else if (tidyNames(e)) s.put(e); };
+    return r;
+  })) || [];
+  cache = new Map(rows.filter(r => isAddress(r.email)).map(r => [r.email, r]));
   return cache;
+}
+// An entry's names (the user's own, the ones the mail gave and the one shown) as nameFor gives them;
+// says whether any changed.
+function tidyNames(e) {
+  const was = JSON.stringify([e.name, e.given, e.nameBy]);
+  if (e.given !== undefined) { const g = nameFor(e.given, e.email); if (g) e.given = g; else delete e.given; }
+  for (const s of Object.keys(e.nameBy || {})) {
+    const m = {};
+    for (const [n, c] of Object.entries(e.nameBy[s] || {})) { const k = nameFor(n, e.email); if (k) m[k] = (m[k] || 0) + c; }
+    e.nameBy[s] = m;
+  }
+  e.name = e.nameBy || e.given ? bestName(e) : nameFor(e.name, e.email);
+  return JSON.stringify([e.name, e.given, e.nameBy]) !== was;
 }
 
 export function setOwnAddresses(list) { own = new Set(list.map(e => e.toLowerCase())); }
@@ -159,7 +180,7 @@ export const isHidden = e => e.hidden ?? (!e.lastSent && guessed(e));
 const SOURCES = ["mine", "self", "others"];
 const NAMES_KEPT = 8;
 export function noteName(e, raw, source) {
-  const n = nameLine(raw);
+  const n = nameFor(raw, e.email);
   if (!n) return;
   const m = ((e.nameBy ||= {})[source] ||= {});
   m[n] = (m[n] || 0) + 1;
@@ -184,12 +205,14 @@ const isOwn = m => own.has((m.headers?.from?.[0]?.email || "").trim().toLowerCas
 // Record one message's addresses into pending (address -> what this scan adds). A message the user
 // wrote (inSent: it was read from Sent; otherwise its From says so) tells whom the user wrote to;
 // any other tells who wrote, and who else was named. An address in a Cc or Bcc is marked copied.
+// Only an address that is one is taken (isAddress): a mail service's reading of a broken header
+// can give a name and an address run together with other recipients.
 export function record(m, pending, inSent = false) {
   const h = m.headers || {}, when = Number(h.date) || 0, mine = inSent || isOwn(m);
   const lists = mine ? [h.to, h.cc, h.bcc] : [h.from, h.to, h.cc];
   for (const list of lists) for (const a of list || []) {
     const email = (a.email || "").trim().toLowerCase();
-    if (!email || !email.includes("@") || own.has(email)) continue;
+    if (!isAddress(email) || own.has(email)) continue;
     const e = pending.get(email) || { email, nameBy: {}, last: 0, lastSent: 0, copied: false };
     noteName(e, a.name, mine ? "mine" : list === h.from ? "self" : "others");
     if (mine) e.lastSent = Math.max(e.lastSent, when);
@@ -453,7 +476,7 @@ export async function pinMany(emails, pinned = true) {
 }
 // The user's own name for an entry; "" takes it back, and the name the mail gives shows again.
 export async function rename(email, name) {
-  const given = nameLine(name);
+  const given = nameFor(name, email);
   await setFlags([email], e => { if (given) e.given = given; else delete e.given; e.name = bestName(e); });
 }
 // Contacts deleted: out of every list, and kept out whatever mail names them later, until a

@@ -405,7 +405,7 @@ check("a search's rule watches the folder it was made in", R.fromSearch("from:al
   const text = R.fileText(list, { account: "me@x.com", provider: "yahoo", now: 0 }), read = R.parseFile("﻿" + text);
   check("the file reads back", [read.rules, read.account, read.provider, read.errors], [list, "me@x.com", "yahoo", []]);
   check("not a rules file", [R.parseFile("x").fatal, R.parseFile('{"format":"other"}').fatal, R.parseFile(text.replace('"version": 1', '"version": 2')).fatal, R.parseFile('{"format":"baltazar-mail-rules","version":1}').fatal],
-    ["it is not a rules file (it does not read as JSON)", "it is not a Baltazar Mail rules file", "it was made by a newer Baltazar Mail", "it holds no rules"]);
+    ["it is not a rules file (it does not read as JSON)", "it is not a Baltazar Mail rules file", "it was made by a newer Baltazar Mail; update the extension to import it", "it holds no rules"]);
   check("entries that are not rules", R.parseFile(JSON.stringify({ format: R.FORMAT, version: 1, rules: [{}, 3, null] })).errors.map(e => e.text), ["entry 2 is not a rule", "entry 3 is not a rule"]);
   const C = norm({ id: "r-cccc", name: "C", then: [{ do: "spam" }] }).rule, B2 = { ...list[1], name: "B2", changed: 5 }, A2 = { ...list[0], changed: 9 };
   const m = R.merge(list, [C, B2, A2]);

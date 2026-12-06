@@ -3864,7 +3864,8 @@ async function exportContacts() {
     const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" })), download: name });
     document.body.appendChild(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-    status(`exported ${rows.length.toLocaleString()} contact${rows.length === 1 ? "" : "s"} to ${name}`);
+    const n = contactsFile.parse(text).entries.length, out = rows.length - n;
+    status(`exported ${n.toLocaleString()} contact${n === 1 ? "" : "s"} to ${name}${out > 0 ? `; ${out.toLocaleString()} could not be written` : ""}`);
   } catch (e) { handleError(e, "export"); }
 }
 function importContacts(replace) {
@@ -3874,7 +3875,8 @@ function importContacts(replace) {
     const named = noBidi(file.name);
     try {
       if (file.size > IMPORT_MAX) { notify(`${named} is too large to be a list of contacts.`, { info: true }); return; }
-      const { entries, errors } = contactsFile.parse(await file.text());
+      const { entries, errors, fatal } = contactsFile.parse(await file.text());
+      if (fatal) { notify(`${named} was not imported: ${fatal}.`, { info: true }); return; }
       const unread = errors.length ? `${plural(errors.length, "line")} could not be read: ${errors.slice(0, 3).map(x => `line ${x.line}, ${x.why}`).join("; ")}${errors.length > 3 ? `; and ${errors.length - 3} more` : ""}.` : "";
       if (!entries.length) { notify(`No contacts were found in ${named}. ${unread}`.trim(), { info: true }); return; }
       if (replace && errors.length) { notify(`Contacts were not replaced, since a line that cannot be read would take its contact out: in ${named}, ${unread}`, { info: true }); return; }

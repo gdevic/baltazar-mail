@@ -1065,14 +1065,16 @@ export function fileText(list, { account = "", provider = "", now = Date.now() }
   return JSON.stringify({ format: FORMAT, version: VERSION, exported: new Date(now).toISOString(), account, provider, rules: list }, null, 2) + "\n";
 }
 // A rules file read: { rules (as written, each still to be normalized), account, provider } or
-// { fatal } with the reason it is not one. errors: entries that are not rules at all.
+// { fatal } with the reason it is not one. errors: entries that are not rules at all. Every version
+// from 1 to VERSION is read; a file of a newer version is not, and the user is asked to update the
+// extension.
 export function parseFile(text) {
   let data;
   try { data = JSON.parse(String(text ?? "").replace(/^\uFEFF/, "")); } catch { return { fatal: "it is not a rules file (it does not read as JSON)" }; }
   if (!data || typeof data !== "object" || data.format !== FORMAT) return { fatal: "it is not a Baltazar Mail rules file" };
   const version = Number(data.version);
   if (!Number.isInteger(version) || version < 1) return { fatal: "it does not say which version of the rules file it is" };
-  if (version > VERSION) return { fatal: "it was made by a newer Baltazar Mail" };
+  if (version > VERSION) return { fatal: "it was made by a newer Baltazar Mail; update the extension to import it" };
   if (!Array.isArray(data.rules)) return { fatal: "it holds no rules" };
   const rules = [], errors = [];
   data.rules.slice(0, MAX.rules).forEach((r, i) => { if (r && typeof r === "object" && !Array.isArray(r)) rules.push(r); else errors.push({ at: i + 1, text: `entry ${i + 1} is not a rule` }); });

@@ -118,6 +118,11 @@ for (const [e, want] of cases) if (isHidden(e) !== want) { fail++; console.log("
   const sent = new Map();
   record({ headers: { date: "1700000900", from: [who("alias@elsewhere.example")], to: [who("pat@x.example")], bcc: [who("quiet@x.example")] } }, sent, true);
   check(sent.size === 2 && sent.get("pat@x.example").lastSent === 1700000900 && sent.get("quiet@x.example").copied && !sent.has("alias@elsewhere.example"), "whatever is read from Sent is the user's, whichever address it was sent from: " + JSON.stringify([...sent.values()]));
+  // Yahoo's reading of a broken Cc header (seen on a real message): one recipient's name and
+  // address run together with the next one's. Only the recipient that is one address is recorded.
+  const broken = new Map();
+  record({ headers: { date: "1548359101", from: [who("alex@x.example", "Alex")], cc: [who(",\t<pavanipathirana@gmail.com>", "'Kalika Grana'\" <kalika_grana@yahoo.com>,\t\"Alex Grana"), who("pavanipathirana@gmail.com")] } }, broken);
+  check(broken.size === 2 && broken.has("alex@x.example") && broken.has("pavanipathirana@gmail.com") && [...broken.keys()].every(file.isAddress), "a recipient whose address is not one address is not recorded: " + JSON.stringify([...broken.keys()]));
   setOwnAddresses([]);
 }
 // An address named for a role is a machine's wherever it is seen; only the guess from the domain
@@ -140,15 +145,15 @@ for (const [e, want] of cases) if (isHidden(e) !== want) { fail++; console.log("
     { name: "Kos, Ana", email: "ana.kos@x.example", pinned: 10, hidden: false, lastSent: 0 },
     { name: "Robin Hale", email: "robin.hale@x.example", pinned: 0, hidden: false, lastSent: 1794000000 },
     { name: "", email: "ana@mac.example", pinned: 0, hidden: false, lastSent: 0 },
-    { name: '#1 "Deals" <now>', email: "deals@shop.example", pinned: 0, hidden: true, lastSent: 0 },
+    { name: '#1 "Deals" \\now', email: "deals@shop.example", pinned: 0, hidden: true, lastSent: 0 },
   ];
   const text = file.format(rows, { account: "me@yahoo.com", date: "2026-11-20" });
   const body = text.split("\n").filter(l => l && !l.startsWith("# ")).join("|");
-  check(text.startsWith("# Baltazar Mail contacts of me@yahoo.com, 2026-11-20\n") && text.endsWith("\n") && ["# Pinned", "# People", "# Others", "# Hidden"].every(h => text.includes(`\n\n${h}\n`)), "the file starts with what it is and how it is written, and heads each group: " + JSON.stringify(text.slice(0, 80)));
-  check(body === '"Kos, Ana" <ana.kos@x.example> pinned|Maya Chen <maya.chen@x.example> pinned wrote 2026-10-26|Robin Hale <robin.hale@x.example> wrote 2026-11-06|ana@mac.example|"#1 \\"Deals\\" <now>" <deals@shop.example> hidden', "a contact a line, quoted only where the name needs it: " + body);
-  check(file.format([{ name: "Two\nLines\tHere", email: "two@x.example", pinned: 0, hidden: false, lastSent: 0 }]).includes("\nTwo Lines Here <two@x.example>\n"), "a name is written on one line, whatever line breaks it has");
+  check(text.startsWith("# Baltazar Mail contacts, version 1, of me@yahoo.com, 2026-11-20\n") && text.endsWith("\n") && ["# Pinned", "# People", "# Others", "# Hidden"].every(h => text.includes(`\n\n${h}\n`)), "the file starts with what it is, its version and how it is written, and heads each group: " + JSON.stringify(text.slice(0, 80)));
+  check(body === `"Kos, Ana" <ana.kos@x.example> pinned|"Maya Chen" <maya.chen@x.example> pinned wrote 2026-10-26|"Robin Hale" <robin.hale@x.example> wrote 2026-11-06|ana@mac.example|"#1 'Deals' now" <deals@shop.example> hidden`, "a contact a line, every name in double quotes, a double quote in it written as a single one and a backslash left out: " + body);
+  check(file.format([{ name: "Two\nLines\tHere", email: "two@x.example", pinned: 0, hidden: false, lastSent: 0 }]).includes('\n"Two Lines Here" <two@x.example>\n'), "a name is written on one line, whatever line breaks it has");
   const back = file.parse(file.format(rows, { eol: "\r\n" }));
-  check(!back.errors.length && JSON.stringify(back.entries.map(e => [e.name, e.email, e.pinned, e.hidden])) === JSON.stringify([rows[1], rows[0], rows[2], rows[3], rows[4]].map(r => [r.name, r.email, !!r.pinned, r.hidden])), "what is written is read back the same, with either line ending: " + JSON.stringify(back));
+  check(!back.errors.length && back.version === 1 && JSON.stringify(back.entries.map(e => [e.name, e.email, e.pinned, e.hidden])) === JSON.stringify([rows[1], rows[0], rows[2], rows[3], rows[4]].map(r => [file.nameFor(r.name, r.email), r.email, !!r.pinned, r.hidden])), "what is written is read back the same, with either line ending: " + JSON.stringify(back));
   const odd = file.parse("\uFEFFAna <A@B.example> Pinned\nBob b@c.example\n<c@d.example>\nx@y.example pined\nq@r.example pinned hidden\n# a note\n\nAna Two <a@b.example>\na@x.example, b@x.example\nEve <not an address>\n");
   check(JSON.stringify(odd.entries.map(e => [e.email, e.name, e.pinned, e.line])) === '[["c@d.example","",false,3],["a@b.example","Ana Two",false,8]]', "an address is read without regard to case, once, as its last line has it: " + JSON.stringify(odd.entries));
   check(JSON.stringify(odd.errors.map(e => e.line)) === "[2,4,5,9,10]" && /is not pinned, hidden, named, wrote or last$/.test(odd.errors[1].why) && odd.errors[2].why === "pinned and hidden at once" && /several addresses/.test(odd.errors[3].why), "the lines that are not a contact are told apart, with the reason: " + JSON.stringify(odd.errors));
@@ -208,7 +213,7 @@ for (const [e, want] of cases) if (isHidden(e) !== want) { fail++; console.log("
   ].map(e => [e.email, e]));
   const rows = [...book.values()].map(e => ({ name: e.name, email: e.email, pinned: e.pinned || 0, hidden: isHidden(e), given: e.given || "", last: e.last, lastSent: e.lastSent }));
   const text = file.format(rows);
-  check(text.includes("\nMaya Chen <maya@x.example> pinned wrote 2026-11-03 last 2026-12-01\n") && text.includes("\nRob <robin@x.example> named last 2026-10-10\n") && text.includes("\nShop <news@shop.example> hidden last 2026-12-02\n"),
+  check(text.includes('\n"Maya Chen" <maya@x.example> pinned wrote 2026-11-03 last 2026-12-01\n') && text.includes('\n"Rob" <robin@x.example> named last 2026-10-10\n') && text.includes('\n"Shop" <news@shop.example> hidden last 2026-12-02\n'),
     "a line says the day the user last wrote to the contact and the day of the last mail with it, in UTC, and named for a name of the user's own: " + JSON.stringify(text));
   const read = file.parse(text).entries;
   check(JSON.stringify(read.map(e => [e.email, e.named, e.wrote, e.last])) === JSON.stringify([["maya@x.example", false, D("2026-11-03"), D("2026-12-01")], ["robin@x.example", true, 0, D("2026-10-10")], ["news@shop.example", false, 0, D("2026-12-02")]]),
@@ -246,16 +251,70 @@ for (const [e, want] of cases) if (isHidden(e) !== want) { fail++; console.log("
   const added = planImport(book(), [x("n1@x.example", "pinned"), x("n2@x.example", "pinned"), x("n3@x.example", "pinned")], { now: 1000 }).put.map(e => e.pinned);
   check(JSON.stringify(added) === "[998,999,1000]", "the pins an import gives are in its order, the last of them now: " + JSON.stringify(added));
 }
-// A line written as a To field is several addresses, refused, while a name that is an address is one.
+// A line written as a To field is several addresses, refused, while a name that is an address is
+// one contact (with no name when it repeats the address, and none when it holds an angle bracket).
 {
-  const several = ["Ana Kos <ana@x.example>, Bob Ban <bob@x.example>", "<ana@x.example>; <bob@x.example>", "ana@x.example, Bob <bob@x.example>"].map(t => file.parse(t).errors[0]?.why);
-  check(several.every(w => w === "several addresses: a line is one contact"), "several addresses on a line are refused: " + JSON.stringify(several));
-  const one = file.parse('john@x.example <john@x.example>\n"Kos, Ana <ana@x.example>" <ana@x.example>\nSmith, John <js@x.example>\n');
-  check(!one.errors.length && one.entries.map(e => e.name).join("|") === "john@x.example|Kos, Ana <ana@x.example>|Smith, John", "a name that is an address, or quoted, is one contact: " + JSON.stringify(one));
+  const several = ["Ana Kos <ana@x.example>, Bob Ban <bob@x.example>", "<ana@x.example>; <bob@x.example>", "ana@x.example, Bob <bob@x.example>", '"Ana Kos" <ana@x.example>, "Bob Ban" <bob@x.example>'].map(t => file.parse(t).errors[0]?.why);
+  check(several.every(w => w === "several addresses: a line is one contact"), "several addresses on a line are refused, quoted names or not: " + JSON.stringify(several));
+  const one = file.parse('john@x.example <john@x.example>\n"Kos, Ana <ana@x.example>" <ana@x.example>\nSmith, John <js@x.example>\nRobert "Bob" Smith <bob@x.example>\n"Old \\"Style\\" Name" <old@x.example>\n');
+  check(!one.errors.length && one.entries.map(e => e.name).join("|") === "||Smith, John|Robert 'Bob' Smith|Old 'Style' Name", "a name that is an address, or quoted, is one contact: " + JSON.stringify(one));
   // a name holding a semicolon and an address is written quoted, so it comes back as one contact
   const names = ["Doe; John (john@acme.example)", "john@acme.example; sales", "a;b"];
   const back = file.parse(file.format(names.map((name, i) => ({ name, email: `n${i}@x.example`, pinned: 0, hidden: false, lastSent: 0 }))));
   check(!back.errors.length && JSON.stringify(back.entries.map(e => e.name)) === JSON.stringify(names), "a name with a semicolon comes back from the file unchanged: " + JSON.stringify(back));
+}
+// Names as Contacts keeps them and the file writes them, golden values from real mail: the quotes a
+// mail program wraps a name in come off, a double quote inside is a single one, a backslash goes,
+// a broken header's recipients run together are no name, and a name that repeats the address is
+// none. The rule gives each name it gives back unchanged.
+{
+  const golden = [
+    ["'Dena'", "Dena"], [`"'Kalika Grana'"`, "Kalika Grana"], ["'Sarah Bentley (E-mail)'", "Sarah Bentley (E-mail)"], ["New Gadgets 'R' Us, LLC", "New Gadgets 'R' Us, LLC"],
+    ["O'Brien", "O'Brien"], ["'Bob' and 'Ann'", "'Bob' and 'Ann'"], ['Robert "Bob" Smith', "Robert 'Bob' Smith"], ["CORP\\jsmith", "CORPjsmith"], ["''", ""], ['" Ana Kos "', "Ana Kos"],
+    [`'Kalika Grana'" <kalika_grana@yahoo.com>,\t"Alex Grana`, ""], ['"Ana\'', "Ana"], ["‮Ana‬ Kos", "Ana Kos"],
+  ];
+  const got = golden.map(([raw]) => file.nameLine(raw));
+  check(JSON.stringify(got) === JSON.stringify(golden.map(g => g[1])), "names are kept as the rule gives them: " + JSON.stringify(got));
+  check(got.every(n => file.nameLine(n) === n), "the rule gives each name it gives back unchanged");
+  check(file.nameFor("5124230501@txt.att.net", "5124230501@txt.att.net") === "" && file.nameFor("'ANA@X.example'", "ana@x.example") === "" && file.nameFor("Ana", "ana@x.example") === "Ana", "a name that only repeats the address is none");
+  const e = { email: "ana@x.example" };
+  noteName(e, "ana@x.example", "mine"); noteName(e, "'Ana Kos'", "self");
+  check(JSON.stringify(e.nameBy) === '{"self":{"Ana Kos":1}}', "the mail's names are noted as the rule gives them: " + JSON.stringify(e.nameBy));
+}
+// The file says its version: one of a newer version is not read, and one that says none (written
+// by hand, or before the format had one) is read as this version.
+{
+  const newer = file.parse("# Baltazar Mail contacts, version 2, of me@yahoo.com, 2027-01-01\n\"Ana\" <ana@x.example>\n");
+  check(newer.fatal === "it was made by a newer Baltazar Mail; update the extension to import it" && !newer.entries.length && newer.version === 2, "a file of a newer version is not read, and says to update: " + JSON.stringify(newer));
+  const none = file.parse("# Baltazar Mail contacts of me@yahoo.com, 2026-11-20\nAna <ana@x.example>\n"), one = file.parse(file.format([{ name: "Ana", email: "ana@x.example", pinned: 0, hidden: false }]));
+  check(!none.fatal && none.version === 0 && none.entries.length === 1 && !one.fatal && one.version === 1 && one.entries.length === 1, "a file that says no version, or this one, is read: " + JSON.stringify([none, one]));
+}
+// Every contact Export writes reads back as itself, whatever its name, address and dates hold:
+// thousands of seeded random rows, names drawn from the characters that break lines, quotes,
+// escapes and addresses, some addresses that are not one, and times no Date header should give.
+{
+  let seed = 20261206;
+  const rand = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = list => list[Math.floor(rand() * list.length)];
+  const chars = [..."abcXYZ09 .-_'\"\\<>,;:#@()=?", "\t", "\n", "\r", " ", "\u0085", "\u0000", "‮", "‏", "é", "ć", "😀", "ד"];
+  const nowSec = Math.floor(Date.now() / 1000);
+  const times = [0, 0, 1700000000, 1548359101, 1, -5, NaN, Infinity, 1e13, -1e13, nowSec + 9e6, 253402300799, 253402300800];
+  const broken = [",\t<pavanipathirana@gmail.com>", "a@x.example, b@x.example", "<a@x.example>", "a b@x.example", "", "no-at-sign", "a@b@c.example", '"q"@x.example'];
+  const rows = [];
+  for (let i = 0; i < 3000; i++) {
+    const name = Array.from({ length: Math.floor(rand() * (rand() < 0.1 ? 130 : 24)) }, () => pick(chars)).join("");
+    const wrap = pick(["", "", "'", '"', "\"'"]), email = rand() < 0.05 ? `${pick(broken)}${i}` : `p${i}.${pick(["a", "b+c", "d-e"])}@x${i % 7}.example`;
+    rows.push({ name: wrap + name + [...wrap].reverse().join(""), email, pinned: rand() < 0.2 ? i + 1 : 0, hidden: rand() < 0.2, given: rand() < 0.1 ? name : "", last: pick(times), lastSent: pick(times) });
+  }
+  const text = file.format(rows), back = file.parse(text), byEmail = new Map(back.entries.map(e => [e.email, e]));
+  const whole = rows.filter(r => file.isAddress(r.email));
+  const dayOf = t => { const d = new Date(t * 1000), y = d.getUTCFullYear(); return t && y >= 1000 && y <= 9999 ? Date.UTC(y, d.getUTCMonth(), d.getUTCDate()) / 1000 : 0; };
+  const sameDay = (got, t) => { const want = dayOf(t); return want > nowSec ? Math.abs(got - nowSec) <= 5 : got === want; };
+  const wrong = whole.filter(r => { const e = byEmail.get(r.email); return !e || e.name !== file.nameFor(r.name, r.email) || e.hidden !== !!r.hidden || e.pinned !== (!!r.pinned && !r.hidden) || !sameDay(e.wrote, r.lastSent) || !sameDay(e.last, r.last); });
+  check(!back.errors.length && back.version === 1, "a file of random contacts reads without an error: " + JSON.stringify(back.errors.slice(0, 3)));
+  check(!wrong.length && back.entries.length === whole.length, `every contact whose address is one reads back as itself, and only those are written (${whole.length} of ${rows.length}): ` + JSON.stringify(wrong.slice(0, 2)));
+  check(text.split("\n").every(l => !l.startsWith('"') || /^"[^"\\]*" </.test(l)), "every name is in double quotes and holds neither a double quote nor a backslash");
+  check(rows.every(r => { const n = file.nameLine(r.name); return file.nameLine(n) === n; }), "the rule gives each random name it gives back unchanged");
 }
 // A name is kept as the file writes it, so the round trip leaves it as it was: a tab is a space,
 // and a cut at 100 characters never splits one in two.
