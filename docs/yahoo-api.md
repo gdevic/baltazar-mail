@@ -160,6 +160,8 @@ Send chains two more requests under the save, using the batch's filter/placehold
 
 The `UpdateMessages` child is only added for replies and forwards. Measured: 829 ms without attachment, 812 ms with a 22-byte one. Search syntax for header fields: `subject:"test message"`.
 
+Keep in mailbox (`ext/kept.js`, `ext/keptbox.js`) keeps the rules in an ordinary draft saved as above, with the subject `do-not-delete-baltazar-settings` (`KEPT_SUBJECT`), no recipients, plain text and the document as its one file. `list`, `listAll`, `search` (and so `conversation`) and `query` (and so `searchScoped`) leave a row with that subject in a folder of type `DRAFT` out of `messages` and name it in `hidden` (`hideKept`, `ext/adapter.js`), and `listed()` counts it, so a page that held it still tells the client that more may follow; Yahoo's search cannot leave it out itself, as `-subject:` fails (ET-5006). The client finds it with `folderId:<Drafts> subject:"do-not-delete-baltazar-settings"`, reads the file from the message source, saves it again with the same `csid`, which replaces it (a new one gets a time, as the composer's drafts do), and deletes extra copies with `messages.delete`. A computer with Keep in mailbox unchecked asks for none of it. Verified live 2026-12-06: the subject search finds the draft, and marks the words it matched in the row's subject (`^_do^_-^_not^_-...`), so the subject is compared without its marks; the message source of the draft carries its file.
+
 ## Spam, forwarded attachments, person search (verified 2026-10-30)
 
 Spam and not spam in Yahoo's client are plain moves: to the folder of type BULK, and back to INBOX. No flag update accompanies them; the server learns from the move.

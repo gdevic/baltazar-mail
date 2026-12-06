@@ -653,6 +653,24 @@ const lastMod = () => modsOf().at(-1);
   ok(sentAfter.value && draftsOf("Stored, then sent") === 0 && mock.uploads.at(-1).path === "/upload/drafts/send",
     "a send after a first save whose answer was lost sends that draft, leaving none behind: " + JSON.stringify({ e: sentAfter.e?.message, drafts: draftsOf("Stored, then sent"), path: mock.uploads.at(-1).path }));
 }
+// Keep in mailbox's draft: saved, left out of the Drafts list though counted as listed, found,
+// read back from its source, saved again in place and deleted
+{
+  const kb = (await import("../dist/baltazar-mail-gmail/keptbox.js")).create({ drafts: () => "DRAFT" });
+  const doc = '{"format":"baltazar-mail-kept","version":1,"sections":{}}';
+  const saved = await kb.save(doc, null, "Baltazar Mail keeps rules in this draft.");
+  const rows = await api.list("DRAFT", 100, 0);
+  ok(!rows.messages.some(m => m.id === saved.id) && rows.hidden?.map(m => m.id).join() === saved.id && api.listed(rows) === rows.messages.length + 1,
+    "the kept draft is in no list, and counts as listed: " + JSON.stringify({ hidden: rows.hidden?.map(m => m.id), listed: api.listed(rows) }));
+  const found = await kb.find();
+  ok(found.length === 1 && found[0].id === saved.id && found[0].csid === saved.csid && found[0].headers.subject === api.KEPT_SUBJECT, "it is found among the drafts: " + JSON.stringify(found.map(m => [m.id, m.csid])));
+  ok(await kb.read(found[0]) === doc, "its document reads back from its source");
+  const again = await kb.save(doc.replace("{}", '{"rules":{"v":1,"at":1,"data":[]}}'), found[0], "note");
+  const now2 = await kb.find();
+  ok(again.csid === saved.csid && again.id !== saved.id && now2.length === 1 && now2[0].id === again.id, "saved again, it is the same draft: " + JSON.stringify({ again, now2: now2.map(m => m.id) }));
+  await kb.remove(now2);
+  ok((await kb.find()).length === 0, "and it is deleted");
+}
 // background work (the address-book build): small batches, one request every few seconds, out of
 // the way of the user's own calls; Gmail refusing it for quota holds it alone
 {

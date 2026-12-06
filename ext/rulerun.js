@@ -4,7 +4,8 @@
 // and "ruleFiled" (the messages filed lately, by hand or by a rule, which are no new mail where
 // they land); the messages Notify me caught, until the user closes the bar that lists them, in
 // "ruleNotes".
-// Here are the edits made to rules, each with what an undo entry needs; the rules file; and the
+// Here are the edits made to rules, each with what an undo entry needs; the rules file and the
+// copy another computer kept in the mailbox (kept.js); and the
 // runs: on new mail in the folders of a rule that watches them, and when asked for (Run now, Run
 // rules on a folder or on messages, Test). What a rule is and what a run would do with each
 // message are rules.js's; this module fetches what a match needs, makes a run's changes through
@@ -86,8 +87,13 @@ async function load() {
   loading ||= get(KEY.rules, null).then(s => { if (s?.list) store = s; return store; });
   return loading;
 }
-async function setList(fn) {
-  store = await update(KEY.rules, { v: 1, account: "", list: [] }, s => ({ v: 1, account: hooks.account() || s.account || "", list: fn(s.list || []) }));
+// The list changed (fn: the new list from the stored one). at: when the user last changed it, which
+// Keep in mailbox compares (kept.js): now by default (and after any time it holds, so a later change
+// is newer whatever the clock), kept as it was for a change the user did not make (stamp false), or
+// a given one (the copy taken from the mailbox).
+async function setList(fn, { stamp = true, at = null } = {}) {
+  store = await update(KEY.rules, { v: 1, account: "", list: [] }, s => ({ v: 1, account: hooks.account() || s.account || "",
+    at: at ?? (stamp ? Math.max(Date.now(), (s.at || 0) + 1) : s.at || 0), list: fn(s.list || []) }));
   return store.list;
 }
 const opts = (more = {}) => ({ folders: hooks.folders(), labels: !!api.label, provider: api.PROVIDER?.name || "This mail service", ...more });
@@ -97,6 +103,10 @@ export const check = rule => R.normalize(rule, opts());
 export const onlyOld = rule => R.onlyOld(rule, CATCH_UP);
 const readyRules = () => store.list.filter(r => r.on).map(check).filter(x => !x.problems.length).map(x => x.rule);
 export async function list() { await load(); return store.list.map(check); }
+// The list as it is stored, in its order (what Keep in mailbox keeps, kept.js), and when the user
+// last changed it (a list stored before that was recorded: when its newest rule changed).
+export async function stored() { await load(); return structuredClone(store.list); }
+export async function stamp() { await load(); return store.at || Math.max(0, ...store.list.map(r => Number(r.changed) || 0)); }
 export async function get1(id) { await load(); const r = store.list.find(x => x.id === id); return r ? check(r) : null; }
 export const holds = () => holder;
 
@@ -147,7 +157,8 @@ export async function switchOn(ids, on) {
   const want = new Set(ids), was = store.list.filter(r => want.has(r.id) && r.on !== on && !(on && check(r).problems.length));
   if (!was.length) return null;
   const now = Date.now(), next = Object.fromEntries(was.map(r => [r.id, R.normalize({ ...r, on, changed: now }, opts()).rule]));
-  const put = rules => setList(l => l.map(r => rules[r.id] || r));
+  // the switch of a rule that forwards or replies is each computer's own (takeKept): no change to keep
+  const put = rules => setList(l => l.map(r => rules[r.id] || r), { stamp: was.some(r => !R.mailsOut(r)) });
   await put(next);
   return { label: `switch ${on ? "on" : "off"} ${named(was)}`, count: was.length, touches: was.map(r => `r:${r.id}`),
     undo: () => put(Object.fromEntries(was.map(r => [r.id, r]))), redo: () => put(next) };
@@ -181,7 +192,7 @@ export async function arrange(ids, how) {
   return { label: `move ${named(moved)} ${way}`, count: moved.length, touches: ["r:order"], undo: () => put(before), redo: () => put(after) };
 }
 
-// ---------- the rules file ----------
+// ---------- the rules file, the mailbox's copy ----------
 // The rules as a file: all of them, or those of ids.
 export async function exportText(ids = null) {
   await load();
@@ -193,25 +204,40 @@ export async function exportText(ids = null) {
 // replies, which only the user switches on, unless the same rule is on here already. Answers
 // { counts, errors, off (rules on in the file that cannot run here), sends, entry } or { fatal }.
 export async function importText(text, { replace = false, name = "the file" } = {}) {
-  await load();
   const f = R.parseFile(text);
   if (f.fatal) return { fatal: f.fatal };
   if (replace && f.errors.length) return { fatal: `${plural(f.errors.length, "entry")} of it ${f.errors.length === 1 ? "is" : "are"} not a rule, so the list was left as it is` };
   // a file that names no account is taken as another's: its folder ids are not trusted here
   const sameAccount = !!f.account && f.account.toLowerCase() === String(hooks.account() || "").toLowerCase();
+  return { ...(await takeIn(f.rules, { replace, name, sameAccount })), errors: f.errors };
+}
+// The rules another computer kept in the mailbox (Keep in mailbox, kept.js), in place of the list.
+// The mailbox is this account's, so its folder ids hold here. A rule that forwards or replies
+// keeps the switch it has here, where the same rule does the same (R.does), and comes in off
+// otherwise: its switch is each computer's own, as one switched on at two computers would send
+// twice. at: when the copy was last changed, which the list takes as its own. At most MAX.rules are
+// taken, as from a file. Answers the entry, null when nothing changed.
+export async function takeKept(list, at = null) {
+  return (await takeIn(list.slice(0, R.MAX.rules), { replace: true, name: "the rules kept in the mailbox", sameAccount: true, keep: true, at })).entry;
+}
+// Rules read in (raws, each still to be normalized), merged into the list or in place of it (see
+// importText; keep: see takeKept). Answers { counts, off, sends, entry }.
+async function takeIn(raws, { replace, name, sameAccount, keep = false, at = null }) {
+  await load();
   let off = 0, sends = 0;
-  const incoming = f.rules.map(raw => {
+  const incoming = raws.map(raw => {
     const { rule, problems } = R.normalize(raw, opts({ sameAccount }));
     if (raw.on !== false && problems.length) off++;
+    else if (keep && R.mailsOut(rule)) { const here = store.list.find(r => r.id === rule.id); rule.on = !problems.length && !!here?.on && R.does(here) === R.does(rule); }
     else if (rule.on && R.mailsOut(rule) && !store.list.some(r => r.on && r.id === rule.id && R.sameRule({ ...r, made: 0 }, { ...rule, made: 0 }))) { rule.on = false; sends++; }
     return rule;
   });
   const before = store.list.slice(), m = R.merge(before, incoming, { replace });
-  if (!m.touched.length && !m.reordered) return { counts: m.counts, errors: f.errors, off, sends, entry: null };
-  await setList(() => m.list);
+  if (!m.touched.length && !m.reordered) return { counts: m.counts, off, sends, entry: null };
+  await setList(() => m.list, { at });
   const was = new Map(before.map(r => [r.id, r])), now = new Map(m.list.map(r => [r.id, r]));
   const pick = from => Object.fromEntries(m.touched.map(id => [id, from.get(id) || null]));
-  return { counts: m.counts, errors: f.errors, off, sends, entry: {
+  return { counts: m.counts, off, sends, entry: {
     label: replace ? `replace rules with ${name}` : `merge ${name}`, count: m.touched.length, touches: [...m.touched.map(id => `r:${id}`), "r:order"],
     undo: () => setList(l => restore(l, pick(was), before.map(r => r.id))), redo: () => setList(l => restore(l, pick(now), m.list.map(r => r.id))) } };
 }
@@ -241,7 +267,7 @@ export async function foldersChanged() {
     return;
   }
   const was = new Set(store.list.filter(r => r.on).map(r => r.id));
-  await setList(l => l.map(r => R.normalize(r, opts()).rule));
+  await setList(l => l.map(r => R.normalize(r, opts()).rule), { stamp: false });
   const off = store.list.filter(r => was.has(r.id) && !r.on);
   if (off.length) hooks.notify(`${off.length === 1 ? `Rule ${quote(off[0])} was` : `${plural(off.length, "rule")} were`} switched off: ${(check(off[0]).problems[0]?.text || "a folder is gone").split(": ")[0].replace(/^./, c => c.toLowerCase())}. Fix ${off.length === 1 ? "it" : "them"} in Rules and switch ${off.length === 1 ? "it" : "them"} on.`, { info: true, key: "rules-folders" });
 }
@@ -257,7 +283,7 @@ export async function useAccount(email) {
   if (!st?.account || st.account !== email) await update(KEY.state, freshState(), s => ({ ...freshState(), ...s, account: email }));
   if (store.account && store.account.toLowerCase() !== email && store.list.length) {
     const sending = store.list.filter(r => r.on && R.mailsOut(r)).length;
-    await setList(l => l.map(r => R.normalize(R.mailsOut(r) ? { ...r, on: false } : r, opts({ sameAccount: false })).rule));
+    await setList(l => l.map(r => R.normalize(R.mailsOut(r) ? { ...r, on: false } : r, opts({ sameAccount: false })).rule), { stamp: false });
     if (sending) hooks.notify(`${plural(sending, "rule")} that ${sending === 1 ? "forwards or replies was" : "forward or reply were"} switched off for this account; switch ${sending === 1 ? "it" : "them"} on in Rules when ${sending === 1 ? "it says" : "they say"} what you want.`, { info: true, key: "rules-account" });
   }
 }
@@ -321,15 +347,15 @@ async function scan(rule, refs, { limit = LIM.scan, stopped = () => false } = {}
   const say = () => hooks.statusQuietly(`rules: reading ${plural(rows.length, "message")} of ${folders.map(f => f.name).join(", ")}... (Esc stops)`);
   if (q) {
     for (let offset = 0; rows.length < limit && !stopped(); offset += PAGE) {
-      const got = (await api.searchScoped(q, { include: { ids: folders.map(f => f.id) } }, PAGE, offset)).messages || [];
-      rows.push(...got); say();
-      if (got.length < PAGE) break;
+      const r = await api.searchScoped(q, { include: { ids: folders.map(f => f.id) } }, PAGE, offset);
+      rows.push(...r.messages); say();
+      if (api.listed(r) < PAGE) break;
     }
   } else {
     for (const f of folders) for (let offset = 0; rows.length < limit && !stopped(); offset += PAGE) {
-      const got = (await api.list(f.id, PAGE, offset)).messages || [];
-      rows.push(...got); say();
-      if (got.length < PAGE) break;
+      const r = await api.list(f.id, PAGE, offset);
+      rows.push(...r.messages); say();
+      if (api.listed(r) < PAGE) break;
     }
   }
   const seen = new Set(), out = rows.filter(m => !seen.has(m.id) && seen.add(m.id));
@@ -434,9 +460,9 @@ async function arrivals(f, rules) {
   const pages = async (stop) => {
     const rows = [];
     for (let offset = 0; ; offset += ARRIVE_PAGE) {
-      const page = (await api.list(f.id, ARRIVE_PAGE, offset)).messages || [];
-      for (const m of page) { const why = stop(m, rows); if (why) return { rows, why }; if (!rows.some(x => x.id === m.id)) rows.push(m); }
-      if (page.length < ARRIVE_PAGE) return { rows, why: "" };
+      const r = await api.list(f.id, ARRIVE_PAGE, offset);
+      for (const m of r.messages) { const why = stop(m, rows); if (why) return { rows, why }; if (!rows.some(x => x.id === m.id)) rows.push(m); }
+      if (api.listed(r) < ARRIVE_PAGE) return { rows, why: "" };
     }
   };
   if (!mark) {

@@ -140,7 +140,7 @@ A rule files a message one way at most: Move to, Archive, Delete and Mark as spa
 
 ## On and off
 
-Only you switch a rule on, and only once it can run: a rule that still needs something (the **!** on its row says what) cannot be switched on. Every rule starts off, a copy too. A change to what a rule that is on does switches it off, so that you read it before it runs again; a new name, Simple or Advanced, and its place in the list leave it on. A rule whose folder is gone is switched off, and says so.
+Only you switch a rule on, and only once it can run: a rule that still needs something (the **!** on its row says what) cannot be switched on. Every rule starts off, a copy too. A change to what a rule that is on does switches it off, so that you read it before it runs again; a new name, Simple or Advanced, and its place in the list leave it on. A rule whose folder is gone is switched off, and says so. Rules your other computer kept in the mailbox (Keep in mailbox) come with their switches, except that a rule that forwards or replies keeps the switch it has here, and comes in off where it is new or does something else, as one switched on at two computers would send twice.
 
 ## Order
 

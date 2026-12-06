@@ -1,7 +1,8 @@
 // What the two adapters (yahoo/api.js and gmail/api.js) share: the errors they throw, the deadline
 // every request keeps, the record of what the requests wait for and how long they took, the shape
-// of the folder list they give, the check on the message ids they are handed, and the reading of
-// the Message-IDs a message names. Each adapter exports these as its own.
+// of the folder list they give, the check on the message ids they are handed, the reading of the
+// Message-IDs a message names, and the draft Keep in mailbox keeps, which no list shows. Each
+// adapter exports these as its own.
 
 export class ApiError extends Error {
   constructor(msg, detail) { super(msg); this.name = "ApiError"; this.detail = detail; }
@@ -210,3 +211,18 @@ export function messageIds(value) {
 // What a message names of its conversation, for ext/thread.js: its own id, the one it answers
 // (the first of In-Reply-To) and its References, oldest first; "" or [] where it names none.
 export const refsFrom = (messageId, inReplyTo, references) => ({ id: messageIds(messageId)[0] || "", parent: messageIds(inReplyTo)[0] || "", refs: messageIds(references) });
+
+// The draft in which Keep in mailbox keeps what follows the mailbox to the user's other computers
+// (kept.js). Its subject tells a person who meets it in another mail program to leave it. Every
+// list, search and conversation an adapter answers leaves it out of messages and names it in
+// hidden instead (isDraft: whether a row is one of the mailbox's drafts), so the client shows it
+// nowhere and kept.js finds it there. Yahoo marks the words a search matched in a subject (^_word^_),
+// so the subject is compared without its marks.
+export const KEPT_SUBJECT = "do-not-delete-baltazar-settings";
+export function hideKept(answer, isDraft) {
+  const hidden = answer.messages.filter(m => String(m?.headers?.subject ?? "").replace(/\^_/g, "") === KEPT_SUBJECT && isDraft(m));
+  return hidden.length ? { ...answer, messages: answer.messages.filter(m => !hidden.includes(m)), hidden } : answer;
+}
+// How many rows the provider listed for an answer, the hidden draft included: a page that held it
+// is as full as the rows asked for, and the next page starts after it.
+export const listed = answer => (answer?.messages?.length || 0) + (answer?.hidden?.length || 0);

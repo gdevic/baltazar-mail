@@ -294,5 +294,83 @@ const refusals = () => (data.ruleActivity || []).filter(r => r.why).map(r => r.w
   check("and Run now runs it on its folders, asking for none", [r.problem, did.star], [undefined, ["boss1"]]);
 }
 
+// ---------- the rules another computer kept in the mailbox ----------
+{
+  const { run } = await fresh();
+  const FWD = { name: "Forward the boss", when: { arrive: [INBOX] }, if: "from:boss@y.com", then: [{ do: "forward", to: ["me@else.com"] }] };
+  const { rule: fwd } = await run.save(FWD), { rule: star } = await run.save(STAR);
+  await run.switchOn([fwd.id, star.id], true);
+  check("the stored list is the rules as kept, in their order", (await run.stored()).map(r => [r.name, r.on]), [["Forward the boss", true], ["Boss", true]]);
+  // the other computer renamed the forward (its switch there off), switched the star off and made a reply rule that is on there
+  const there = (await run.stored()).map(r => r.id === fwd.id ? { ...r, name: "Boss to else", on: false } : { ...r, on: false });
+  there.push({ id: "r-reply1", name: "Away", on: true, when: { arrive: [INBOX] }, if: "from:boss@y.com", then: [{ do: "reply", text: "Away", once: 4 }] });
+  const entry = await run.takeKept(there);
+  check("taken in, a forward keeps its switch here, others take theirs, and a new rule that sends comes in off",
+    (await run.stored()).map(r => [r.name, r.on]), [["Boss to else", true], ["Boss", false], ["Away", false]]);
+  // what the forward does changed there: off here, until the user reads it and switches it on
+  const changed = (await run.stored()).map(r => r.id === fwd.id ? { ...r, then: [{ do: "forward", to: ["other@else.com"] }] } : r);
+  await run.takeKept(changed);
+  check("a forward that forwards elsewhere comes in off", (await run.stored()).find(r => r.id === fwd.id).on, false);
+  check("the same list again changes nothing", await run.takeKept(await run.stored()), null);
+  check("the take is one undo entry that touches the rules and their order", [entry.label, entry.touches.includes("r:order")], ["replace rules with the rules kept in the mailbox", true]);
+  await entry.undo();
+  check("its undo puts the list back as it was", (await run.stored()).map(r => [r.name, r.on]), [["Forward the boss", true], ["Boss", true]]);
+}
+{
+  // when the user last changed the list: an edit stamps it, after any time it holds; a forward's
+  // switch, a folder's new name and a take from the mailbox leave it or take the copy's
+  const { run } = await fresh();
+  const FWD = { name: "Fwd", when: { arrive: [INBOX] }, if: "from:boss@y.com", then: [{ do: "forward", to: ["me@else.com"] }] };
+  const { rule: fwd } = await run.save(FWD), { rule: star } = await run.save(STAR);
+  const t0 = await run.stamp();
+  await run.switchOn([fwd.id], false);
+  check("switching a forward off changes no stamp", await run.stamp(), t0);
+  await run.switchOn([star.id], false);
+  const t1 = await run.stamp();
+  check("switching another rule off stamps the list", t1 > t0, true);
+  await run.foldersChanged();
+  check("a folder list taken up changes no stamp", await run.stamp(), t1);
+  const future = t1 + 3600e3;
+  await run.takeKept((await run.stored()).map(r => ({ ...r, name: r.name + "!" })), future);
+  check("a take gives the list the copy's time", await run.stamp(), future);
+  await run.save({ ...(await run.get1(star.id)).rule, name: "Later" });
+  check("and an edit after it is later still, whatever the clock", (await run.stamp()) > future, true);
+  // a forward with a problem here (its folder gone) comes in off though it is on here
+  const gone = (await run.stored()).map(r => r.id === fwd.id ? { ...r, when: { arrive: [{ id: "99", path: "Gone", type: null }] } } : r);
+  await run.takeKept(gone, future + 10);
+  check("a forward that cannot run here comes in off", (await run.stored()).find(r => r.id === fwd.id).on, false);
+  const many = Array.from({ length: 520 }, (_, i) => ({ ...STAR, id: `r-m${String(i).padStart(4, "0")}`, name: `M${i}` }));
+  await run.takeKept(many, future + 20);
+  check("at most 500 rules are taken from the mailbox, as from a file", (await run.stored()).length, 500);
+}
+{
+  // the engine (kept.js) with the real runner: a computer switched on takes the mailbox's newer
+  // rules, an edit here writes them back, and a draft whose rules are not a list wipes nothing
+  const { run, did } = await fresh();
+  const kept = await import("../ext/kept.js");
+  const { rule: mine } = await run.save(STAR);
+  const draft = { id: "k1", csid: "c1", text: "" }, saves = [];
+  const put = sections => { draft.text = JSON.stringify({ format: kept.FORMAT, version: 1, sections }); draft.id = `k${saves.length + 2}-${Math.random()}`; };
+  const fwd = { v: 1, id: "r-fwd1", name: "Fwd there", on: true, when: { arrive: [INBOX] }, if: { g: "all", kids: [{ f: "from", op: "has", v: "x" }] }, unless: null, then: [{ do: "forward", to: ["a@b.com"], files: true }], stop: false, made: 1, changed: 1 };
+  put({ rules: { v: 1, at: Date.now() + 1000, data: [{ ...mine, name: "Boss there" }, fwd] } });
+  let record = null;
+  const k = kept.create({
+    storage: { get: async () => structuredClone(record), set: async v => { record = structuredClone(v); } },
+    box: { find: async () => draft.text ? [{ id: draft.id, csid: draft.csid, headers: { date: "1" } }] : [], read: async () => draft.text,
+      save: async text => { saves.push(text); draft.text = text; draft.id = `s${saves.length}`; return { id: draft.id, csid: draft.csid }; }, remove: async () => {} },
+    sections: [kept.rulesSection(run)], account: () => "me@y.com", ready: () => true, undoable: e => did.entries.push(e), said: () => {}, failed: e => { throw e; },
+  });
+  await k.setOn("rules", true);
+  check("switched on, the mailbox's newer rules are taken, a forward new here coming in off", (await run.stored()).map(r => [r.name, r.on]), [["Boss there", true], ["Fwd there", false]]);
+  check("as the app's own undo entry", did.entries.map(e => [e.label, e.auto]), [["replace rules with the rules kept in the mailbox", true]]);
+  await new Promise(r => setTimeout(r, 5));
+  await run.save({ ...(await run.get1(mine.id)).rule, name: "Boss here" });
+  await k.sync();
+  check("an edit here is written to the draft", saves.length && kept.parse(saves.at(-1)).sections.rules.data.map(r => r.name), ["Boss here", "Fwd there"]);
+  put({ rules: { v: 1, at: Date.now() + 5000, data: { not: "a list" } } });
+  await k.sync();
+  check("a draft whose rules are not a list wipes nothing, and is written over", [(await run.stored()).length, kept.parse(saves.at(-1)).sections.rules.data.length], [2, 2]);
+}
+
 console.log(fail ? `${fail} FAIL` : "PASS");
 process.exit(fail ? 1 : 0);

@@ -3219,6 +3219,7 @@ scenario("rules are exported to a file, merged into the list and put in its plac
   await page.click("#rules-link");
   await page.waitForSelector("#ru-rows .rrow");
   r.items = (await page.locator("#rules-link").click({ button: "right" }), await page.locator("#ctx [data-act]").allTextContents());
+  r.keep = await page.locator('#ctx [data-act="keep"]').evaluate(e => `${e.getAttribute("role")} ${e.getAttribute("aria-checked")}`);
   const [dl] = await Promise.all([page.waitForEvent("download"), page.locator('#ctx [data-act="export"]').click()]);
   const file = JSON.parse(require("fs").readFileSync(await dl.path(), "utf8"));
   r.exported = { name: dl.suggestedFilename(), format: file.format, version: file.version, names: file.rules.map(x => x.name), status: await page.locator("#st-msg").textContent() };
@@ -3244,8 +3245,8 @@ scenario("rules are exported to a file, merged into the list and put in its plac
   await pick("merge", '{"format":"something else"}');
   await page.waitForTimeout(800);
   r.refused = await notice(page);
-  expect(r.items.join("|") === "Export...|Import and merge...|Import and replace..." && /^baltazar-rules-\d{4}-\d\d-\d\d\.json$/.test(r.exported.name) && r.exported.format === "baltazar-mail-rules" && r.exported.version === 1 &&
-    r.exported.names.join() === "Alpha,Beta" && r.exported.status === `exported 2 rules to ${r.exported.name}`, "the Rules row's menu exports every rule: " + JSON.stringify([r.items, r.exported]));
+  expect(r.items.join("|") === "Export...|Import and merge...|Import and replace...|Keep in mailbox" && r.keep === "menuitemcheckbox false" && /^baltazar-rules-\d{4}-\d\d-\d\d\.json$/.test(r.exported.name) && r.exported.format === "baltazar-mail-rules" && r.exported.version === 1 &&
+    r.exported.names.join() === "Alpha,Beta" && r.exported.status === `exported 2 rules to ${r.exported.name}`, "the Rules row's menu exports every rule, and ends with Keep in mailbox, unchecked: " + JSON.stringify([r.items, r.keep, r.exported]));
   expect(/merged rules\.json: 1 added, 1 changed/i.test(r.merged.said) && /1 rule came in switched off/.test(r.merged.said) && JSON.stringify(r.merged.rows.map(x => x.slice(0, 2))) === JSON.stringify([["Alpha", false], ["Beta changed", true], ["Gamma", true]]) &&
     r.merged.undo === "Undo: merge rules.json (z)" && JSON.stringify(r.unmerged.map(x => x[0])) === JSON.stringify(["Alpha", "Beta"]), "merging changes and adds, a rule whose folder is not here comes in off, and undo takes it back: " + JSON.stringify([r.merged, r.unmerged]));
   expect(/^Replace your 2 rules with the 1 rule in rules\.json\?/.test(r.replaced.asked) && JSON.stringify(r.replaced.rows.map(x => x[0])) === '["Alpha"]' && JSON.stringify(r.unreplaced.map(x => x[0])) === JSON.stringify(["Alpha", "Beta"]), "replacing asks first, and is one undo: " + JSON.stringify([r.replaced, r.unreplaced]));

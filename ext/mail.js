@@ -20,6 +20,8 @@ import { arrange } from "./thread.js";
 import { drawGuide, drawHelp, focusStep, rich, pageLink, copyRow, copyText } from "./guide.js";
 import * as awake from "./awake.js";
 import * as symbols from "./symbols.js";
+import * as kept from "./kept.js";
+import * as keptbox from "./keptbox.js";
 
 const $ = id => document.getElementById(id);
 // The name the page shows: the adapter's title where it gives one, otherwise the extension's name
@@ -284,6 +286,7 @@ const FAILED = {
   "delete folder": "Could not delete the folder.", empty: "Could not empty the folder.", "mark all read": "Could not mark the folder read.",
   "sign in": "Could not sign in.", "sign out": "Could not sign out.", files: "Could not list the folder's attachments.",
   rules: "Could not run the rules.", "rule send": "A message a rule was to send was not sent.", export: "Could not write the file.", import: "Could not read the file.",
+  "keep in mailbox": "Could not keep the rules in the mailbox.",
 };
 // A lost connection (api.Offline) in words: no network at all, or one the provider does not answer
 // over. A request the browser could not make while others got through is not the connection's.
@@ -806,6 +809,16 @@ async function actOnChanges() {
 }
 
 let lastFoldersShown = "", lastTree = "", lastStarredCount = 0;
+// The draft Keep in mailbox keeps is in no list, so it is in no count either: the total of a folder
+// list's Drafts leaves out the kept drafts, as the last step found them where the rules are kept
+// here, and otherwise as Drafts' own list last named them hidden (draftsHidden), which costs no
+// request.
+let draftsHidden = 0;
+function leaveOutKept(folders) {
+  const all = folders.filter(f => f.types.includes("DRAFT")), d = all.find(ofPrimary) || all[0];
+  const n = keeper.isKeeping() ? keeper.present() : draftsHidden;
+  if (d && n) d.total = Math.max(0, (d.total || 0) - n);
+}
 async function loadFolders(silent = false) {
   const asked = acted;
   const r = await api.folders();
@@ -818,6 +831,7 @@ async function loadFolders(silent = false) {
   // at the first check, those kept from the last session, for the mail that came meanwhile
   const onScreen = new Map(state.folders.map(f => [f.id, `${f.total}/${f.unread}`]));
   const before = state.folders.length ? unreadNow() : await keptCounts();
+  leaveOutKept(r.folders);
   state.folders = r.folders;
   state.byId = new Map(r.folders.map(f => [f.id, f]));
   const changed = [];
@@ -826,6 +840,7 @@ async function loadFolders(silent = false) {
     if (prev !== undefined && prev !== f.highestModSeq) { changed.push(f.id); listDirty.add(f.id); contactsDirty.add(f.id); rulerun.changed(f.id); }
     state.modseq.set(f.id, f.highestModSeq);
   }
+  if (changed.includes(folderByType("DRAFT")?.id)) keeper.mailboxChanged();
   // A poll sees a change in some folder nearly every time; the tree is redrawn only when what it
   // shows changed, and the Starred count (where the provider keeps none, a 500-message search)
   // is redone at most once a minute, or at once while Starred is open.
@@ -1074,9 +1089,11 @@ async function loadList(mode = "fresh", focusId = null, { told = mode !== "refre
     const have = new Set(state.messages.map(m => m.id));
     state.messages = state.messages.concat(r.messages.filter(m => !have.has(m.id)));
   } else state.messages = r.messages;
-  // a refresh of pages keeps the depth shown; an answer that is complete is shown whole
-  if (mode === "refresh" && !r.complete && r.messages.length > shownN) { state.messages = state.messages.slice(0, shownN); state.more = true; }
-  else state.more = !r.complete && r.messages.length >= (mode === "refresh" ? count : PAGE);
+  if (mode !== "more" && v.kind === "folder" && folderType(state.byId.get(v.folderId)) === "DRAFT") draftsHidden = r.hidden?.length || 0;
+  // a refresh of pages keeps the depth shown; an answer that is complete is shown whole; a page is
+  // as full as the rows the provider listed, the hidden draft among them (api.listed)
+  if (mode === "refresh" && !r.complete && api.listed(r) > shownN) { state.messages = state.messages.slice(0, shownN); state.more = true; }
+  else state.more = !r.complete && api.listed(r) >= (mode === "refresh" ? count : PAGE);
   if (mode !== "more") {
     const ids = new Set(state.messages.map(m => m.id));
     for (const id of state.marked) if (!ids.has(id)) state.marked.delete(id);
@@ -2682,9 +2699,13 @@ function showContextMenu(x, y) {
 // longer greyed and without a tooltip, for what is learned while the menu is open; nothing once
 // the menu has closed or another has opened.
 let menuToken = 0;
+// items: [act, label, key, title, off (greyed out), checked (true or false: an item that is checked
+// or not, which a check mark shows)] or null for a line between them.
 function openMenu(x, y, items, onPick) {
   const ctx = $("ctx"), token = ++menuToken;
-  ctx.innerHTML = items.map(it => it ? `<div data-act="${it[0]}"${it[4] ? ' class="off" aria-disabled="true"' : ""}${it[3] ? ` title="${esc(it[3])}"` : ""}><span>${esc(it[1])}</span>${it[2] ? `<kbd>${esc(it[2])}</kbd>` : ""}</div>` : "<hr>").join("");
+  const cls = it => [it[4] ? "off" : "", it[5] ? "on" : ""].filter(Boolean).join(" ");
+  ctx.innerHTML = items.map(it => it ? `<div data-act="${it[0]}"${cls(it) ? ` class="${cls(it)}"` : ""}${it[4] ? ' aria-disabled="true"' : ""}${typeof it[5] === "boolean" ? ` role="menuitemcheckbox" aria-checked="${it[5]}"` : ""}${it[3] ? ` title="${esc(it[3])}"` : ""}><span>${esc(it[1])}</span>${it[2] ? `<kbd>${esc(it[2])}</kbd>` : ""}</div>` : "<hr>").join("");
+  ctx.classList.toggle("checks", items.some(it => typeof it?.[5] === "boolean"));
   ctx.classList.remove("hidden");
   ctx.style.left = Math.min(x, innerWidth - ctx.offsetWidth - 4) + "px";
   ctx.style.top = Math.min(y, innerHeight - ctx.offsetHeight - 4) + "px";
@@ -3341,7 +3362,7 @@ function toggleTheme() {
 
 function openSettings(show) {
   $("settings").classList.toggle("hidden", !show);
-  if (show) { showAwakeSteps(false); renderAwake(); renderContactsRow(); }
+  if (show) { showAwakeSteps(false); renderAwake(); renderContactsRow(); syncKeepBox(); }
 }
 
 function wireSettings() {
@@ -3362,6 +3383,7 @@ function wireSettings() {
   $("poll").onchange = () => { settings.pollSec = Math.max(5, Number($("poll").value) || 20); applySettings(); saveSettings(); };
   $("awake").onchange = () => { settings.awake = $("awake").checked; applyAwake(); saveSettings(); renderAwake(); };
   $("awake-how").onclick = () => showAwakeSteps($("awake-steps").classList.contains("hidden"));
+  $("keep-rules").onchange = () => keepInMailbox($("keep-rules").checked);
   $("ct-rebuild").onclick = () => rebuildContacts();
   $("composeFont").onchange = () => { settings.composeFont = $("composeFont").value; saveSettings(); showFontSample(); };
   $("composeSize").onchange = () => { settings.composeSize = Number($("composeSize").value) || 13; saveSettings(); showFontSample(); };
@@ -3387,7 +3409,8 @@ function wireSettings() {
   $("settings-close").onclick = () => openSettings(false);
   // A provider the extension signs in to itself (Gmail) can be signed out of here, after a
   // confirmation, since it withdraws the permission at Google. The address book, the symbols learned
-  // from the mail and the folders' Files choices go with the sign-in, and the page loads afresh, so nothing of the mailbox stays in memory; the sign-in
+  // from the mail and the Keep in mailbox switch go with the sign-in (its draft stays, for the other
+  // computers), and the page loads afresh, so nothing of the mailbox stays in memory; the sign-in
   // panel then asks again.
   if (api.signOut) {
     $("signout").classList.remove("hidden");
@@ -3399,6 +3422,7 @@ function wireSettings() {
       try { await api.signOut(); } catch (e) { handleError(e, "sign out"); return; }
       await contacts.clear().catch(() => {});
       await rulerun.clear();
+      await keeper.forget();
       await symbols.forget();
       await chrome.storage.local.remove(CONTACTS_AFTER).catch(() => {});
       location.reload();
@@ -3689,6 +3713,8 @@ async function startUp() {
     $("app-provider").href = api.PROVIDER.settings(s.email);
     // the address book belongs to one account; another one signed in starts it afresh
     if (s.email) await contacts.useAccount(s.email).catch(() => {});
+    // the Keep in mailbox switch, as the menu, Settings and the Drafts count show it from the first
+    await keeper.load().catch(() => {});
     if (!again) $("app").classList.remove("hidden");
     await loadFolders();
     $("signin").classList.add("hidden"); $("app").classList.remove("hidden");
@@ -3700,7 +3726,7 @@ async function startUp() {
     applyAwake();
     await openFolder(inboxId());
     syncContacts();
-    refreshOwn().then(() => rulerun.start()).catch(e => console.error("rules", e));
+    refreshOwn().then(() => rulerun.start()).then(() => keeper.start()).catch(e => console.error("rules", e));
   } catch (e) { if (e instanceof api.NotSignedIn) showSignIn(e); else showStartError(e); }
   checkUpdate().catch(() => {});
 }
@@ -3885,12 +3911,29 @@ function importRules(replace) {
   };
   pick.click();
 }
+// Keep in mailbox, for the rules: the Rules menu's check and Settings' box are the same switch.
+const KEEP_TITLE = "Keep the rules in Draft folder in your mailbox, in a draft that Baltazar Mail does not show, so your other computers with this checked take them up. Checking it takes the rules the draft holds, if there is one, in place of this computer's. Unchecked, this computer no longer keeps or takes them, and the draft stays for your other computers.";
+function syncKeepBox() { $("keep-rules").checked = keeper.isOn("rules"); }
+// What a click on the switch did is said in the notice bar, as what the rules taken from the
+// mailbox are (kept.js); a take says so itself.
+async function keepInMailbox(on) {
+  const say = text => notify(text, { info: true, key: "kept" });
+  if (on && !folderByType("DRAFT")) { say(`Keep in mailbox needs a Drafts folder, and ${api.PROVIDER.name} shows none here.`); syncKeepBox(); return; }
+  if (on) status("keeping rules in the mailbox...");
+  try {
+    const here = await keeper.setOn("rules", on);
+    if (on) status("");
+    if (here !== "took") say(!on ? "Keep in mailbox is off on this computer; the draft stays for your other computers." : here ? "Keep in mailbox is on." : "Keep in mailbox is on: the mail tab that runs the rules keeps them.");
+  } catch (e) { handleError(e, "keep in mailbox"); }
+  syncKeepBox();
+}
 $("rules-link").oncontextmenu = e => {
   e.preventDefault();
   openMenu(e.clientX, e.clientY, [["export", "Export...", "", "Write every rule to a file, to keep as a backup"], null,
     ["merge", "Import and merge...", "", "Take a file's rules in place of the same ones here, and add its others"],
-    ["replace", "Import and replace...", "", "Make the rules what a file says: rules that are not in it are removed"]],
-  a => a === "export" ? exportRules() : importRules(a === "replace"));
+    ["replace", "Import and replace...", "", "Make the rules what a file says: rules that are not in it are removed"], null,
+    ["keep", "Keep in mailbox", "", KEEP_TITLE, false, keeper.isOn("rules")]],
+  a => a === "export" ? exportRules() : a === "keep" ? keepInMailbox(!keeper.isOn("rules")) : importRules(a === "replace"));
 };
 $("contacts-link").oncontextmenu = e => {
   e.preventDefault();
@@ -3935,6 +3978,24 @@ rulerun.init({
   setFlagRows, moveRows, labelRows, inTurn, undoable: pushUndo, status, statusQuietly, notify,
   about: m => aboutMessages([m], 1, "").trim(), touchedSince,
   quotable: body => inlineImages(cleanHtml(body.html, body), body), scheduleSend, failed: (e, what) => handleError(e, what, { quiet: true }),
+});
+// Keep in mailbox (kept.js): the rules kept in a draft of the mailbox, for the user's other
+// computers, by the tab that runs the rules, once the folders are known.
+const KEPT = "kept";
+const keeper = kept.create({
+  storage: {
+    get: async () => (await chrome.storage.local.get(KEPT))[KEPT] ?? null,
+    set: v => chrome.storage.local.set({ [KEPT]: v }),
+    watch: fn => chrome.storage.onChanged?.addListener((c, area) => { if (area === "local" && c[KEPT]) fn(c[KEPT].newValue ?? null); }),
+  },
+  box: keptbox.create({ drafts: () => folderByType("DRAFT")?.id ?? null }),
+  sections: [kept.rulesSection(rulerun)],
+  account: () => $("account").textContent,
+  ready: () => state.signedIn && state.folders.length > 0 && rulerun.holds() && !!folderByType("DRAFT"),
+  undoable: pushUndo,
+  said: (text, { notice = false } = {}) => notice ? notify(text.replace(/^./, c => c.toUpperCase()), { info: true, key: "kept" }) : statusQuietly(text),
+  failed: e => handleError(e, "keep in mailbox", { quiet: true }),
+  changed: () => syncKeepBox(),
 });
 ruleview.init({
   menu: openMenu, pickFolder, status, leave: () => openBack(state.view.back), goTo: m => goToMessage(m, m.headers?.from?.[0]?.email || null),

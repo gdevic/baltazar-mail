@@ -18,6 +18,7 @@ export async function list(folderId, count, offset) {
   return { messages: all.slice(offset, offset + count).map(m => ({ ...m, folder: { id: folderId } })) };
 }
 export async function searchScoped() { return { messages: [] }; }
+export const listed = r => (r?.messages?.length || 0) + (r?.hidden?.length || 0);
 export async function headers(m) {
   box.calls.push(["headers", m.id]);
   if (box.lost.has(m.id)) throw new Offline("the connection is lost");

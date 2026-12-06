@@ -25,7 +25,7 @@ Everything a mail client does, and:
 - **Attachments open in place:** PDF, Office documents, spreadsheets, pictures and ZIP listings, without downloading. Right-click to download several at once in one ZIP file.
 - **Conversation view:** right-click a message › Show conversation lists (or press 'w') the whole exchange from all your folders, each reply beneath the message it answers.
 - **A folder's attachments in one list:** right-click a folder › Show attachments lists every attachment in its mail, with its subfolders' if you like, such as the tickets and itineraries of a trip.
-- **Powerful email rules:** file, mark, label, forward and answer mail as it arrives or when you run them. Pick the conditions from lists (Simple) or write them in the search language with more, with `and`, `or`, `not` and parentheses (Advanced, with its grammar a click away); each rule says what it does in a sentence. Activity says where a message went, every run can be undone, and the rules back up to a file.
+- **Powerful email rules:** file, mark, label, forward and answer mail as it arrives or when you run them. Pick the conditions from lists (Simple) or write them in the search language with more, with `and`, `or`, `not` and parentheses (Advanced, with its grammar a click away); each rule says what it does in a sentence. Activity says where a message went, every run can be undone, and the rules back up to a file or follow you to your other computers (Keep in mailbox).
 - **Contacts:** everyone in your mail, learned from the message headers and suggested as you write. Pin, hide, rename or delete them, write to several at once, and export the list to a text file you can edit and import back.
 - **Sixteen light and dark palettes**, with a dark mode that darkens the messages to match.
 - **Undo for everything:** several levels of undo and redo for mailbox actions and Contacts, an undo history that takes back an older action alone, and undo-send.
@@ -45,7 +45,7 @@ Everything a mail client does, and:
 
 ![A folder's attachments: the files in the mail of a folder and its subfolders in one list, beside the message one of them came with](docs/screenshots/attachments.png)
 
-![Settings: a link to Yahoo's own settings, then layout, theme with palettes and contrast, size, writing with the default font shown on a line of a message, images, links, behaviour and Contacts](docs/screenshots/settings.png)
+![Settings: a link to Yahoo's own settings, then layout, theme with palettes and contrast, size, writing with the default font shown on a line of a message, images, links, behaviour (with keeping the rules in the mailbox) and Contacts](docs/screenshots/settings.png)
 
 All names, addresses and messages in these screenshots are invented.
 

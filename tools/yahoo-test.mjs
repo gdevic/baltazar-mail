@@ -2,7 +2,7 @@
 import { createRequire } from "node:module";
 // The adapter imports the shared modules beside it, so it is tested as built.
 createRequire(import.meta.url)("./build.js").build("yahoo");
-const { parseBootstrap, normalizeFolders, isMessageId, isInlineRef, isListed, saveRequest, TIMEOUTS, Timeout, folders, send, rawMessage, bootstrap, signIn, NotSignedIn, link, conversation, refsOf, headers } = await import("../dist/baltazar-mail-yahoo/api.js");
+const { parseBootstrap, normalizeFolders, isMessageId, isInlineRef, isListed, saveRequest, TIMEOUTS, Timeout, folders, send, rawMessage, bootstrap, signIn, NotSignedIn, link, conversation, refsOf, headers, list, query, KEPT_SUBJECT, listed } = await import("../dist/baltazar-mail-yahoo/api.js");
 
 let fail = 0;
 const ok = (cond, what) => { if (!cond) { fail++; console.log("FAIL", what); } };
@@ -197,6 +197,24 @@ ok(throws({ ...base, refs: [{ messageId: "a/b", partId: "2" }] }), "bad attachme
   const refused = await conversation({ id: "M1", conversationId: "123) OR (x" }).then(() => "answered", e => e.name);
   const none = await conversation({ id: "M1" });
   ok(refused === "ApiError" && none.complete && !none.messages.length && sent.length === 1, "a malformed id is refused and a missing one names nothing, neither asking Yahoo: " + JSON.stringify({ refused, none, asked: sent.length }));
+}
+// Keep in mailbox's draft is in no list or search, and counts as listed; a message of the same
+// subject that is not a draft is shown
+{
+  const boot = '<script>window.AppBootstrapData={"appId":"A","mailWssid":"W","primaryMailbox":{"id":"M","email":"e@x"}}</script>';
+  const draft = { id: "K1", csid: "kept-1", headers: { subject: KEPT_SUBJECT }, folder: { id: "3", types: ["DRAFT"] } };
+  const other = { id: "K2", headers: { subject: KEPT_SUBJECT }, folder: { id: "1", types: ["INBOX"] } };
+  globalThis.fetch = async url => String(url) === "https://mail.yahoo.com/" ? new Response(boot)
+    : new Response(JSON.stringify({ result: { responses: [{ id: "GetMessageGroupList", httpCode: 200, response: { result: { messages: [{ id: "D1", headers: { subject: "A draft" }, folder: { id: "3", types: ["DRAFT"] } }, draft, other] } } }] }, error: null }));
+  const l = await list("3", 3, 0), s = await query("folderId:3", 3, 0);
+  ok(l.messages.map(m => m.id).join() === "D1,K2" && l.hidden.map(m => m.id).join() === "K1" && listed(l) === 3 && s.hidden?.[0]?.csid === "kept-1",
+    "the kept draft is hidden from a list and a search: " + JSON.stringify({ shown: l.messages.map(m => m.id), hidden: l.hidden?.map(m => m.id), listed: listed(l) }));
+  // a search marks the words it matched in a subject (seen live 2026-12-06: the kept draft went unrecognised in a search by its subject)
+  const marked = KEPT_SUBJECT.split("-").map(w => `^_${w}^_`).join("-");
+  globalThis.fetch = async url => String(url) === "https://mail.yahoo.com/" ? new Response(boot)
+    : new Response(JSON.stringify({ result: { responses: [{ id: "GetMessageGroupList", httpCode: 200, response: { result: { messages: [{ ...draft, headers: { subject: marked } }] } } }] }, error: null }));
+  const found = await query(`folderId:3 subject:"${KEPT_SUBJECT}"`, 3, 0);
+  ok(found.hidden?.map(m => m.id).join() === "K1" && !found.messages.length, "the kept draft is recognised in a search, its subject's hit marks aside: " + JSON.stringify({ shown: found.messages.map(m => m.id), hidden: found.hidden?.map(m => m.id) }));
 }
 // What a row names of its conversation: Message-ID, In-Reply-To and References, as Yahoo gives
 // them in a list or as one header's text, with or without their brackets

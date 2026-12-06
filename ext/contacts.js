@@ -273,8 +273,8 @@ async function scanFolder(folderId, inSent, full, progress, pace, skip = null) {
       if (step.record && !skip?.has(String(m.folder?.id))) { record(m, pending, inSent); seen++; }
       newest = step.newest;
     }
-    offset += r.messages.length;
-    if (r.messages.length < page || (full && offset >= api.LIMITS.scanMax)) done = true;
+    offset += api.listed(r);
+    if (api.listed(r) < page || (full && offset >= api.LIMITS.scanMax)) done = true;
     if (full) { await flush(pending); await setMeta(fillKey, { offset, newest, seen, done }); }
     else if (pending.size >= 300) await flush(pending);
     progress?.(seen, offset);

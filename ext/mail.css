@@ -148,6 +148,9 @@ body.dragging iframe { pointer-events: none; }
 #ctx div.off { color: var(--fg3); cursor: default; }
 #ctx div.off:hover { background: none; }
 #ctx hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+/* a menu with an item that is checked or not keeps a column for the check mark */
+#ctx.checks div > span::before { content: ""; display: inline-block; width: 1.3em; }
+#ctx.checks div.on > span::before { content: "\2713"; }
 #movebox { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 80; }
 #movebox-box { background: var(--bg2); border: 1px solid var(--line); border-radius: 6px; width: 420px; max-height: 70vh; display: flex; flex-direction: column; }
 #move-filter { margin: 8px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 3px; padding: 4px 8px; font: inherit; }

@@ -16,9 +16,9 @@ import { remember, rememberUntil } from "./cache.js";
 import { clean, fieldAtom } from "./query.js";
 import { esc } from "./text.js";
 import { listParts, extract } from "./mime.js";
-import { ApiError, TIMEOUTS, Timeout, Offline, link, deadlined, activity, normalizeFolders, isMessageId, checkIds, refsFrom } from "./adapter.js";
+import { ApiError, TIMEOUTS, Timeout, Offline, link, deadlined, activity, normalizeFolders, isMessageId, checkIds, refsFrom, KEPT_SUBJECT, hideKept, listed } from "./adapter.js";
 
-export { NotSignedIn, ApiError, TIMEOUTS, Timeout, Offline, link, activity, normalizeFolders, isMessageId };
+export { NotSignedIn, ApiError, TIMEOUTS, Timeout, Offline, link, activity, normalizeFolders, isMessageId, KEPT_SUBJECT, listed };
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
 const UPLOAD = "https://gmail.googleapis.com/upload/gmail/v1/users/me";
@@ -720,8 +720,10 @@ async function listRows(spec, count, offset, { listed = null, cap = FOREGROUND, 
   const t0 = performance.now();
   const { ids } = await listIds(listParams(spec), count, offset, { cap, signal });
   const messages = await rows(ids, { listed, cap, whole, signal });
-  return { messages, ms: Math.round(performance.now() - t0) };
+  return hideKept({ messages, ms: Math.round(performance.now() - t0) }, isDraftRow);
 }
+// The rows of drafts, among which the draft Keep in mailbox keeps is left out of every answer (hideKept).
+const isDraftRow = m => m.labelIds.includes("DRAFT");
 
 // background: work the user is not waiting for (the address-book build), paced to leave room.
 // signal: aborted once the list is no longer wanted (the user moved on), which gives up the
@@ -753,7 +755,7 @@ export async function conversation(m, { signal = null } = {}) {
   const kept = (t.messages || []).filter(x => isMessageId(x?.id) && !(x.labelIds || []).some(isSpamOrTrash));
   for (const x of kept) if (Array.isArray(x.labelIds)) labelsOf.set(x.id, x.labelIds);
   const messages = await rows(kept.map(x => x.id), { signal });
-  return { messages, ms: Math.round(performance.now() - t0), complete: true };
+  return hideKept({ messages, ms: Math.round(performance.now() - t0), complete: true }, isDraftRow);
 }
 // What a message names of its conversation (see refsFrom), from the headers every row carries.
 export const refsOf = m => refsFrom(m?.headers?.messageId, m?.headers?.inReplyTo, m?.headers?.references);

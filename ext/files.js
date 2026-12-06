@@ -124,10 +124,12 @@ async function load(mode, told = mode !== "reload") {
   }
   if (token !== st.token || !st.shown) return;
   st.loading = false; st.failed = false;
-  const rows = r.messages || [];
-  if (mode === "more") { st.items = st.items.concat(filesOf(rows, { seen: st.seen, listed: hooks.listed })); st.rows += rows.length; }
-  else { st.seen = new Map(); st.items = filesOf(rows, { seen: st.seen, listed: hooks.listed }); st.rows = rows.length; }
-  st.more = rows.length >= count;
+  // rows: those the provider listed, the hidden draft among them (see adapter.js listed), which
+  // is where the next page starts and what tells a full page
+  const rows = r.messages || [], n = rows.length + (r.hidden?.length || 0);
+  if (mode === "more") { st.items = st.items.concat(filesOf(rows, { seen: st.seen, listed: hooks.listed })); st.rows += n; }
+  else { st.seen = new Map(); st.items = filesOf(rows, { seen: st.seen, listed: hooks.listed }); st.rows = n; }
+  st.more = n >= count;
   if (keep) st.selected = st.anchor = st.items.findIndex(x => x.key === keep);
   if (st.marked.size) { const keys = new Set(st.items.map(x => x.key)); for (const k of [...st.marked]) if (!keys.has(k)) st.marked.delete(k); }
   render();

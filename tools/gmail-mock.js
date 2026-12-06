@@ -295,7 +295,8 @@ function createGmail(opts = {}) {
       const files = parsed.parts.filter(x => x.filename && !shown(x) && !/^inline-\d+\./.test(x.filename)).map(entry);
       return { html, files, inline };
     };
-    const store = (id, labels) => addMessage({ id, labels, subject: hdr("subject"), from: hdr("from"), to: hdr("to"), cc: hdr("cc"), inReplyTo: hdr("in-reply-to") || null, messageId: hdr("message-id"), threadId: meta.message?.threadId || meta.threadId || null, ...content(), date: now + 10 });
+    // a stored message keeps its own source, which format=raw answers
+    const store = (id, labels) => Object.assign(addMessage({ id, labels, subject: hdr("subject"), from: hdr("from"), to: hdr("to"), cc: hdr("cc"), inReplyTo: hdr("in-reply-to") || null, messageId: hdr("message-id"), threadId: meta.message?.threadId || meta.threadId || null, ...content(), date: now + 10 }), { raw });
     let m;
     if (p === "/upload/drafts" && method === "POST") { if (state.failSaves > 0) { state.failSaves--; return err(500, "save failed"); } const id = nextId("dm"), d = { id: nextId("r-new"), message: { id, threadId: meta.message?.threadId } }; store(id, ["DRAFT"]); record({ messagesAdded: [{ message: { id, labelIds: ["DRAFT"] } }] }); state.drafts.push(d); return ok({ id: d.id, message: { id, threadId: d.message.threadId || "tnew", labelIds: ["DRAFT"] } }); }
     if ((m = p.match(/^\/upload\/drafts\/([^/]+)$/)) && method === "PUT") { if (state.failSaves > 0) { state.failSaves--; return err(500, "save failed"); } const d = state.drafts.find(x => x.id === m[1]); if (!d) return err(404, "Not Found"); remove([d.message.id]); const id = nextId("dm"); store(id, ["DRAFT"]); record({ messagesAdded: [{ message: { id, labelIds: ["DRAFT"] } }] }); d.message = { id, threadId: meta.message?.threadId }; return ok({ id: d.id, message: { id, threadId: d.message.threadId || "tnew", labelIds: ["DRAFT"] } }); }

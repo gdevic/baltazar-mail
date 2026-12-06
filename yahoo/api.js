@@ -6,9 +6,9 @@ import { listParts, extract, topHeaders } from "./mime.js";
 import { sniffImage, dataUrl } from "./bytes.js";
 import { remember, failure, freshFailure, recent, RETRY_FAILED } from "./cache.js";
 import { clean, fieldAtom } from "./query.js";
-import { ApiError, TIMEOUTS, Timeout, Offline, link, deadlined, activity, normalizeFolders, isMessageId, checkIds, refsFrom } from "./adapter.js";
+import { ApiError, TIMEOUTS, Timeout, Offline, link, deadlined, activity, normalizeFolders, isMessageId, checkIds, refsFrom, KEPT_SUBJECT, hideKept, listed } from "./adapter.js";
 
-export { ApiError, TIMEOUTS, Timeout, Offline, link, activity, normalizeFolders, isMessageId };
+export { ApiError, TIMEOUTS, Timeout, Offline, link, activity, normalizeFolders, isMessageId, KEPT_SUBJECT, listed };
 
 const ORIGIN = "https://mail.yahoo.com";
 const BATCH = ORIGIN + "/c/ws/v3/batch";
@@ -311,8 +311,11 @@ export async function list(folderId, count = 100, offset = 0) {
     id: "GetMessageGroupList", method: "GET",
     uri: q(`folderId:${folderId} ${LIST_FILTER} count:${count} offset:${offset} -sort:date`),
   }]);
-  return { messages: first(r).messages || [], ms: r.ms };
+  return rowsOf(r);
 }
+// A list's rows, among which the draft Keep in mailbox keeps is left out (hideKept): a row of the
+// Drafts folder with its subject.
+const rowsOf = r => hideKept({ messages: first(r).messages || [], ms: r.ms }, m => !!m.folder?.types?.includes("DRAFT"));
 
 // Every message outside Spam and Trash, newest first, whatever folder it is in, but for the
 // folders named in exclude: what the address book's first build reads after Sent and Inbox. It
@@ -325,7 +328,7 @@ export async function listAll(count = 100, offset = 0, { exclude = [] } = {}) {
     id: "GetMessageGroupList", method: "GET",
     uri: q(`${[ALL_MAIL, LIST_FILTER, ...exclude.map(id => `-folderId:${id}`)].join(" ")} count:${count} offset:${offset} -sort:date`),
   }]);
-  return { messages: first(r).messages || [], ms: r.ms };
+  return rowsOf(r);
 }
 // How many messages listAll has to list, told from the folder list.
 export const countAll = (folders, exclude = []) => folders.filter(f => !f.types.some(t => LISTED_NOWHERE.includes(t)) && !exclude.map(String).includes(String(f.id))).reduce((n, f) => n + (f.total || 0), 0);
@@ -334,7 +337,7 @@ export const countAll = (folders, exclude = []) => folders.filter(f => !f.types.
 // Spam and Trash.
 export async function search(qs, count = 100, offset = 0) {
   const r = await batch("messageGroups.getList", [{ id: "GetMessageGroupList", method: "GET", uri: q(`${ALL_MAIL} count:${count} offset:${offset} -sort:date ${qs}`) }]);
-  return { messages: first(r).messages || [], ms: r.ms };
+  return rowsOf(r);
 }
 
 // The conversation of a message: every message Yahoo gives the same conversation id, in every
@@ -603,7 +606,7 @@ export function searchScoped(qs, { include = null, exclude = null } = {}, count 
 // One Yahoo query in its own search language (see query.js for what it can express).
 export async function query(qs, count = 100, offset = 0) {
   const r = await batch("messageGroups.getList", [{ id: "GetMessageGroupList", method: "GET", uri: q(`count:${count} offset:${offset} -sort:date ${qs}`) }]);
-  return { messages: first(r).messages || [], ms: r.ms };
+  return rowsOf(r);
 }
 
 

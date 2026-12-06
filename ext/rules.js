@@ -15,7 +15,7 @@ import { parse as parseQuery, isoDate, clean, RULE_FIELDS } from "./query.js";
 import { noBidi, plural } from "./text.js";
 
 export const FORMAT = "baltazar-mail-rules";
-const VERSION = 1;
+export const VERSION = 1;
 export const MAX = { rules: 500, conds: 200, depth: 8, text: 5000, pattern: 300, items: 100, actions: 20, folders: 20, name: 100, reply: 20000, to: 20 };
 
 // ---------- vocabulary ----------
