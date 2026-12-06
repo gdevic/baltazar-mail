@@ -1038,15 +1038,17 @@ export function fromMessage(m, headers = null, { outgoing = false } = {}) {
   const name = id ? listNameOf(list) || id : noBidi(who.name || who.email || "") || "New rule";
   return { name, when: { arrive: [outgoing ? { type: "SENT" } : INBOX] }, if: c ? one(c) : null, then: [{ do: "move", to: null }] };
 }
-// A rule for the mail of people chosen in Contacts (people: { email, name }, MAX.items at most):
-// new mail in Inbox from them, to be moved to a folder the editor asks for; of several, mail from
-// any of them. It is named after them.
-export function fromPeople(people) {
+// A rule for the mail of people (people: { email, name }, each once, MAX.items at most), chosen in
+// Contacts or the senders of messages selected: new mail in Inbox from them, to be moved to a
+// folder the editor asks for; of several, mail from any of them. outgoing: the user's own mail to
+// them instead, as it arrives in Sent. It is named after them.
+export function fromPeople(people, { outgoing = false } = {}) {
   const list = (people || []).filter(p => p?.email).slice(0, MAX.items), shown = p => noBidi(p.name || p.email), email = p => String(p.email).toLowerCase();
   if (!list.length) return TEMPLATES[0].make();
-  const c = list.length === 1 ? { f: "from", op: "is", v: email(list[0]) } : { f: "from", op: "in", v: list.map(email) };
+  const f = outgoing ? "to" : "from";
+  const c = list.length === 1 ? { f, op: "is", v: email(list[0]) } : { f, op: "in", v: list.map(email) };
   const name = list.length === 1 ? shown(list[0]) : list.length === 2 ? `${shown(list[0])} and ${shown(list[1])}` : `${shown(list[0])} and ${list.length - 1} more`;
-  return { name: line(name, MAX.name), when: { arrive: [INBOX] }, if: one(c), then: [{ do: "move", to: null }] };
+  return { name: line(name, MAX.name), when: { arrive: [outgoing ? { type: "SENT" } : INBOX] }, if: one(c), then: [{ do: "move", to: null }] };
 }
 // A rule for what a search finds: its terms, read as the search reads them (so "and" in a search
 // is a word), as the rule's conditions, or the search as text where they do not read as a rule's,

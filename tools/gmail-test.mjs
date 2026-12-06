@@ -68,6 +68,23 @@ const headersOf = raw => { const h = {}; for (const line of text(raw).split("\r\
   const raw = await build({ from: { email: "me@x.com" }, to: [{ email: "a@x.com" }], subject: "s", text: "", files: [{ name: "été (1)'*.pdf", type: "application/pdf", bytes: new Uint8Array([1]) }] });
   ok(text(raw).includes("filename*0*=utf-8''%C3%A9t%C3%A9%20%281%29%27%2A.pdf"), "RFC 2231 value escapes ' ( ) *: " + (text(raw).match(/filename\*0\*=\S+/) || [])[0]);
 }
+// an attached message goes as its own lines, as RFC 2046 asks: 7bit, or 8bit with its bytes past
+// ASCII kept as they are, its lines ended by CRLF; one with a line no server carries goes base64,
+// as a plain file
+{
+  const latin = Uint8Array.from([..."From: a@x.com\nSubject: caf"].map(c => c.charCodeAt(0)).concat([0xe9], [..."\n\nline\r\n"].map(c => c.charCodeAt(0))));
+  const ascii = new TextEncoder().encode("From: b@x.com\r\n\r\nplain\r\n"), long = new TextEncoder().encode("From: c@x.com\n\n" + "x".repeat(999) + "\n");
+  const raw = await build({ from: { email: "me@x.com" }, to: [{ email: "a@x.com" }], subject: "Fwd", text: "",
+    files: [{ name: "a.eml", type: "message/rfc822", bytes: latin }, { name: "b.eml", type: "message/rfc822", bytes: ascii }, { name: "c.eml", type: "message/rfc822", bytes: long }] });
+  const has = needle => { for (let i = 0; i + needle.length <= raw.length; i++) { let k = 0; while (k < needle.length && raw[i + k] === needle[k]) k++; if (k === needle.length) return true; } return false; };
+  const s = new TextDecoder("latin1").decode(raw);
+  ok(s.includes('Content-Type: message/rfc822; name="a.eml"\r\nContent-Transfer-Encoding: 8bit') && has(Uint8Array.from([..."Subject: caf"].map(c => c.charCodeAt(0)).concat([0xe9, 13, 10, 13, 10], [..."line\r\n"].map(c => c.charCodeAt(0))))),
+    "a message with a byte past ASCII goes 8bit, the byte as it was, its lines ended by CRLF");
+  ok(s.includes('Content-Type: message/rfc822; name="b.eml"\r\nContent-Transfer-Encoding: 7bit') && s.includes("From: b@x.com\r\n\r\nplain\r\n"), "an ASCII one goes 7bit");
+  ok(s.includes('Content-Type: application/octet-stream; name="c.eml"\r\nContent-Transfer-Encoding: base64') && !s.includes("x".repeat(999)), "one with a line over 998 octets goes base64, as a plain file");
+  const back = extract(listParts(raw), "2", "a.eml").bytes;
+  ok(new TextDecoder("latin1").decode(back) === "From: a@x.com\r\nSubject: café\r\n\r\nline\r\n", "a reader takes the message back out of its part: " + JSON.stringify(new TextDecoder("latin1").decode(back)));
+}
 // header lines stay short: a long name outside ASCII goes in RFC 2231 pieces, a subject is folded,
 // and no line holding an encoded word passes 76 characters
 {
@@ -328,6 +345,29 @@ const lastMod = () => modsOf().at(-1);
   ok(JSON.stringify(pdfRow) === JSON.stringify({ partId: "1", filename: "report.pdf", size: mock.attachments.get("att-m3-1").length, type: "application", subtype: "pdf", disposition: "attachment" }), "a row's file has its part, size and type: " + JSON.stringify(pdfRow));
   const fromRow = await api.partBytes("m3", pdfRow);
   ok(fromRow.bytes.length === pdfRow.size && fromRow.filename === "report.pdf", "a file named by a row is fetched without the body: " + JSON.stringify([fromRow.bytes.length, fromRow.filename]));
+  // a message's whole source, for a forward that carries it as a file
+  const source = text(await api.rawMessage("m1"));
+  ok(/^Subject: Subject m-1\r$/m.test(source) && lastCall("GET", /^\/messages\/m1$/)?.q.format === "raw", "a message's source is read whole: " + JSON.stringify(source.slice(0, 120)));
+  // An attached message is one file, as Gmail gives it: holding that message's parts, with no
+  // attachment id; its text follows the message's own, and its bytes are cut from the source of
+  // the message carrying it.
+  {
+    const inner = "From: x@y.com\r\nSubject: Inner\r\nContent-Type: text/plain\r\n\r\nhello\r\n";
+    const raw = 'From: a@x.com\r\nSubject: Fwd\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="B"\r\n\r\n--B\r\nContent-Type: text/plain\r\n\r\nnote\r\n' +
+      '--B\r\nContent-Type: message/rfc822; name="Inner.eml"\r\nContent-Disposition: attachment; filename="Inner.eml"\r\nContent-Transfer-Encoding: 7bit\r\n\r\n' + inner + "\r\n--B--\r\n";
+    const b64 = s => Buffer.from(s).toString("base64url");
+    mock.messages.set("fw1", { id: "fw1", threadId: "t-fw1", labelIds: ["INBOX"], snippet: "note", internalDate: String(Date.now()), sizeEstimate: raw.length, raw,
+      payload: { partId: "", mimeType: "multipart/mixed", filename: "", headers: [{ name: "Subject", value: "Fwd" }, { name: "From", value: "a@x.com" }, { name: "Content-Type", value: 'multipart/mixed; boundary="B"' }], body: { size: 0 }, parts: [
+        { partId: "0", mimeType: "text/plain", filename: "", headers: [{ name: "Content-Type", value: "text/plain" }], body: { size: 4, data: b64("note") } },
+        { partId: "1", mimeType: "message/rfc822", filename: "Inner.eml", headers: [{ name: "Content-Type", value: 'message/rfc822; name="Inner.eml"' }, { name: "Content-Disposition", value: 'attachment; filename="Inner.eml"' }], body: { size: 0 }, parts: [
+          { partId: "1.0", mimeType: "text/plain", filename: "", headers: [{ name: "From", value: "x@y.com" }, { name: "Subject", value: "Inner" }, { name: "Content-Type", value: "text/plain" }], body: { size: 5, data: b64("hello") } }] }] } });
+    const b = await api.body("fw1");
+    ok(JSON.stringify(b.attachments.map(a => [a.partId, a.filename, a.type, a.subtype])) === '[["1","Inner.eml","message","rfc822"]]' && b.text === "note\nhello",
+      "an attached message is listed as one file, and its text follows the message's own: " + JSON.stringify([b.attachments, b.text]));
+    const got = await api.partBytes("fw1", b.attachments[0]);
+    ok(text(got.bytes) === inner && lastCall("GET", /^\/messages\/fw1$/)?.q.format === "raw", "its bytes are cut from the source: " + JSON.stringify(text(got.bytes)));
+    mock.messages.delete("fw1");
+  }
   mock.calls.length = 0;
   const r2 = await api.list("INBOX", 3, 3);
   ok(r2.messages.map(x => x.id).join() === "m4,m5,m6" && lastCall("GET", /^\/messages$/).q.pageToken === "p3", "the next page uses Gmail's token: " + JSON.stringify(lastCall("GET", /^\/messages$/).q));

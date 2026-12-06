@@ -111,17 +111,41 @@ function textEntity(type, text) {
   return entity([`Content-Type: ${type}; charset=utf-8`, "Content-Transfer-Encoding: quoted-printable"], quotedPrintable(text));
 }
 
-// file: a File, or { name, type, bytes: Uint8Array }
-async function fileEntity(file, { inline = false, contentId = null } = {}) {
+// A message's source as an attached message carries it: RFC 2046 lets that be 7bit or 8bit, never
+// base64, so the source goes as its own lines, each ended by CRLF. { bytes, eight }: the lines,
+// and whether a byte is past ASCII; null for a source no server would carry so (a NUL, or a line
+// over 998 octets).
+function messageLines(bytes) {
+  const out = new Uint8Array(bytes.length * 2);
+  let n = 0, line = 0, eight = false;
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i];
+    if (b === 13 || b === 10) { out[n++] = 13; out[n++] = 10; line = 0; if (b === 13 && bytes[i + 1] === 10) i++; continue; }
+    if (b === 0 || ++line > 998) return null;
+    if (b > 127) eight = true;
+    out[n++] = b;
+  }
+  return { bytes: out.subarray(0, n), eight };
+}
+
+// file: a File, or { name, type, bytes: Uint8Array }. An attached message (message/rfc822) keeps
+// its own bytes: they go into raws, and the entity holds token(i) where the message puts them
+// (build). One that cannot go as lines goes base64 as a plain file, which mail programs still
+// open by its name (.eml).
+async function fileEntity(file, { inline = false, contentId = null, raws = null, token = null } = {}) {
   const bytes = file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(await file.arrayBuffer());
-  const type = /^[\w.+-]+\/[\w.+-]+$/.test(file.type || "") ? file.type : "application/octet-stream";
+  let type = /^[\w.+-]+\/[\w.+-]+$/.test(file.type || "") ? file.type : "application/octet-stream";
+  const lines = type.toLowerCase() === "message/rfc822" && raws ? messageLines(bytes) : null;
+  if (type.toLowerCase() === "message/rfc822" && !lines) type = "application/octet-stream";
   const headers = [
     `Content-Type: ${type}; ${nameParams(file.name, "name")}`,
-    "Content-Transfer-Encoding: base64",
+    `Content-Transfer-Encoding: ${lines ? (lines.eight ? "8bit" : "7bit") : "base64"}`,
     `Content-Disposition: ${inline ? "inline" : "attachment"}; ${nameParams(file.name, "filename")}; size=${bytes.length}`,
   ];
   if (contentId) headers.push(`Content-ID: <${String(contentId).replace(/[<>\s]/g, "")}>`);
-  return entity(headers, base64Lines(bytes));
+  if (!lines) return entity(headers, base64Lines(bytes));
+  raws.push(lines.bytes);
+  return entity(headers, token(raws.length - 1));
 }
 
 const boundary = () => `=_${crypto.randomUUID()}`;
@@ -137,12 +161,15 @@ function multipart(subtype, parts, type = null) {
 // auto: "auto-replied" or "auto-generated" for a message a rule sends by itself (RFC 3834), so the
 // recipient's own automatic replies leave it alone.
 // Returns the message bytes. A plain or HTML body alone, with its inline images in a related
-// entity, and with files in a mixed one.
+// entity, and with files in a mixed one. The text is UTF-8; an attached message's bytes go in
+// where its token stands, which nothing else written can hold (a control character around a
+// random id).
 export async function build(m) {
+  const salt = crypto.randomUUID(), raws = [], token = i => `\u0001${salt}:${i}\u0001`;
   let body = m.html != null ? textEntity("text/html", m.html) : textEntity("text/plain", m.text || "");
   if (m.inline?.length) body = multipart("related", [body, ...await Promise.all(m.inline.map(i => fileEntity(i.file, { inline: true, contentId: i.contentId })))], m.html != null ? "text/html" : "text/plain");
   const files = [...(m.files || []), ...(m.extra || [])];
-  if (files.length) body = multipart("mixed", [body, ...await Promise.all(files.map(f => fileEntity(f)))]);
+  if (files.length) body = multipart("mixed", [body, ...await Promise.all(files.map(f => fileEntity(f, { raws, token })))]);
   const headers = [`From: ${formatAddress(m.from)}`];
   if (m.to?.length) headers.push(`To: ${addressList(m.to)}`);
   if (m.cc?.length) headers.push(`Cc: ${addressList(m.cc)}`);
@@ -155,7 +182,12 @@ export async function build(m) {
   if (m.references) headers.push(`References: ${String(m.references).replace(/\s+/g, `${CRLF} `)}`);
   if (m.auto === "auto-replied" || m.auto === "auto-generated") headers.push(`Auto-Submitted: ${m.auto}`);
   headers.push("MIME-Version: 1.0");
-  return enc.encode(headers.join(CRLF) + CRLF + body);
+  const text = headers.join(CRLF) + CRLF + body;
+  if (!raws.length) return enc.encode(text);
+  const pieces = text.split(new RegExp(`\u0001${salt}:(\\d+)\u0001`)).map((p, k) => k % 2 ? raws[Number(p)] : enc.encode(p));
+  const out = new Uint8Array(pieces.reduce((n, p) => n + p.length, 0));
+  pieces.reduce((at, p) => { out.set(p, at); return at + p.length; }, 0);
+  return out;
 }
 
 // ---------- address headers ----------

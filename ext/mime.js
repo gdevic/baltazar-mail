@@ -1,5 +1,6 @@
-// Minimal MIME reader: pulls one attachment's bytes out of a raw RFC 822 message. Parts are
-// numbered the IMAP way (1, 2, 2.1, ...), which is how Yahoo's partId counts them.
+// Minimal MIME reader: pulls one attachment's bytes out of a raw RFC 822 message, and reads an
+// attached message for the viewer. Parts are numbered the IMAP way (1, 2, 2.1, ...), which is how
+// Yahoo's partId counts them.
 
 const latin1 = bytes => {
   let s = "";
@@ -133,6 +134,8 @@ function walk(s, start, end, num, out, depth = 0) {
     partId: num || "1", type: ct.value, start: bodyStart, end,
     encoding: (headers["content-transfer-encoding"] || "").trim().toLowerCase(),
     filename: decodeWords(rawUtf8(cd.params.filename || ct.params.name || "")),
+    charset: ct.params.charset || "", attachment: cd.value === "attachment",
+    cid: (headers["content-id"] || "").replace(/^\s*<|>\s*$/g, "").trim(),
   });
   // A forwarded message's own parts are numbered under it, the IMAP way: 2.1, 2.2, ...
   if (inner) walkMessage(s, bodyStart, end, num || "1", out, depth + 1);
@@ -194,4 +197,22 @@ export function extract(parsed, partId, filename) {
   if (filename && (!p || norm(p.filename) !== norm(filename))) p = parts.find(x => norm(x.filename) === norm(filename)) || p;
   if (!p) throw new Error("attachment not found in message source");
   return { bytes: decodeBody(s, p), type: p.type, filename: p.filename };
+}
+
+// A message's source as a reader shows it (an attached message, .eml): its top headers
+// (topHeaders); its text, from its parts that are text and not files, HTML where it has some
+// (html, else null) and plain otherwise (text); the pictures its HTML shows by Content-ID
+// ({ cid, type, bytes }); and the names of the files it carries. The parts of a message it
+// carries in turn are that message's, so they are left out, and it is one of its files.
+export function readMessage(bytes) {
+  const headers = topHeaders(bytes), { s, parts } = listParts(bytes);
+  const nested = parts.filter(p => p.type === "message/rfc822").map(p => `${p.partId}.`);
+  const own = parts.filter(p => !nested.some(n => p.partId.startsWith(n)));
+  const file = p => !!p.filename || p.attachment;
+  const texts = type => own.filter(p => p.type === type && !file(p)).map(p => decodeBytes(decodeBody(s, p), p.charset));
+  const html = texts("text/html"), text = texts("text/plain");
+  const shown = html.join("\n").toLowerCase();
+  const images = own.filter(p => p.cid && p.type.startsWith("image/") && shown.includes(`cid:${p.cid.toLowerCase()}`)).map(p => ({ cid: p.cid, type: p.type, bytes: decodeBody(s, p) }));
+  const files = own.filter(p => file(p) && !images.some(i => i.cid === p.cid)).map(p => p.filename || "Untitled");
+  return { headers, html: html.length ? html.join("\n") : null, text: text.join("\n"), images, files };
 }

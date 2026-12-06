@@ -279,6 +279,10 @@ async function draftIsHtml(message, body) {
 
 // ---------- open ----------
 // opts: { mode: "new"|"reply"|"replyAll"|"forward"|"draft", message, body (from api.body), myEmail }
+// Or one answer to several messages: { mode: "reply"|"replyAll"|"forward", messages (their rows),
+// files (a forward's: each message whole, as a file), myEmail }. A reply goes to everyone a reply
+// to each would, a forward carries the files; either quotes nothing and starts a conversation of
+// its own, as no one of them is the message it answers.
 // Openings, of a new message and of one brought back unsent, run one at a time, and each first
 // puts away (saving) the message already open: one brought back while another was loading is
 // saved to Drafts, not overwritten. Answers whether the message opened.
@@ -294,11 +298,11 @@ async function openNow(opts) {
   await loadAccounts();
   const me = opts.myEmail;
   const primary = accounts.find(a => a.isPrimary) || accounts[0] || { email: me, sendingName: "" };
-  const m = opts.message, h = m?.headers || {};
+  const m = opts.message, h = m?.headers || {}, several = opts.messages || null;
   // The original of a reply or forward, without the sender's style sheets: in the outgoing message
   // they would apply to all of it in the recipients' mail and could restyle or hide the user's own
   // text. What they give the original is in its elements instead (quotestyle.js).
-  const original = ["reply", "replyAll", "forward"].includes(opts.mode) ? await inlineStyles(opts.body.html) : "";
+  const original = !several && ["reply", "replyAll", "forward"].includes(opts.mode) ? await inlineStyles(opts.body.html) : "";
   // images: whether the quoted message's remote images may load, as decided in the reader
   // quoteHtml and quoteText hold the original of a reply or forward until it goes into the editor
   draft = { csid: String(Date.now()), mode: "new", inReplyTo: null, files: [], refs: [], savedId: null, quoteHtml: "", quoteText: "", html: true, images: opts.images !== false };
@@ -307,11 +311,13 @@ async function openNow(opts) {
   switch (opts.mode) {
     case "reply":
     case "replyAll":
-      ({ to, cc } = replyRecipients(opts.mode, h, mine));
-      ({ subject, inReplyTo: draft.inReplyTo, quoteHtml: draft.quoteHtml, quoteText: draft.quoteText } = answerParts("reply", m, opts.body, original));
+      ({ to, cc } = replyRecipients(opts.mode, several ? several.map(x => x.headers || {}) : h, mine));
+      if (several) subject = sharedSubject(several, "Re");
+      else ({ subject, inReplyTo: draft.inReplyTo, quoteHtml: draft.quoteHtml, quoteText: draft.quoteText } = answerParts("reply", m, opts.body, original));
       break;
     case "forward":
-      ({ subject, inReplyTo: draft.inReplyTo, quoteHtml: draft.quoteHtml, quoteText: draft.quoteText, refs: draft.refs } = answerParts("forward", m, opts.body, original));
+      if (several) { subject = sharedSubject(several, "Fwd"); draft.files = withFiles([], opts.files || []); }
+      else ({ subject, inReplyTo: draft.inReplyTo, quoteHtml: draft.quoteHtml, quoteText: draft.quoteText, refs: draft.refs } = answerParts("forward", m, opts.body, original));
       break;
     case "draft": {
       draft.csid = m.csid || draft.csid;
@@ -328,7 +334,7 @@ async function openNow(opts) {
     }
   }
   draft.mode = opts.mode;
-  $("c-title").textContent = { new: "New message", reply: "Reply", replyAll: "Reply all", forward: "Forward", draft: "Draft" }[opts.mode];
+  $("c-title").textContent = { new: "New message", reply: "Reply", replyAll: "Reply all", forward: "Forward", draft: "Draft" }[opts.mode] + (several ? ` (${several.length})` : "");
   const fromAcct = accounts.find(a => (h.from?.[0]?.email || "").toLowerCase() === a.email.toLowerCase() && opts.mode === "draft") || primary;
   setFrom(fromAcct.email);
   fields.to.set(to); fields.cc.set(cc); fields.bcc.set(bcc);
@@ -379,6 +385,14 @@ function answerParts(mode, m, body, original) {
     quoteHtml: `<div class="ymq"><div>${esc(quoteHeaderText)}</div><blockquote style="border-left:1px solid #ccc;margin:0 0 0 .8em;padding-left:1em">${original}</blockquote></div>`,
     quoteText: `${quoteHeaderText}\n` + toText(body.html).split("\n").map(l => "> " + l).join("\n"), refs: [],
   };
+}
+
+// The subject of one answer to several messages (rows): theirs after prefix when they share one,
+// Re: and Fwd: aside, else none, for the user to write, as any one of theirs would misname it.
+function sharedSubject(rows, prefix) {
+  const bare = s => String(s || "").replace(/^(\s*(re|fwd?|fw)\s*:\s*)+/i, "").trim();
+  const first = bare(rows[0]?.headers?.subject);
+  return first && rows.every(x => bare(x.headers?.subject).toLowerCase() === first.toLowerCase()) ? `${prefix}: ${first}` : "";
 }
 
 // A message a rule sends by itself, with no composer: a forward of m to the rule's addresses (with
@@ -1180,16 +1194,20 @@ export function parseAddrs(s) {
   return out;
 }
 
-// To and Cc for a reply. A reply to one's own sent message goes to its To recipients other than
-// oneself, or to oneself when there are none; each address appears once, and one's own addresses
-// are left out of reply all.
+// To and Cc for a reply to a message (h: its headers), or for one reply to several (h: a list of
+// theirs): those a reply to each would have. A reply to one's own sent message goes to its To
+// recipients other than oneself, or to oneself when there are none; each address appears once, in
+// To where any reply has it there, and one's own addresses are left out of reply all.
 export function replyRecipients(mode, h, mine) {
   const key = a => (a?.email || "").toLowerCase();
   const isMine = a => mine.has(key(a));
   const notMe = l => (l || []).filter(a => !isMine(a));
-  const fromMe = !!h.from?.length && h.from.every(isMine), others = notMe(h.to);
-  let to = fromMe ? (others.length ? others : h.to || []) : (h.replyTo?.length ? h.replyTo : h.from || []), cc = [];
-  if (mode === "replyAll") { if (!fromMe) to = to.concat(others); cc = notMe(h.cc); }
+  let to = [], cc = [];
+  for (const one of [].concat(h)) {
+    const fromMe = !!one.from?.length && one.from.every(isMine), others = notMe(one.to);
+    to.push(...(fromMe ? (others.length ? others : one.to || []) : (one.replyTo?.length ? one.replyTo : one.from || [])));
+    if (mode === "replyAll") { if (!fromMe) to.push(...others); cc.push(...notMe(one.cc)); }
+  }
   const seen = new Set();
   const once = l => l.filter(a => key(a) && !seen.has(key(a)) && seen.add(key(a)));
   to = once(to); cc = once(cc);

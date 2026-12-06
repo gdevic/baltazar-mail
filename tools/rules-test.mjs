@@ -336,6 +336,10 @@ check("a rule from a message of a list", R.fromMessage(row(), { "list-id": ["CI 
 check("its name", R.fromMessage(row(), { "list-id": ["CI builds <ci.example.org>"] }).name, "CI builds");
 check("a rule from a person's message", R.fromMessage(row({ headers: { ...row().headers, from: [{ name: "Ana", email: "Ana@X.com" }] } }), {}).if, all({ f: "from", op: "is", v: "ana@x.com" }));
 check("a rule from a message of one's own", R.fromMessage(row(), {}, { outgoing: true }), { name: "Me", when: { arrive: [{ type: "SENT" }] }, if: all({ f: "to", op: "is", v: "me@x.com" }), then: [{ do: "move", to: null }] });
+check("a rule from several people", R.fromPeople([{ name: "Ana", email: "Ana@X.com" }, { email: "bo@y.org" }, { name: "Cy", email: "cy@z.net" }]),
+  { name: "Ana and 2 more", when: { arrive: [{ type: "INBOX" }] }, if: all({ f: "from", op: "in", v: ["ana@x.com", "bo@y.org", "cy@z.net"] }), then: [{ do: "move", to: null }] });
+check("a rule from the people one's own mail went to", R.fromPeople([{ name: "Ana", email: "ana@x.com" }, { email: "bo@y.org" }], { outgoing: true }),
+  { name: "Ana and bo@y.org", when: { arrive: [{ type: "SENT" }] }, if: all({ f: "to", op: "in", v: ["ana@x.com", "bo@y.org"] }), then: [{ do: "move", to: null }] });
 check("a rule from a search", R.fromSearch("from:alex picture").if, all({ f: "from", op: "has", v: "alex" }, { f: "any", op: "has", v: "picture" }));
 check("a search's lowercase and is a word, as the search read it", R.printText(R.fromSearch("cats and dogs").if), 'cats "and" dogs');
 check("a search's capitals and groups", R.printText(R.fromSearch("(alex OR sam) NOT spam").if), "(alex OR sam) -spam");

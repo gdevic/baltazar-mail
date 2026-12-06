@@ -1,5 +1,5 @@
 // Attachment names as mail clients write them, through ext/mime.js. node tools/mime-test.mjs
-import { listParts, extract, topHeaders } from "../ext/mime.js";
+import { listParts, extract, topHeaders, readMessage } from "../ext/mime.js";
 
 let fail = 0;
 const ok = (cond, what) => { if (!cond) { fail++; console.log("FAIL", what); } };
@@ -70,6 +70,25 @@ ok(name(`attachment`) === "", "no name");
   ok(lf.precedence === "bulk" && lf["auto-submitted"] === "auto-generated" && Object.keys(lf).length === 2, "LF lines: " + JSON.stringify(lf));
   const cut = topHeaders(enc("List-Id: <a.b>\r\nX-Cut: half"));
   ok(cut["list-id"] === "<a.b>" && cut["x-cut"] === "half", "the start of a source alone: " + JSON.stringify(cut));
+}
+// An attached message as a reader shows it: its headers, its HTML (read in its charset, its
+// quoted-printable undone), its pictures by Content-ID, its files by name, and nothing of a
+// message it carries but that message's name
+{
+  const src = new TextEncoder().encode("From: =?utf-8?B?w4l2YQ==?= <eva@x.com>\r\nTo: me@y.com\r\nSubject: Plan\r\nDate: Thu, 26 Nov 2026 07:30:33 -0800\r\n" +
+    'Content-Type: multipart/mixed; boundary="M"\r\n\r\n--M\r\nContent-Type: multipart/related; boundary="R"\r\n\r\n' +
+    '--R\r\nContent-Type: multipart/alternative; boundary="A"\r\n\r\n--A\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nplain\r\n' +
+    '--A\r\nContent-Type: text/html; charset=iso-8859-1\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<p>caf=E9 <img src=3D"cid:p1@x"></p>=\r\n<p>end</p>\r\n--A--\r\n' +
+    "--R\r\nContent-Type: image/png\r\nContent-ID: <p1@x>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw==\r\n--R--\r\n" +
+    '--M\r\nContent-Type: application/pdf; name="a.pdf"\r\nContent-Disposition: attachment; filename="a.pdf"\r\n\r\n%PDF\r\n' +
+    '--M\r\nContent-Type: message/rfc822; name="old.eml"\r\nContent-Disposition: attachment; filename="old.eml"\r\n\r\nSubject: Old\r\nContent-Type: text/html\r\n\r\n<p>old text</p>\r\n--M--\r\n');
+  const m = readMessage(src);
+  ok(m.headers.from === "Éva <eva@x.com>" && m.headers.subject === "Plan" && m.headers.to === "me@y.com", "its headers, encoded words decoded: " + JSON.stringify(m.headers));
+  ok(m.html === '<p>café <img src="cid:p1@x"></p><p>end</p>' && m.text === "plain", "its HTML read in its charset, and its plain text: " + JSON.stringify([m.html, m.text]));
+  ok(m.images.length === 1 && m.images[0].cid === "p1@x" && m.images[0].type === "image/png" && m.images[0].bytes.length === 4, "the picture its HTML shows: " + JSON.stringify(m.images.map(i => [i.cid, i.type, i.bytes.length])));
+  ok(JSON.stringify(m.files) === '["a.pdf","old.eml"]', "its files, the message it carries among them, and not that message's own text: " + JSON.stringify(m.files));
+  const plain = readMessage(new TextEncoder().encode("Subject: Hi\r\n\r\njust text\r\n"));
+  ok(plain.html === null && plain.text === "just text\r\n" && !plain.files.length, "a message of plain text alone: " + JSON.stringify(plain));
 }
 console.log(fail ? `${fail} FAIL` : "PASS");
 process.exit(fail ? 1 : 0);

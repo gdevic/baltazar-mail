@@ -651,6 +651,7 @@ input.ru-name { display: block; box-sizing: border-box; margin: -3px -5px; paddi
 .k-pdf { background: #c0392b; } .k-doc { background: #2b5797; } .k-sheet { background: #1e7145; } .k-slide { background: #c55a11; }
 .k-image { background: #6c3483; } .k-text { background: #5d6d7e; } .k-code { background: #34495e; } .k-zip { background: #8e6c1b; }
 .k-audio { background: #148f77; } .k-video { background: #943126; } .k-html { background: #b7950b; } .k-other { background: #707b7c; }
+.k-message { background: #1a6e8e; }
 
 /* viewer */
 #viewer { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; }

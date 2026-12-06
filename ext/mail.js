@@ -276,7 +276,7 @@ const FAILED = {
   "fetching the message": "Could not open the message.", "rendering the message": "Could not show the message.",
   "mark read": "Could not mark the message as read.", draft: "Could not open the draft.",
   send: "The message was not sent; it is back in the composer.", print: "Could not print the message.",
-  undo: "Could not undo the last action.", redo: "Could not redo the action.", compose: "Could not open the composer.",
+  undo: "Could not undo the last action.", redo: "Could not redo the action.", compose: "Could not open the composer.", forward: "Could not load the messages to forward.",
   mark: "Could not change whether the messages are read.", star: "Could not change the stars.",
   move: "Could not move the messages.", archive: "Could not archive the messages.", delete: "Could not delete the messages.",
   spam: "Could not mark the messages as spam.", notspam: "Could not mark the messages as not spam.",
@@ -1855,6 +1855,43 @@ async function startCompose(mode) {
     return opened;
   } catch (e) { if (!compose.isOpen()) hideReaderForCompose(false); handleError(e, "compose"); }
 }
+// One message for several (ids): a reply to the people a reply to each would go to, or a forward
+// carrying each whole, as a file of its source (.eml) named after its subject. A forward the
+// provider's size limit would refuse is refused before anything is fetched.
+async function composeMany(mode, ids) {
+  const seq = ++composeSeq, rows = byIds(ids);
+  if (!(await compose.close(true))) return;
+  const files = [];
+  if (mode === "forward") {
+    const size = rows.reduce((n, m) => n + (m.size || 0), 0), max = api.LIMITS.messageBytes;
+    if (size > max) { status(`not forwarded: the ${rows.length} messages come to ${Math.ceil(size / 1048576)} MB, and a message carries at most ${Math.round(max / 1048576)} MB`); return; }
+    const taken = new Set();
+    try {
+      for (const [k, m] of rows.entries()) {
+        status(`preparing ${k + 1} of ${rows.length}...`);
+        const bytes = await api.rawMessage(m.id);
+        if (seq !== composeSeq) return;
+        files.push(new File([bytes], emlName(m, taken), { type: "message/rfc822" }));
+      }
+    } catch (e) { status(""); handleError(e, "forward"); return; }
+  }
+  hideReaderForCompose(true);
+  try {
+    const opened = await compose.open({ mode, messages: rows, files, myEmail: $("account").textContent });
+    hideReaderForCompose(compose.isOpen());
+    status("");
+    return opened;
+  } catch (e) { if (!compose.isOpen()) hideReaderForCompose(false); handleError(e, "compose"); }
+}
+// The file name of a message's source: its subject, with what file names may not hold replaced,
+// and a number where taken (lowercase names) has it already.
+function emlName(m, taken) {
+  const stem = plainSubject(m.headers?.subject).replace(/[\\/:*?"<>|\x00-\x1f]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 80) || "message";
+  let name = `${stem}.eml`;
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${stem} (${n}).eml`;
+  taken.add(name.toLowerCase());
+  return name;
+}
 
 async function editDraft(i, { anyway = false } = {}) {
   const m = state.messages[i]; if (!m) return;
@@ -2596,25 +2633,31 @@ function runAction(act) {
 // one runs, as on the toolbar, and come back when it is done.
 let msgMenu = null;
 function greyBusy() { for (const b of $("toolbar").querySelectorAll("button[data-act]")) msgMenu?.(b.dataset.act, busy ? "Waiting for the action under way to finish" : ""); }
+// With several messages selected, an item either acts on all of them, its label counting them, or
+// is greyed out.
 function showContextMenu(x, y) {
   const ids = targetIds(); if (!ids.length) return;
   const first = byIds(ids)[0];
-  const n = ids.length > 1 ? ` (${ids.length})` : "";
+  const several = ids.length > 1, n = several ? ` (${ids.length})` : "";
   // The person the rows show (sender, or recipient in Sent and Drafts), if it is the same for all.
   const outgoing = ["SENT", "DRAFT"].includes(folderType(state.byId.get(state.view.folderId)));
   const people = byIds(ids).map(m => (outgoing ? m.headers?.to?.[0] : m.headers?.from?.[0]) || {});
   const who = people[0]?.email && people.every(p => (p.email || "").toLowerCase() === people[0].email.toLowerCase()) ? people[0] : null;
-  // Reply and Forward answer the row that was clicked; drafts are edited, not answered.
+  // Reply and Forward answer the row that was clicked, or all of those selected in one message;
+  // drafts are edited, not answered.
   const answerable = folderType(state.byId.get(state.view.folderId)) !== "DRAFT";
   const whoTitle = who && (who.name ? `${who.name} <${who.email}>` : who.email);
   // The clicked row's conversation (not in a conversation, which it is already), and the person's
   // mail and card.
-  const near = [...(state.view.kind === "conversation" ? [] : [["conversation", "Show conversation", "w"]]),
+  const near = [...(state.view.kind === "conversation" ? [] : [["conversation", "Show conversation", "w", several ? `For one message; ${ids.length} are selected` : "", several]]),
     ...(who ? [["find", outgoing ? "Find all to" : "Find all from", "", whoTitle], ["about", outgoing ? "About recipient..." : "About sender...", "", whoTitle]] : [])];
-  const more = [...near, ...(near.length ? [null] : []), ["rule", "Create rule from message...", "", "A rule for mail like this: from its mailing list, or its sender"], ["rules", `Run rules${n}...`, "", "Run the rules that are on over these messages; they say what they would do first"]];
-  // [action, label, shortcut, tooltip]; null is a separator
+  const rule = several ? [`Create rule from messages${n}...`, `A rule for ${rulePeople(byIds(ids)).outgoing ? "your mail to any of their recipients" : "mail from any of their senders"}`]
+    : ["Create rule from message...", "A rule for mail like this: from its mailing list, or its sender"];
+  const more = [...near, ...(near.length ? [null] : []), ["rule", rule[0], "", rule[1]], ["rules", `Run rules${n}...`, "", "Run the rules that are on over these messages; they say what they would do first"]];
+  // [action, label, shortcut, tooltip, disabled]; null is a separator
   const items = [
-    ...(answerable ? [["reply", "Reply", "r"], ["replyAll", "Reply all", "a"], ["forward", "Forward", "f"], null] : []),
+    ...(answerable ? [["reply", "Reply" + n, "r", several ? "One message to their senders" : ""], ["replyAll", "Reply all" + n, "a", several ? "One message to everyone on them" : ""],
+      ["forward", "Forward" + n, "f", several ? "One message with them attached" : ""], null] : []),
     ["archive", "Archive" + n, "e"], ["move", "Move..." + n, "v"], ["spam", spamLabel(ids) + n, "!"], ["delete", "Delete" + n, "Del"], null,
     ["read", (first.flags?.read ? "Mark unread" : "Mark read") + n, "u"],
     ["star", (first.flags?.flagged ? "Unstar" : "Star") + n, "s"],
@@ -2624,8 +2667,10 @@ function showContextMenu(x, y) {
     if (act === "about") openCard({ getBoundingClientRect: () => ({ left: x, top: y, bottom: y }) }, who.email, who.name || "");
     else if (act === "find") findFrom(who.email, outgoing ? "to" : "from");
     else if (act === "conversation") showConversation(state.messages[state.selected]);
+    else if (act === "rule" && several) createRuleFromMany(byIds(ids));
     else if (act === "rule") createRuleFrom(state.messages[state.selected] || first);
     else if (act === "rules") runRules({ rows: byIds(ids), where: ids.length > 1 ? `the ${ids.length} messages selected` : "this message" });
+    else if ((act === "reply" || act === "replyAll" || act === "forward") && several) composeMany(act, ids);
     else if (act === "reply" || act === "replyAll" || act === "forward") answerRow(state.selected, act);
     else runAction(act);
   });
@@ -2892,14 +2937,29 @@ async function openRules(opts = {}) {
   if (state.view === v && !compose.isOpen() && !opts.make) ruleview.focus();
 }
 const refOf = f => ({ id: f.id, path: f.name, type: rules.typeOf(f) });
+// Whether a message is the user's own (in Sent or Drafts), by its folder, else the one viewed.
+const ownMail = m => ["SENT", "DRAFT"].includes(folderType(state.byId.get(m.folder?.id) || state.byId.get(state.view.folderId)));
 // A rule for mail like a message (its menu's Create rule from message): its mailing list, read from
 // its headers, or its sender.
 async function createRuleFrom(m) {
   if (!m) return;
-  const outgoing = ["SENT", "DRAFT"].includes(folderType(state.byId.get(m.folder?.id) || state.byId.get(state.view.folderId)));
+  const outgoing = ownMail(m);
   let headers = m.headers?.all || null;
   if (!headers && !outgoing) { try { headers = await api.headers(m); } catch { headers = null; } }
   openRules({ make: rules.fromMessage(m, headers, { outgoing }) });
+}
+// Whom a rule made from several messages (rows) names, each once: the senders of those that came
+// to the user, or where all are the user's own, the people they went to (outgoing).
+function rulePeople(rows) {
+  const incoming = rows.filter(m => !ownMail(m)), outgoing = !incoming.length, seen = new Set();
+  const people = (outgoing ? rows.map(m => m.headers?.to?.[0]) : incoming.map(m => m.headers?.from?.[0]))
+    .filter(p => p?.email && !seen.has(p.email.toLowerCase()) && seen.add(p.email.toLowerCase()));
+  return { people, outgoing };
+}
+// A rule for mail from any of the senders of messages (their menu's Create rule from messages).
+function createRuleFromMany(rows) {
+  const { people, outgoing } = rulePeople(rows);
+  openRules({ make: rules.fromPeople(people, { outgoing }) });
 }
 // The rules that are on, run over a folder's newest mail (refs) or over messages (rows), once the
 // user has seen what they would do. where: what they run over, in words.
@@ -3228,11 +3288,11 @@ function onKey(e) {
     case "k": case "ArrowUp": e.preventDefault(); select(state.selected - 1); break;
     case "Enter": case "o": if (state.selected >= 0) (folderType(state.byId.get(state.view.folderId)) === "DRAFT" ? editDraft(state.selected) : open(state.selected)); break;
     case "c": e.preventDefault(); startCompose("new"); break;
-    case "a": e.preventDefault(); startCompose("replyAll"); break;
-    case "f": e.preventDefault(); startCompose("forward"); break;
+    case "a": e.preventDefault(); answerKey("replyAll"); break;
+    case "f": e.preventDefault(); answerKey("forward"); break;
     case "/": e.preventDefault(); $("search").focus(); $("search").select(); break;
     case "g": pendingG = true; setTimeout(() => pendingG = false, 1200); break;
-    case "r": e.preventDefault(); startCompose("reply"); break;
+    case "r": e.preventDefault(); answerKey("reply"); break;
     case "R": loadList("refresh", null, { told: true }); break;
     case "n": if (state.more) loadList("more"); break;
     case "i": loadImages(); break;
@@ -3256,9 +3316,19 @@ function onKey(e) {
     case "z": e.preventDefault(); runAction("undo"); break;
     case "Z": e.preventDefault(); runAction("redo"); break;
     case "y": e.preventDefault(); if (!e.repeat) openHistory(); break;
-    // not in a conversation, which is the one it would show
-    case "w": if (!e.repeat && state.view.kind !== "conversation") showConversation(state.messages[state.selected]); break;
+    // not in a conversation, which is the one it would show, and of one message only
+    case "w":
+      if (e.repeat || state.view.kind === "conversation") break;
+      if (state.marked.size > 1) status(`w shows one message's conversation; ${state.marked.size} are selected`);
+      else showConversation(state.messages[state.selected]);
+      break;
   }
+}
+// r, a and f: as the message menu's Reply, Reply all and Forward, for all the messages selected
+// when there are several (drafts are edited, not answered), else for the open message.
+function answerKey(mode) {
+  const ids = targetIds();
+  if (ids.length > 1 && folderType(state.byId.get(state.view.folderId)) !== "DRAFT") composeMany(mode, ids); else startCompose(mode);
 }
 
 // ---------- theme / settings ----------

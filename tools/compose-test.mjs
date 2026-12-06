@@ -29,6 +29,11 @@ eq(replyRecipients("reply", { from: [M], to: [M, B] }, me), { to: [B], cc: [] },
 eq(replyRecipients("replyAll", { from: [M], to: [M, B], cc: [A] }, me), { to: [B], cc: [A] }, "and so does reply all");
 eq(replyRecipients("reply", { from: [M], to: [M] }, me), { to: [M], cc: [] }, "a note to oneself is answered to oneself");
 eq(replyRecipients("replyAll", { from: [A], to: [M, B, { email: "ANN@y.org" }], cc: [B, A] }, me), { to: [A, B], cc: [] }, "recipients are listed once");
+// one reply to several messages: those a reply to each would have
+const C = { name: "Cy", email: "cy@w.io" }, D = { name: "Di", email: "di@v.net" };
+eq(replyRecipients("reply", [{ from: [A], to: [M], cc: [C] }, { from: [B], replyTo: [D], to: [M, C] }, { from: [{ email: "ANN@y.org" }], to: [M] }], me), { to: [A, D], cc: [] }, "a reply to several goes to each one's sender or Reply-To, once");
+eq(replyRecipients("replyAll", [{ from: [A], to: [M], cc: [C] }, { from: [B], to: [M, C], cc: [D] }], me), { to: [A, B, C], cc: [D] }, "reply all to several: an address in To of one and Cc of another goes in To");
+eq(replyRecipients("reply", [{ from: [A], to: [M] }, { from: [M], to: [B] }], me), { to: [A, B], cc: [] }, "one's own sent mail among them adds its recipients");
 // what people type into the link dialog
 for (const [input, want] of [["https://x.org/a?b=1", "https://x.org/a?b=1"], ["HTTP://X.ORG", "HTTP://X.ORG"], ["example.com", "https://example.com"],
   ["www.example.co.uk/path#top", "https://www.example.co.uk/path#top"], ["host.example.com:8080/x", "https://host.example.com:8080/x"], ["me@example.com", "mailto:me@example.com"],

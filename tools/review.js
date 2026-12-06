@@ -478,6 +478,25 @@ scenario("in a dark theme the viewers take the app's colours, a document's pages
   expect(!/color-scheme:dark/.test(asWritten) && /#ffffff/i.test(asWritten), "and shown as written once messages are: " + asWritten.slice(-200));
 }, { settings: { theme: "dark" } });
 
+scenario("an attached message opens as a message: its sender, recipients, date and subject over its text, its pictures in place and its files named", async ({ page, mock, thumbPng }, expect) => {
+  mock.patchBody = (id, m) => { if (id.startsWith("MSG1_")) Object.assign(m.attachments[1], { filename: "Plan.eml", type: "message", subtype: "rfc822" }); };
+  const eml = 'From: Eva <eva@x.com>\r\nTo: me@y.com\r\nSubject: Plan\r\nDate: Thu, 26 Nov 2026 07:30:33 -0800\r\nContent-Type: multipart/mixed; boundary="M"\r\n\r\n' +
+    '--M\r\nContent-Type: multipart/related; boundary="R"\r\n\r\n--R\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<p>Meet at <b>ten</b>=\r\n.</p><img alt=3D"pic" src=3D"cid:p1@x">\r\n' +
+    "--R\r\nContent-Type: image/png\r\nContent-ID: <p1@x>\r\nContent-Transfer-Encoding: base64\r\n\r\n" + thumbPng.toString("base64") + "\r\n--R--\r\n" +
+    '--M\r\nContent-Type: application/pdf; name="a.pdf"\r\nContent-Disposition: attachment; filename="a.pdf"\r\n\r\n%PDF\r\n--M--\r\n';
+  mock.patchRaw = raw => partBytes(raw, "data.csv", Buffer.from(eml));
+  await page.locator("#rows .row").nth(1).click(); await page.waitForTimeout(800);
+  const card = await page.locator("#r-attach .att-card").nth(1).evaluate(c => [c.querySelector(".att-thumb").textContent, c.querySelector(".att-name").textContent]);
+  await page.locator("#r-attach .att-card").nth(1).click();
+  await page.waitForSelector('#v-body iframe[title="Message"]', { timeout: 10000 });
+  const doc = await page.locator("#v-body iframe").getAttribute("srcdoc"), meta = await page.locator("#v-meta").textContent();
+  const shown = await page.frameLocator("#v-body iframe").locator("body").evaluate(b => ({ text: b.innerText.replace(/\s+/g, " ").trim(), img: (b.querySelector("img")?.getAttribute("src") || "").slice(0, 22) })).catch(e => ({ error: e.message }));
+  expect(JSON.stringify(card) === '["MAIL","Plan.eml"]' && /MAIL/.test(meta), "an attached message is a mail in the strip and the viewer: " + JSON.stringify([card, meta]));
+  expect(/^From: Eva <eva@x\.com> To: me@y\.com Date: .+ Subject: Plan Attached: a\.pdf Meet at ten\.$/.test(shown.text) && shown.img === "data:image/png;base64,",
+    "its headers over its text, the quoted-printable undone, its picture in place: " + JSON.stringify(shown));
+  expect(/default-src 'none'/.test(doc) && !/cid:p1@x/.test(doc), "in the frame that loads nothing but what it holds: " + doc.slice(0, 200));
+});
+
 scenario("a PDF the viewer has to repair is shown without a warning in the console", async ({ page, mock, FX }, expect) => {
   // its startxref points nowhere, so PDF.js indexes the file and would warn that it did
   const pdf = Buffer.from(fs.readFileSync(path.join(FX, "report.pdf")).toString("latin1").replace(/startxref\n\d+/, "startxref\n12"), "latin1");
@@ -3023,6 +3042,58 @@ scenario("a rule made from a message waits for its folder, cannot be switched on
     "Run now asks with what it would do, and is one undo entry: " + JSON.stringify(r.ran));
   expect(JSON.stringify(r.activity) === JSON.stringify([["moved to Projects", "Subject 1-1", false]]) && JSON.stringify(r.undone.activity) === "[true]" && r.undone.back === 2, "Activity lists the move, and strikes it out once undone: " + JSON.stringify([r.activity, r.undone]));
 }, { settings: { pollSec: 600 } });
+
+scenario("with several messages selected, Reply, Reply all and Forward answer all of them in one message, a rule names all their senders, and Show conversation is greyed out", async ({ page, calls, rawCalls }, expect) => {
+  const r = {}, chips = (page, f) => page.$$eval(`#c-${f} .chip`, els => els.map(e => e.title));
+  const composer = async () => ({ title: await page.locator("#c-title").textContent(), to: await chips(page, "to"), cc: await chips(page, "cc"), subject: await page.inputValue("#c-subject"),
+    quoted: await page.locator("#c-editor .ymq").count(), files: await page.locator("#c-filelist .c-file").allTextContents() });
+  const menuOn = async () => { await page.locator("#rows .row").nth(1).click({ button: "right" }); await page.waitForTimeout(150); };
+  await page.locator("#rows .row").nth(0).click(); await page.waitForTimeout(600);
+  await page.locator("#rows .row").nth(1).click({ modifiers: ["Control"] }); await page.waitForTimeout(200);
+  await menuOn();
+  r.menu = await page.locator("#ctx > div").evaluateAll(es => es.map(e => [e.querySelector("span").textContent, e.classList.contains("off"), e.title]));
+  await page.locator("#ctx [data-act=\"conversation\"]").click(); await page.waitForTimeout(200);
+  r.stays = { open: await page.locator("#ctx").isVisible(), title: await page.locator("#list-title").textContent() };
+  await page.keyboard.press("Escape");
+  await page.locator("#list").focus(); await page.keyboard.press("w"); await page.waitForTimeout(300);
+  r.w = { title: await page.locator("#list-title").textContent(), said: await page.locator("#st-msg").textContent() };
+  // Reply (2): to both senders, under no subject (theirs differ), nothing quoted
+  await menuOn(); await pickMenu(page, "Reply (2)");
+  await page.waitForSelector("#compose:not(.hidden)");
+  r.reply = await composer();
+  await page.click("#c-discard"); await composerHidden(page);
+  // a, Reply all (2): both senders, and the one they copied
+  await page.locator("#list").focus(); await page.keyboard.press("a");
+  await page.waitForSelector("#compose:not(.hidden)");
+  r.all = await composer();
+  await page.click("#c-discard"); await composerHidden(page);
+  // Forward (2): each message whole, as a file of its source, saved as such
+  const sources = () => rawCalls.filter(c => c.url.includes("/content/rawplaintext")).length, before = sources();
+  await menuOn(); await pickMenu(page, "Forward (2)");
+  await page.waitForSelector("#compose:not(.hidden)");
+  r.forward = { ...(await composer()), fetched: sources() - before };
+  const saved = saves(calls).length;
+  await page.keyboard.press("Control+s");
+  for (let i = 0; i < 40 && saves(calls).length === saved; i++) await sleep(100);
+  r.forward.parts = (saves(calls).at(-1)?.envelope?.requests?.[0]?.payloadParts || []).slice(1).map(p => [decodeURIComponent(p.partName), p.contentType]);
+  await page.click("#c-discard"); await composerHidden(page);
+  // Create rule from messages (2): mail from either sender
+  await menuOn(); await pickMenu(page, "Create rule from messages");
+  await page.waitForSelector("#rule .ru-card");
+  r.rule = { sentence: await sentence(page), rows: await ruleRows(page) };
+  const item = label => r.menu.find(x => x[0] === label) || null;
+  expect(JSON.stringify([item("Reply (2)"), item("Reply all (2)"), item("Forward (2)")]) === JSON.stringify([["Reply (2)", false, "One message to their senders"], ["Reply all (2)", false, "One message to everyone on them"], ["Forward (2)", false, "One message with them attached"]]),
+    "Reply, Reply all and Forward count the messages: " + JSON.stringify(r.menu));
+  expect(JSON.stringify(item("Show conversation")) === JSON.stringify(["Show conversation", true, "For one message; 2 are selected"]) && r.stays.open && r.stays.title === "Inbox",
+    "Show conversation is greyed out, says why, and a click on it does nothing: " + JSON.stringify([item("Show conversation"), r.stays]));
+  expect(JSON.stringify(item("Create rule from messages (2)...")) === JSON.stringify(["Create rule from messages (2)...", false, "A rule for mail from any of their senders"]), "the rule is made from both: " + JSON.stringify(r.menu));
+  expect(r.w.title === "Inbox" && r.w.said === "w shows one message's conversation; 2 are selected", "w says why it shows nothing: " + JSON.stringify(r.w));
+  expect(JSON.stringify(r.reply) === JSON.stringify({ title: "Reply (2)", to: ["Sender 1 <s1@x.com>", "Sender 2 <s2@x.com>"], cc: [], subject: "", quoted: 0, files: [] }), "Reply (2) goes to both senders: " + JSON.stringify(r.reply));
+  expect(JSON.stringify(r.all) === JSON.stringify({ title: "Reply all (2)", to: ["Sender 1 <s1@x.com>", "Sender 2 <s2@x.com>"], cc: ["Other <o@x.com>"], subject: "", quoted: 0, files: [] }), "a, Reply all (2), adds whom they copied, once: " + JSON.stringify(r.all));
+  expect(r.forward.title === "Forward (2)" && !r.forward.to.length && r.forward.subject === "" && r.forward.fetched === 2 && r.forward.files.length === 2 && /^Subject 1-1\.eml /.test(r.forward.files[0]) && /^Subject 1-2\.eml /.test(r.forward.files[1]) &&
+    JSON.stringify(r.forward.parts) === JSON.stringify([["Subject 1-1.eml", "message/rfc822"], ["Subject 1-2.eml", "message/rfc822"]]), "Forward (2) attaches each message's source, and saves them as messages: " + JSON.stringify(r.forward));
+  expect(/s1@x\.com/.test(r.rule.sentence) && /s2@x\.com/.test(r.rule.sentence) && r.rule.rows[0]?.[0] === "Sender 1 and Sender 2", "the rule takes mail from either sender: " + JSON.stringify(r.rule));
+});
 
 scenario("conditions written in Advanced and chosen in Simple say the same; Advanced says how text reads, and what does not read and where; the ? puts examples in", async (h, expect) => {
   const { page } = h, r = {};

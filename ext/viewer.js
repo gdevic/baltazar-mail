@@ -6,12 +6,13 @@
 import { asText, hexDump } from "./bytes.js";
 import { esc, noBidi, plural } from "./text.js";
 import { zipWriter, flatName, uniqueName } from "./zip.js";
+import { readMessage } from "./mime.js";
 
 const $ = id => document.getElementById(id);
 export const sizeStr = n => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`;
 const extOf = n => (String(n || "").match(/\.([a-z0-9]{1,6})$/i)?.[1] || "").toLowerCase();
 
-const TEXT = new Set(["txt", "log", "md", "markdown", "ini", "cfg", "conf", "yaml", "yml", "toml", "ics", "vcf", "eml", "csv", "tsv", "json", "xml", "srt", "diff", "patch"]);
+const TEXT = new Set(["txt", "log", "md", "markdown", "ini", "cfg", "conf", "yaml", "yml", "toml", "ics", "vcf", "csv", "tsv", "json", "xml", "srt", "diff", "patch"]);
 const CODE = new Set(["c", "h", "cpp", "hpp", "cc", "cs", "java", "py", "js", "ts", "go", "rs", "sh", "bat", "ps1", "pl", "rb", "php", "sql", "v", "sv", "vh", "vhd", "vhdl", "asm", "s", "inc", "mk", "cmake", "tcl", "qsf", "sdc", "ucf", "xdc", "lua", "kt", "swift"]);
 const IMAGE = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico", "avif"]);
 const AUDIO = new Set(["mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus"]);
@@ -25,9 +26,10 @@ const ZIP = new Set(["zip", "jar", "apk", "docm"]);
 // nothing: senders often give a generic type (a .docx sent as application/zip).
 export function kindOf(a) {
   const ext = extOf(a.filename), sub = (a.subtype || "").toLowerCase(), type = (a.type || "").toLowerCase();
-  const byExt = ext === "pdf" ? "pdf" : IMAGE.has(ext) ? "image" : ext === "html" || ext === "htm" ? "html" : AUDIO.has(ext) ? "audio" : VIDEO.has(ext) ? "video"
+  const byExt = ext === "pdf" ? "pdf" : IMAGE.has(ext) ? "image" : ext === "html" || ext === "htm" ? "html" : ext === "eml" ? "message" : AUDIO.has(ext) ? "audio" : VIDEO.has(ext) ? "video"
     : ZIP.has(ext) ? "zip" : OFFICE_DOC.has(ext) ? "doc" : OFFICE_SHEET.has(ext) ? "sheet" : OFFICE_SLIDE.has(ext) ? "slide" : CODE.has(ext) ? "code" : TEXT.has(ext) ? "text" : null;
   if (byExt) return byExt;
+  if (type === "message" && sub === "rfc822") return "message";
   if (sub === "pdf") return "pdf";
   if (type === "image") return "image";
   if (sub === "html") return "html";
@@ -40,7 +42,7 @@ export function kindOf(a) {
   if (type === "text") return "text";
   return "other";
 }
-const LABEL = { pdf: "PDF", image: "IMG", html: "HTML", audio: "AUD", video: "VID", zip: "ZIP", doc: "DOC", sheet: "XLS", slide: "PPT", code: "CODE", text: "TXT", other: "FILE" };
+const LABEL = { pdf: "PDF", image: "IMG", html: "HTML", message: "MAIL", audio: "AUD", video: "VID", zip: "ZIP", doc: "DOC", sheet: "XLS", slide: "PPT", code: "CODE", text: "TXT", other: "FILE" };
 // The coloured tile a file shows as: its kind's label, or for text and code its own extension.
 export function tile(a) {
   const k = kindOf(a), ext = extOf(a.filename);
@@ -324,9 +326,10 @@ async function show(i) {
     } else if (k === "audio" || k === "video") {
       body.innerHTML = center(`<${k} controls autoplay></${k}>`);
       body.querySelector(k).src = objectUrl(blob, MIME[ext]);
-    } else if (k === "html") {
-      const { html, page } = hooks.attachedHtml(await textOf(blob));
-      body.innerHTML = `<iframe sandbox="" referrerpolicy="no-referrer" title="HTML"></iframe>`;
+    } else if (k === "html" || k === "message") {
+      const { html, page } = hooks.attachedHtml(k === "html" ? await textOf(blob) : messageHtml(readMessage(new Uint8Array(await blob.arrayBuffer()))));
+      if (stale()) return;
+      body.innerHTML = `<iframe sandbox="" referrerpolicy="no-referrer" title="${k === "html" ? "HTML" : "Message"}"></iframe>`;
       const frame = body.querySelector("iframe");
       if (page) frame.style.background = page.bg;
       frame.srcdoc = `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">` +
@@ -356,6 +359,20 @@ async function show(i) {
     $("v-dl2").onclick = () => download(a);
     if (raw) $("v-raw").onclick = () => showRaw(ctx, raw, text);
   }
+}
+
+// An attached message (readMessage) as a page: who sent it, to whom, when and about what, and the
+// files it carries, over its text, with the pictures its text shows in place as data: URLs, the
+// one kind of picture its frame loads.
+function messageHtml(m) {
+  const h = m.headers, when = h.date && !isNaN(Date.parse(h.date)) ? new Date(h.date).toLocaleString() : h.date || "";
+  const row = (name, v) => v ? `<div><b>${name}:</b> ${esc(noBidi(v))}</div>` : "";
+  const head = `<div style="font:13px sans-serif;padding-bottom:8px;margin-bottom:12px;border-bottom:1px solid #8888">${row("From", h.from)}${row("To", h.to)}${row("Cc", h.cc)}${row("Date", when)}${row("Subject", h.subject)}${m.files.length ? row("Attached", m.files.join(", ")) : ""}</div>`;
+  const b64 = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)); return btoa(s); };
+  const literal = s => s.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&");
+  let text = m.html ?? `<div style="white-space:pre-wrap">${esc(m.text)}</div>`;
+  for (const img of m.images) text = text.replace(new RegExp("cid:" + literal(img.cid), "gi"), "data:" + img.type + ";base64," + b64(img.bytes));
+  return head + text;
 }
 
 const RAW_VIEW_MAX = 100 * 1024;

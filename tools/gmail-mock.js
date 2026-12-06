@@ -166,6 +166,9 @@ function createGmail(opts = {}) {
   function view(m, q) {
     const fields = q.get("fields") || "";
     if (q.get("format") === "minimal") return { id: m.id, threadId: m.threadId, labelIds: m.labelIds, snippet: m.snippet, internalDate: m.internalDate, sizeEstimate: m.sizeEstimate };
+    // its source (raw, a message's own where a test gives one, else its headers and snippet),
+    // base64url as Gmail sends it
+    if (q.get("format") === "raw") return { raw: Buffer.from(m.raw ?? m.payload.headers.map(h => `${h.name}: ${h.value}`).join("\r\n") + "\r\n\r\n" + (m.snippet || "") + "\r\n", "latin1").toString("base64url") };
     const strip = p => { const out = { partId: p.partId, mimeType: p.mimeType, filename: p.filename, headers: p.headers, body: { size: p.body.size, ...(p.body.attachmentId ? { attachmentId: p.body.attachmentId } : {}), ...(fields.includes("payload)") || fields === "" || fields.includes("payload") && !fields.includes("body/size") ? (p.body.data ? { data: p.body.data } : {}) : {}) } }; if (p.parts) out.parts = p.parts.map(strip); return out; };
     const payload = strip(m.payload);
     if (q.get("format") === "metadata") { const wanted = q.getAll("metadataHeaders").map(x => x.toLowerCase()); return { id: m.id, threadId: m.threadId, labelIds: m.labelIds, internalDate: m.internalDate, sizeEstimate: m.sizeEstimate, payload: { mimeType: m.payload.mimeType, headers: wanted.length ? m.payload.headers.filter(h => wanted.includes(h.name.toLowerCase())) : m.payload.headers } }; }

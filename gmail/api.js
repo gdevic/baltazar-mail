@@ -15,6 +15,7 @@ import { sniffImage, dataUrl } from "./bytes.js";
 import { remember, rememberUntil } from "./cache.js";
 import { clean, fieldAtom } from "./query.js";
 import { esc } from "./text.js";
+import { listParts, extract } from "./mime.js";
 import { ApiError, TIMEOUTS, Timeout, Offline, link, deadlined, activity, normalizeFolders, isMessageId, checkIds, refsFrom } from "./adapter.js";
 
 export { NotSignedIn, ApiError, TIMEOUTS, Timeout, Offline, link, activity, normalizeFolders, isMessageId };
@@ -578,14 +579,21 @@ export async function markFolderRead(id) {
 const headerMap = list => { const h = {}; for (const x of list || []) { const k = String(x.name || "").toLowerCase(); if (!(k in h)) h[k] = x.value || ""; } return h; };
 const partHeader = (p, name) => (p.headers || []).find(h => String(h.name).toLowerCase() === name)?.value || "";
 const contentIdOf = p => partHeader(p, "content-id").replace(/^\s*<|>\s*$/g, "").trim();
-// The leaves of a payload tree, depth first, each with Gmail's own partId.
+// An attached message (message/rfc822 with a name, or marked an attachment) is one file, as Yahoo
+// lists it, and its text follows the message's own (textParts), as Yahoo shows it. Gmail gives it
+// holding the parts of that message, and with no attachment id: its bytes are cut from the source
+// of the message that carries it (partBytes).
+const isMessage = type => /^message\/rfc822$/i.test(type || "");
+const attachedMessage = p => isMessage(p?.mimeType) && (!!p.filename || /^\s*attachment/i.test(partHeader(p, "content-disposition")));
+// The leaves of a payload tree, depth first, each with Gmail's own partId; an attached message is
+// one.
 function leaves(payload, out = []) {
   if (!payload) return out;
-  if (payload.parts?.length) { for (const p of payload.parts) leaves(p, out); return out; }
+  if (payload.parts?.length && !attachedMessage(payload)) { for (const p of payload.parts) leaves(p, out); return out; }
   out.push(payload);
   return out;
 }
-const isFile = p => !!(p.filename || contentIdOf(p));
+const isFile = p => !!(p.filename || contentIdOf(p)) || attachedMessage(p);
 // A part is inline only when the text shows it: its Content-ID is a cid: source in the HTML.
 // Content-Disposition does not decide it, since some mailers mark every attachment inline.
 const dispositionOf = (p, html) => contentIdOf(p) && html.toLowerCase().includes(`cid:${contentIdOf(p).toLowerCase()}`) ? "inline" : "attachment";
@@ -594,7 +602,7 @@ const dispositionOf = (p, html) => contentIdOf(p) && html.toLowerCase().includes
 // (a folder's list of attachments) can be fetched and shown without the message's body.
 function rowFiles(node, related = false, out = []) {
   if (!node) return out;
-  if (node.parts?.length) {
+  if (node.parts?.length && !attachedMessage(node)) {
     const r = related || /^multipart\/related$/i.test(node.mimeType || "");
     for (const p of node.parts) rowFiles(p, r, out);
   } else if (isFile(node)) {
@@ -812,10 +820,11 @@ const notePart = (msgId, p, keep) => remember(partRefs, partKey(msgId, p.partId)
 const BODY_FIELDS = "id,threadId,labelIds,snippet,internalDate,sizeEstimate,payload";
 
 // The parts that make up the text a reader shows, in order: an alternative gives its preferred
-// branch (HTML when html, else plain text), related its root, and any other multipart every text
-// part it holds, so text after an attachment is shown too. Named parts and attachments are files.
+// branch (HTML when html, else plain text), related its root, and any other multipart, and an
+// attached message, every text part it holds, so text after an attachment is shown too. Named
+// parts and attachments are files.
 function textParts(node, html) {
-  if (!node || node.filename) return [];
+  if (!node || (node.filename && !attachedMessage(node))) return [];
   const type = String(node.mimeType || "").toLowerCase();
   if (node.parts?.length) {
     if (type === "multipart/alternative") {
@@ -869,7 +878,10 @@ export async function body(msgId) {
 }
 
 // { bytes, type, filename } of one attachment: Gmail's attachments.get by the part's attachment
-// id, which body() noted; a part not seen yet is looked up first. The newest parts stay cached.
+// id, which body() noted; a part not seen yet is looked up first. An attached message has none,
+// and is cut from the source of the message instead (mime.js numbers parts from 1, the IMAP way,
+// where Gmail numbers them from 0; a part whose number does not match is found by its name). The
+// newest parts stay cached.
 // What the caches of parts may hold, whatever the number of entries: attachments' bytes, and
 // pictures as data: URLs (a character a byte), since a picture in mail can be several megabytes.
 const BYTES_KEPT = 48 << 20, PICTURES_KEPT = 32 << 20;
@@ -880,16 +892,25 @@ export async function partBytes(msgId, a) {
   const key = partKey(msgId, a.partId);
   if (bytesCache.has(key)) return bytesCache.get(key);
   let ref = partRefs.get(key);
-  if (!ref || (ref.data == null && !ref.attachmentId)) {
+  if (!ref || (ref.data == null && !ref.attachmentId && !isMessage(ref.type))) {
     const m = await call("GET", `/messages/${msgId}`, { query: { format: "full", fields: "payload" }, units: UNITS.whole });
     for (const p of leaves(m.payload)) if (p.partId != null) notePart(msgId, p, true);
     ref = partRefs.get(key) || [...partRefs.entries()].find(([k, v]) => k.startsWith(msgId + "/") && a.filename && v.filename === a.filename)?.[1];
     if (!ref) throw new ApiError("attachment not found in the message");
   }
-  const bytes = ref.data != null ? fromB64url(ref.data) : await partData(msgId, { body: { attachmentId: ref.attachmentId } });
+  const imap = id => String(id).split(".").map(n => Number(n) + 1).join(".");
+  const bytes = ref.data != null ? fromB64url(ref.data) : ref.attachmentId ? await partData(msgId, { body: { attachmentId: ref.attachmentId } })
+    : isMessage(ref.type) ? extract(listParts(await rawMessage(msgId)), imap(a.partId), a.filename || ref.filename).bytes : new Uint8Array(0);
   const out = { bytes, type: ref.type, filename: ref.filename };
   rememberUntil(bytesCache, key, Promise.resolve(out), { max: 20, maxBytes: BYTES_KEPT, sizeOf: x => x.bytes.byteLength });
   return out;
+}
+
+// A message's whole RFC 822 source, as Gmail keeps it.
+export async function rawMessage(msgId) {
+  checkIds([msgId]);
+  const m = await call("GET", `/messages/${msgId}`, { query: { format: "raw", fields: "raw" }, timeout: TIMEOUTS.raw, units: UNITS.whole });
+  return fromB64url(m.raw);
 }
 
 // Gmail has no download link of its own; the viewer saves the fetched bytes instead.
