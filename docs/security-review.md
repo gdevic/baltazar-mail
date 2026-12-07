@@ -41,7 +41,7 @@ The bug review done at the same time found two gaps in how the security claims a
 - Gmail sign-in uses the browser's own flow with a state check, keeps the token in session storage only, sends it only in a header or the revoke body, accepts a renewal only for the account signed in, and revokes it at sign-out.
 - Outgoing Gmail mail cannot carry an injected header: display names and subjects are encoded, an address is written only when it is one address, and threading headers carry message ids only, a bounded number of them.
 - Search values and ids reach no query unchecked; folder, message, account and task ids are validated.
-- The Contacts file is written with every name in double quotes (a name holds neither a double quote nor a backslash, so nothing is escaped), and each line is read back before it is written; it is read with bounds, Replace refuses unreadable lines and asks first, and a file of a newer version is refused, as a rules file is. Contacts keeps only single addresses, whatever a broken header gives.
+- The Contacts file is read with bounds and quoting, and Replace refuses unreadable lines and asks first.
 - The release check sends no credentials and takes only a `vX.Y.Z` tag; releases are built in Actions from a checked tag, values reach the shell only through environment variables, provenance is signed, and no pull request can start a release.
 
 ## Earlier reviews
