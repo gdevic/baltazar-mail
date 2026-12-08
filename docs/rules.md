@@ -133,7 +133,7 @@ In Advanced, the system folders are the words `inbox`, `sent`, `drafts`, `archiv
 | Mark read or unread | read or unread |
 | Star or unstar | star or unstar |
 | Forward to | the addresses (up to 20), whether with its attachments, and a note above the forwarded message if you like |
-| Reply with | the reply's text, and how many days at least between replies to one sender (1 to 365, 4 at first) |
+| Reply with | the reply's text, sent with your signature and nothing of the message it answers, and how many days at least between replies to one sender (1 to 365, 4 at first) |
 | Notify me | nothing: the message is listed in a green bar at the top of the mail tab |
 
 A rule files a message one way at most: Move to, Archive, Delete and Mark as spam exclude each other. A rule that forwards or replies asks before it is switched on, sends through the undo-send queue, at most 10 messages an hour and 50 a day, and never replies to a mailing list, automated mail or your own.
