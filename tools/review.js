@@ -365,15 +365,15 @@ scenario("attachments download in one ZIP file, all of them or the selected ones
   const card = i => page.locator("#r-attach .att-card").nth(i);
   await page.locator("#rows .row").nth(1).click();
   await page.waitForSelector("#r-attach .att-card");
-  // under a message: Download all alone, then Download selected for two of the seven
+  // under a message: the clicked file's own two lines and Download all, then Download selected for two of the seven
   const plain = await menuOf(page, card(0));
-  expect(JSON.stringify(plain) === JSON.stringify(["Download all"]), "with nothing selected the menu has Download all alone: " + JSON.stringify(plain));
+  expect(JSON.stringify(plain) === JSON.stringify(["PreviewEnter", "Download", "Download all"]), "with nothing selected the menu has the file's own lines and Download all: " + JSON.stringify(plain));
   await page.keyboard.press("Escape");
   await card(1).click({ modifiers: ["Control"] }); await card(3).click({ modifiers: ["Control"] });
   const picked = { marked: await page.locator("#r-attach .att-card.marked").count(), viewer: await page.locator("#viewer").isVisible() };
   expect(picked.marked === 2 && !picked.viewer, "Ctrl-click selects a file and does not preview it: " + JSON.stringify(picked));
   const some = await menuOf(page, card(0));
-  expect(JSON.stringify(some) === JSON.stringify(["Download all", "Download selected (2)"]), "with some selected the menu offers them too: " + JSON.stringify(some));
+  expect(JSON.stringify(some) === JSON.stringify(["PreviewEnter", "Download", "Download all", "Download selected (2)"]), "with some selected the menu offers them too: " + JSON.stringify(some));
   const sel = await zipOf(() => pickMenu(page, "Download selected"));
   const csv = await sel.z.file("data.csv")?.async("string"), when = new Date(Number(msg(2, "1").headers.date) * 1000);
   expect(sel.name === "Subject 1-2.zip" && sel.files.join("|") === "data.csv|photo.png" && csv === "name,qty\nZ80,2\n6502,1\n",
@@ -404,8 +404,8 @@ scenario("attachments download in one ZIP file, all of them or the selected ones
   await page.keyboard.press("Escape");
   await row(0).click({ modifiers: ["Control"] });
   const one = await menuOf(page, row(0));
-  expect(one.includes("Download selected (1)"), "one of two selected: " + JSON.stringify(one));
-  const single = await saved(() => pickMenu(page, "Download selected"));
+  expect(!one.some(t => t.startsWith("Download selected")), "one file selected is the one clicked, which Download saves: " + JSON.stringify(one));
+  const single = await saved(() => pickMenu(page, "Download"));
   expect(single.name === "f.pdf" && single.bytes.equals(fs.readFileSync(path.join(h.FX, "report.pdf"))), "one file is saved as itself: " + single.name);
   await page.locator("#list").focus(); await page.keyboard.press("Control+a");
   const every = { marked: await page.locator("#f-rows .frow.marked").count(), count: await page.locator("#f-count").textContent(), menu: await menuOf(page, row(1)) };
@@ -417,6 +417,40 @@ scenario("attachments download in one ZIP file, all of them or the selected ones
   await page.keyboard.press("x");
   esc.x = await page.locator("#f-count").textContent();
   expect(!esc.marked && esc.pane && esc.x === "2 attachments · 1 selected", "Esc deselects and stays in the list, x selects the cursor's file: " + JSON.stringify(esc));
+});
+
+// A right-click on an attachment is about that attachment first: the strip's menu previews and
+// saves the one clicked, and only then offers them all.
+scenario("an attachment's menu previews and downloads the one that was clicked, then all of them; beside the files it has Download all alone, and a message's only file no Download all", async (h, expect) => {
+  const { page, mock } = h, r = {};
+  mock.patchBody = (id, m) => { if (id === "MSG1_3") m.attachments = m.attachments.slice(1, 2); };
+  const card = i => page.locator("#r-attach .att-card").nth(i);
+  await page.locator("#rows .row").nth(1).click();
+  await page.waitForSelector("#r-attach .att-card");
+  await menuOf(page, card(1));
+  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), pickMenu(page, "Download")]);
+  r.saved = dl.suggestedFilename();
+  await menuOf(page, card(3)); await pickMenu(page, "Preview");
+  await page.waitForSelector("#viewer:not(.hidden)", { timeout: 8000 }).catch(() => {});
+  r.viewed = await page.locator("#v-name").textContent().catch(() => "");
+  await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+  r.head = await menuOf(page, page.locator("#r-attach .att-head"));
+  await page.keyboard.press("Escape");
+  // one file selected: its own menu has Download for it, another file's menu offers it as the selected one
+  await card(1).click({ modifiers: ["Control"] });
+  r.oneSelected = [await menuOf(page, card(1))]; await page.keyboard.press("Escape");
+  r.oneSelected.push(await menuOf(page, card(0))); await page.keyboard.press("Escape");
+  await page.locator("#rows .row").nth(2).click();
+  await page.waitForFunction(() => document.querySelectorAll("#r-attach .att-card").length === 1, null, { timeout: 8000 }).catch(() => {});
+  r.only = [await menuOf(page, card(0))]; await page.keyboard.press("Escape");
+  r.only.push(await menuOf(page, page.locator("#r-attach .att-head")));
+  const [one] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), pickMenu(page, "Download")]);
+  r.onlySaved = one.suggestedFilename();
+  expect(r.saved === "data.csv" && /photo\.png/.test(r.viewed), "Download saves the file that was clicked, and Preview shows it: " + JSON.stringify(r));
+  expect(JSON.stringify(r.head) === JSON.stringify(["Download all"]), "beside the files the menu is about them all: " + JSON.stringify(r.head));
+  expect(JSON.stringify(r.oneSelected) === JSON.stringify([["PreviewEnter", "Download", "Download all"], ["PreviewEnter", "Download", "Download all", "Download selected (1)"]]),
+    "Download selected is not offered for the clicked file alone, which Download saves: " + JSON.stringify(r.oneSelected));
+  expect(JSON.stringify(r.only) === JSON.stringify([["PreviewEnter", "Download"], ["PreviewEnter", "Download"]]) && r.onlySaved === "data.csv", "a message's only file is the one meant wherever the click lands, with no Download all: " + JSON.stringify(r));
 });
 
 // The name dialog keeps Tab inside itself however many times it opens.
@@ -931,6 +965,34 @@ scenario("a double-click on a contact's bin stays in Contacts", async ({ page },
   expect(r.contacts, "still in Contacts: " + JSON.stringify(r));
 });
 
+scenario("with several contacts selected, Delete, Pin, Unpin and Hide count the contacts each would change, and s and h stand beside what the key does", async (h, expect) => {
+  const { page } = h, r = {};
+  const rows = page.locator("#p-rows .prow");
+  const menu = async () => { await rows.nth(0).click({ button: "right" }); await page.waitForTimeout(150);
+    return Object.fromEntries(await page.locator("#ctx > div").evaluateAll(es => es.map(e => [e.dataset.act, [e.querySelector("span").textContent, e.querySelector("kbd")?.textContent || "", e.classList.contains("off")]]))); };
+  await contactsOpen(page);
+  await contactsTab(page, "others");
+  await rows.nth(0).click(); await rows.nth(1).click({ modifiers: ["Control"] });
+  await rows.nth(0).hover(); await rows.nth(0).locator(".pk").click();
+  await statusSays(page, /^pinned 2 contacts/);
+  // People lists the two pinned first, then whoever the user wrote to
+  await contactsTab(page, "people");
+  await rows.nth(0).click(); await rows.nth(1).click({ modifiers: ["Control"] });
+  r.pinned = await menu(); await page.keyboard.press("Escape");
+  await page.locator("#list").focus(); await page.keyboard.press("Control+a");
+  const n = await page.locator("#p-rows .prow.marked").count(), plain = n - 2;
+  r.mixed = await menu();
+  await pickMenu(page, "Unpin (2)");
+  await statusSays(page, /^unpinned /);
+  r.said = await page.locator("#st-msg").textContent();
+  const want = (m, o) => Object.entries(o).every(([k, v]) => JSON.stringify(m[k] || null) === JSON.stringify(v));
+  expect(want(r.pinned, { delete: ["Delete (2)", "Del", true], pin: null, unpin: ["Unpin (2)", "s", false], hide: ["Hide (2)", "h", true], unhide: null }),
+    "two pinned contacts: Unpin has s, there is no Pin, and Delete and Hide are greyed out: " + JSON.stringify(r.pinned));
+  expect(plain >= 1 && want(r.mixed, { write: [`Write to all (${n})`, "c", false], delete: [`Delete (${plain})`, "Del", false], pin: [`Pin (${plain})`, "s", false], unpin: ["Unpin (2)", "", false],
+    hide: [`Hide (${plain})`, "h", false], unhide: null, copy: [`Copy addresses (${n})`, "", false], rule: [`Create rule (${n})...`, "", false] }), "with pinned and plain contacts selected each line counts its own: " + JSON.stringify([n, r.mixed]));
+  expect(r.said === "unpinned 2 contacts", "Unpin (2) unpins two: " + r.said);
+}, { settings: { pollSec: 600 } });
+
 scenario("a contact's menu greys out what its page greys out, also when that is learned with the menu open", async (h, expect) => {
   const { page } = h, r = {};
   mailWith(h);
@@ -953,7 +1015,7 @@ scenario("a contact's menu greys out what its page greys out, also when that is 
 
 scenario("the message menu greys out the toolbar's actions while one runs, and gives them back in place", async (h, expect) => {
   const { page } = h, r = {};
-  const item = act => page.locator(`#ctx [data-act="${act}"]`).evaluate(e => ({ off: e.classList.contains("off"), why: e.title }));
+  const item = act => page.locator(act === "read" ? '#ctx [data-act="read"], #ctx [data-act="unread"]' : `#ctx [data-act="${act}"]`).first().evaluate(e => ({ off: e.classList.contains("off"), why: e.title }));
   const row = page.locator("#rows .row").first();
   // a mark read held at Yahoo keeps the app busy: the menu opened meanwhile greys the toolbar's
   // actions, and gives them back in place once it is done
@@ -1422,7 +1484,7 @@ scenario("folder menus offer what fits each folder", async ({ page }, expect) =>
   };
   menus.greyed = { trash: await greyed("Trash"), inbox: await greyed("Inbox") };
   expect(menus.user.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Move...|Rename...|Create subfolder...|---|Delete...", "a user folder's menu: " + menus.user.join("|"));
-  expect(menus.inbox.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Create subfolder..." && menus.starred.join("|") === "Mark all read" && menus.draft.join("|") === "Show attachments", "system folders: " + JSON.stringify([menus.inbox, menus.starred, menus.draft]));
+  expect(menus.inbox.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Create subfolder..." && menus.starred.join("|") === "Show attachments|---|Mark all read" && menus.draft.join("|") === "Show attachments|---|Mark all read", "system folders: " + JSON.stringify([menus.inbox, menus.starred, menus.draft]));
   expect(menus.trash.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Empty Trash..." && menus.spam.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Empty Spam...", "Trash and Spam: " + JSON.stringify([menus.trash, menus.spam]));
   expect(JSON.stringify(menus.greyed) === JSON.stringify({ trash: true, inbox: false }), "Mark all read is greyed out, and does nothing, in a folder with nothing unread: " + JSON.stringify(menus.greyed));
   expect(JSON.stringify(menus.rules) === '[true,"No rule is on"]', "Run rules is greyed out, with the reason, while no rule is on: " + JSON.stringify(menus.rules));
@@ -2380,15 +2442,22 @@ scenario("a message that failed to open does not come back or print", async (h, 
   expect(h.ctx.pages().length === pages && /open or select a message/.test(st) && await page.locator("#reader-head").isHidden(), "nothing prints: " + st);
 }, { allow: /EC-5003|fetching/ });
 
-scenario("Delete in a search of Trash deletes for good", async ({ page, calls }, expect) => {
+scenario("Delete in a search of Trash deletes for good, after a question its label announces", async ({ page, calls }, expect) => {
   await folder(page, "Trash");
   await page.locator("#search").click(); await page.keyboard.type("x"); await page.keyboard.press("Enter"); await page.waitForTimeout(700);
   const chip = await page.locator("#search-scope").textContent();
   await page.locator("#rows .row").first().click(); await page.waitForTimeout(300);
+  await page.locator("#rows .row").first().click({ button: "right" }); await page.waitForTimeout(150);
+  const label = await page.locator('#ctx [data-act="delete"] span').textContent();
+  await page.keyboard.press("Escape");
+  // Cancel keeps the message
   let asked = "";
-  page.once("dialog", d => { asked = d.message(); d.accept(); });
-  await page.locator("#list").focus(); await page.keyboard.press("#"); await page.waitForTimeout(700);
-  expect(chip === "in Trash" && /Permanently delete/.test(asked) && calls.some(c => c.name === "messages.delete"), "permanent delete from a Trash search: " + JSON.stringify({ chip, asked }));
+  page.once("dialog", d => { asked = d.message(); d.dismiss(); });
+  await page.locator("#list").focus(); await page.keyboard.press("#"); await page.waitForTimeout(500);
+  const kept = !calls.some(c => c.name === "messages.delete");
+  page.once("dialog", d => d.accept());
+  await page.keyboard.press("#"); await page.waitForTimeout(700);
+  expect(chip === "in Trash" && label === "Delete..." && /Permanently delete 1 message from Trash/.test(asked) && kept && calls.some(c => c.name === "messages.delete"), "permanent delete from a Trash search: " + JSON.stringify({ chip, label, asked, kept }));
 });
 
 scenario("polling does not redraw folders or recount Starred for every change", async ({ page, calls, folders }, expect) => {
@@ -3178,6 +3247,143 @@ scenario("a rule made from a message waits for its folder, cannot be switched on
   expect(JSON.stringify(r.activity) === JSON.stringify([["moved to Projects", "Subject 1-1", false]]) && JSON.stringify(r.undone.activity) === "[true]" && r.undone.back === 2, "Activity lists the move, and strikes it out once undone: " + JSON.stringify([r.activity, r.undone]));
 }, { settings: { pollSec: 600 } });
 
+scenario("the message menu marks and stars each way there is a message to switch, counting those it would change, with u and s beside what the key does; it undeletes in Trash and prints the row clicked", async ({ page, ctx, calls }, expect) => {
+  const r = {}, row = i => page.locator("#rows .row").nth(i);
+  const menu = async i => { await row(i).click({ button: "right" }); await page.waitForTimeout(150);
+    return page.locator("#ctx").evaluate(c => [...c.children].map(e => e.tagName === "HR" ? "---" : `${e.querySelector("span").textContent}|${e.querySelector("kbd")?.textContent || ""}`)); };
+  const unread = () => page.locator("#rows .row").evaluateAll(rs => rs.slice(0, 2).map(e => e.classList.contains("unread")));
+  // the first row is unread and the second read
+  await page.locator("#list").focus(); await page.keyboard.press("Home"); await page.keyboard.press("x"); await page.keyboard.press("j"); await page.keyboard.press("x");
+  r.was = await unread();
+  r.mixed = await menu(1);
+  await pickMenu(page, "Mark unread (1)"); await statusSays(page, /^marked .* unread/);
+  r.unread = await unread(); r.said = await page.locator("#st-msg").textContent(); r.undo = await page.locator('#st-acts [data-act="undo"]').getAttribute("title");
+  r.same = await menu(1); await page.keyboard.press("Escape");
+  await page.locator("#list").focus(); await page.keyboard.press("u"); await statusSays(page, /^marked .* read$/);
+  r.read = await unread();
+  await page.keyboard.press("Escape");
+  // Print: the row that was clicked, not the open message
+  await row(0).click(); await page.waitForTimeout(500);
+  await row(2).click({ button: "right" }); await page.waitForTimeout(150);
+  const [p] = await Promise.all([ctx.waitForEvent("page"), pickMenu(page, "Print")]);
+  await p.waitForSelector(".msg .body", { timeout: 8000 }).catch(() => {});
+  r.printed = await p.locator(".msg").allTextContents().catch(() => []);
+  await p.close();
+  // Trash: Undelete stands before Delete, and moves to Inbox
+  await folder(page, "Trash");
+  r.trash = await menu(0); r.tip = await page.locator('#ctx [data-act="undelete"]').getAttribute("title");
+  const before = calls.length;
+  await pickMenu(page, "Undelete"); await page.waitForTimeout(700);
+  r.undeleted = calls.slice(before).filter(c => c.name === "messages.move").flatMap(c => c.envelope.requests.map(q => q.payload.message.folder.id));
+  expect(JSON.stringify(r.was) === "[true,false]" && ["Move (2)...|v", "Mark read (1)|u", "Mark unread (1)|", "Star (2)|s", "Print (2)|p"].every(l => r.mixed.includes(l)) && !r.mixed.some(l => l.startsWith("Unstar")),
+    "one unread and one read: both ways, each counting its own, and the count before the dots: " + JSON.stringify([r.was, r.mixed]));
+  expect(JSON.stringify(r.unread) === "[true,true]" && r.same.includes("Mark read (2)|u") && !r.same.some(l => l.startsWith("Mark unread")), "Mark unread (1) marks the read one, and only Mark read is left: " + JSON.stringify([r.unread, r.same]));
+  expect(r.said === "marked 1 message unread" && /^Undo: mark "Subject 1-2"/.test(r.undo), "and it changes the one message it counted: " + JSON.stringify([r.said, r.undo]));
+  expect(JSON.stringify(r.read) === "[false,false]", "u marks read while one is unread: " + JSON.stringify(r.read));
+  expect(r.printed.length === 1 && /Subject 1-3/.test(r.printed[0]), "Print prints the row that was clicked: " + JSON.stringify(r.printed.map(t => t.slice(0, 80))));
+  expect(r.trash.indexOf("Undelete|") >= 0 && r.trash.indexOf("Undelete|") === r.trash.indexOf("Delete...|Del") - 1 && r.tip === "Move it to Inbox" && JSON.stringify(r.undeleted) === '["1"]', "in Trash the menu undeletes, to Inbox, and Delete has the dots of a line that asks: " + JSON.stringify([r.trash, r.tip, r.undeleted]));
+});
+
+scenario("Starred lists its attachments as a folder does, each naming its folder, and Esc goes back to Starred; a list of one file has no Download all", async ({ page, calls, mock }, expect) => {
+  const r = {}, before = calls.length;
+  await menuOf(page, folderRow(page, "Starred")); await pickMenu(page, "Show attachments");
+  await page.waitForSelector("#f-rows .frow", { timeout: 8000 }).catch(() => {});
+  r.title = await page.locator("#f-title").textContent();
+  r.rows = await page.locator("#f-rows .frow .fn").allTextContents();
+  r.asked = calls.slice(before).filter(c => c.name === "messageGroups.getList").map(c => decodeURIComponent(c.envelope.requests[0].uri)).filter(u => /has:attachment/.test(u)).map(u => /is:flagged/.test(u) && !/folderId:/.test(u.replace(/-folderId:\S+/g, "")));
+  r.active = await folderRow(page, "Starred").evaluate(e => e.classList.contains("active"));
+  await page.locator("#list").focus(); await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.getElementById("list-title").textContent === "Starred", null, { timeout: 5000 }).catch(() => {});
+  r.back = await page.locator("#list-title").textContent();
+  expect(r.title === "Attachments in Starred" && r.rows.length === 2 && r.rows.every(t => t === "f.pdfInbox") && r.asked.length >= 1 && r.asked.every(Boolean) && r.active,
+    "the starred mail's attachments, asked for across folders: " + JSON.stringify(r));
+  expect(r.back === "Starred", "Esc goes back to Starred: " + r.back);
+  // one starred message with one file: Download saves all there is
+  mock.handler = ({ name, top, uri }) => name === "messageGroups.getList" && /has:attachment/.test(decodeURIComponent(uri))
+    ? { responses: [{ id: top.id, httpCode: 200, response: { result: { messages: [msg(3, "1")], query: {} } } }] } : undefined;
+  await menuOf(page, folderRow(page, "Starred")); await pickMenu(page, "Show attachments");
+  await page.waitForFunction(() => document.querySelectorAll("#f-rows .frow").length === 1, null, { timeout: 8000 }).catch(() => {});
+  r.one = await menuOf(page, page.locator("#f-rows .frow").first());
+  expect(JSON.stringify(r.one) === JSON.stringify(["PreviewEnter", "Download", "---", "Show the message in its folder"]), "one file listed has no Download all: " + JSON.stringify(r.one));
+});
+
+scenario("a draft opens in the composer wherever it is listed: Enter on one in a search edits it, and one the reader shows is not answered", async ({ page, mock }, expect) => {
+  const r = {}, mine = (i, f) => { const m = msg(i, f); return { ...m, headers: { ...m.headers, from: [{ name: "Me Myself", email: "me@yahoo.com" }], to: [{ name: `Sender ${i}`, email: `s${i}@x.com` }], cc: [] } }; };
+  mock.handler = ({ name, top, uri }) => name === "messageGroups.getList" && /onedraft/.test(decodeURIComponent(uri))
+    ? { responses: [{ id: top.id, httpCode: 200, response: { result: { messages: [{ ...mine(5, "31"), labelIds: ["3"] }, { ...msg(7, "4"), labelIds: ["3"] }, mine(3, "3")], query: {} } } }] } : undefined;
+  await page.locator("#search").click(); await page.keyboard.type("onedraft"); await page.keyboard.press("Shift+Enter");
+  await page.waitForFunction(() => document.querySelectorAll("#rows .row").length === 3, null, { timeout: 5000 }).catch(() => {});
+  // a row that lies in another folder and is in Drafts too (Gmail: a draft under a label it carries) is a draft; one in Trash is not
+  const lines = async i => { await page.locator("#rows .row").nth(i).click({ button: "right" }); await page.waitForTimeout(150);
+    const m = await page.locator("#ctx span").allTextContents(); await page.keyboard.press("Escape"); return m; };
+  r.labelled = await lines(0); r.binned = await lines(1);
+  // its conversation, asked for in the menu, shows the draft in the reader: r answers nothing
+  await page.locator("#rows .row").nth(2).click({ button: "right" }); await page.waitForTimeout(150); await pickMenu(page, "Show conversation");
+  await page.waitForFunction(() => /Subject 3-3/.test(document.getElementById("reader-head").textContent), null, { timeout: 6000 }).catch(() => {});
+  r.shown = await page.locator("#reader-head").isVisible();
+  await page.locator("#list").focus(); await page.keyboard.press("r"); await page.waitForTimeout(400);
+  r.r = { text: await page.locator("#st-msg").textContent(), composer: await page.locator("#compose").isVisible() };
+  await page.locator('[data-reply="forward"]').click(); await page.waitForTimeout(400);
+  r.button = { text: await page.locator("#st-msg").textContent(), composer: await page.locator("#compose").isVisible() };
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelectorAll("#rows .row").length === 3 && document.getElementById("list-title").textContent !== "Conversation", null, { timeout: 5000 }).catch(() => {});
+  await page.locator("#list").focus(); await page.keyboard.press("End"); await page.keyboard.press("Enter");
+  await page.waitForSelector("#compose:not(.hidden)", { timeout: 8000 }).catch(() => {});
+  r.enter = { open: await page.locator("#compose").isVisible(), subject: await page.inputValue("#c-subject").catch(() => "") };
+  expect(r.shown && r.r.text === "a draft is edited, not answered" && !r.r.composer && r.button.text === "a draft is edited, not answered" && !r.button.composer, "a draft the reader shows is not answered, by key or button: " + JSON.stringify(r));
+  expect(r.enter.open && r.enter.subject === "Subject 3-3", "Enter on a draft in a search opens it to go on writing: " + JSON.stringify(r.enter));
+  expect(r.labelled[0] === "Edit" && !r.labelled.includes("Archive") && !r.labelled.includes("Move...") && r.binned[0] === "Reply" && !r.binned.includes("Edit"),
+    "a draft is one under another folder it is in as well, and is not one in Trash: " + JSON.stringify([r.labelled, r.binned]));
+}, { allow: /ERR_INVALID_URL/ });   // the mock's drafts hold a data: picture that does not decode
+
+// A search lists messages of several folders: what each one's menu holds comes from the message.
+scenario("a message's menu is for the message wherever it is listed: in a search a draft is edited, not answered, archived or run through rules, and mail the user sent names its recipient", async ({ page, calls, mock }, expect) => {
+  const r = {}, mine = (i, f) => { const m = msg(i, f); return { ...m, headers: { ...m.headers, from: [{ name: "Me Myself", email: "me@yahoo.com" }], to: [{ name: `Sender ${i}`, email: `s${i}@x.com` }], cc: [] } }; };
+  mock.handler = ({ name, top, uri }) => name === "messageGroups.getList" && /threekinds/.test(decodeURIComponent(uri))
+    ? { responses: [{ id: top.id, httpCode: 200, response: { result: { messages: [msg(1, "1"), mine(2, "2"), mine(3, "3")], query: {} } } }] } : undefined;
+  await page.locator("#search").click(); await page.keyboard.type("threekinds"); await page.keyboard.press("Shift+Enter");
+  await page.waitForFunction(() => document.querySelectorAll("#rows .row").length === 3, null, { timeout: 5000 }).catch(() => {});
+  const row = i => page.locator("#rows .row").nth(i);
+  const menu = async i => { await row(i).click({ button: "right" }); await page.waitForTimeout(150);
+    const m = await page.locator("#ctx").evaluate(c => [...c.children].map(e => e.tagName === "HR" ? "---" : e.querySelector("span").textContent));
+    const who = await page.locator('#ctx [data-act="find"]').getAttribute("title").catch(() => null);
+    await page.keyboard.press("Escape"); return { m, who }; };
+  const said = async () => ({ text: await page.locator("#st-msg").textContent(), blinks: await page.locator("#st-msg").evaluate(e => e.classList.contains("blink")) });
+  r.received = await menu(0); r.sent = await menu(1); r.draft = await menu(2);
+  // the draft is the cursor's row: e and ! say why they do nothing
+  const moves = () => calls.filter(c => c.name === "messages.move").length, before = moves();
+  await page.locator("#list").focus();
+  await page.keyboard.press("e"); await page.waitForTimeout(200); r.e = await said();
+  await page.keyboard.press("!"); await page.waitForTimeout(200); r.spam = await said();
+  await page.keyboard.press("v"); await page.waitForTimeout(200); r.v = { ...(await said()), picker: await page.locator("#picker").isVisible().catch(() => false) };
+  r.moved = moves() - before;
+  r.buttons = await page.locator("#toolbar button[data-act]").evaluateAll(bs => Object.fromEntries(bs.map(b => [b.dataset.act, [b.disabled, b.title]])));
+  // a received message and the draft selected together: only what is for both
+  await page.locator("#list").focus(); await page.keyboard.press("Home"); await page.keyboard.press("x"); await page.keyboard.press("End"); await page.keyboard.press("x");
+  r.both = await menu(2);
+  await page.locator("#list").focus(); await page.keyboard.press("r"); await page.waitForTimeout(300);
+  r.r = { ...(await said()), composer: await page.locator("#compose").isVisible() };
+  await page.keyboard.press("Escape");
+  // Edit opens the draft to go on writing it
+  await row(2).click({ button: "right" }); await page.waitForTimeout(150); await pickMenu(page, "Edit");
+  await page.waitForSelector("#compose:not(.hidden)", { timeout: 8000 }).catch(() => {});
+  r.edit = { open: await page.locator("#compose").isVisible(), subject: await page.inputValue("#c-subject").catch(() => "") };
+  const has = (m, ...labels) => labels.every(l => m.includes(l)), lacks = (m, ...labels) => !labels.some(l => m.includes(l));
+  expect(has(r.received.m, "Reply", "Archive", "Spam", "Find all from", "About sender...", "Create rule from message...", "Run rules...") && lacks(r.received.m, "Edit") && r.received.who === "Sender 1 <s1@x.com>",
+    "a received message has what it has in its folder: " + JSON.stringify(r.received));
+  expect(has(r.sent.m, "Reply", "Archive", "Find all to", "About recipient...") && lacks(r.sent.m, "Find all from", "About sender...", "Edit") && r.sent.who === "Sender 2 <s2@x.com>",
+    "a message the user sent names its recipient, not the user: " + JSON.stringify(r.sent));
+  expect(JSON.stringify(r.draft.m) === JSON.stringify(["Edit", "---", "Delete", "---", "Mark read", "Star", "---", "Show conversation", "Find all to", "About recipient...", "---", "Print"]),
+    "a draft is edited, and is not answered, archived, moved, marked as spam or run through rules: " + JSON.stringify(r.draft));
+  expect(r.e.text === "a draft is not archived" && r.e.blinks && r.spam.text === "a draft is not marked as spam" && r.spam.blinks && r.moved === 0, "e and ! on a draft say why they do nothing, and move nothing: " + JSON.stringify([r.e, r.spam, r.moved]));
+  expect(JSON.stringify(r.both.m) === JSON.stringify(["Delete (2)", "---", "Mark read (2)", "Star (2)", "---", "Print (2)"]), "a received message and a draft together have only what is for both: " + JSON.stringify(r.both));
+  expect(r.v.text === "a draft is not moved" && r.v.blinks && !r.v.picker, "v on a draft says why it moves nothing: " + JSON.stringify(r.v));
+  expect(JSON.stringify([r.buttons.archive, r.buttons.move, r.buttons.spam]) === JSON.stringify([[true, "A draft is not archived"], [true, "A draft is not moved"], [true, "A draft is not marked as spam"]]) && r.buttons.delete[0] === false && r.buttons.read[0] === false,
+    "the toolbar greys out Archive, Move and Spam for a draft, each with the reason: " + JSON.stringify(r.buttons));
+  expect(r.r.text === "drafts are edited, not answered; 1 of the 2 selected is a draft" && r.r.blinks && !r.r.composer, "r with a draft among several says why nothing is answered: " + JSON.stringify(r.r));
+  expect(r.edit.open && r.edit.subject === "Subject 3-3", "Edit opens the draft: " + JSON.stringify(r.edit));
+});
+
 scenario("with several messages selected, Reply, Reply all and Forward answer all of them in one message, a rule names all their senders, and Show conversation is not offered", async ({ page, calls, rawCalls }, expect) => {
   const r = {}, chips = (page, f) => page.$$eval(`#c-${f} .chip`, els => els.map(e => e.title));
   const composer = async () => ({ title: await page.locator("#c-title").textContent(), to: await chips(page, "to"), cc: await chips(page, "cc"), subject: await page.inputValue("#c-subject"),
@@ -3441,6 +3647,31 @@ scenario("a search becomes a rule: Make a rule beside its title makes one from i
   expect(/^When new mail arrives in Inbox, if it is from \S+@\S+, move it to a folder you choose\.$/.test(r.contact), "a contact's menu makes a rule for the address: " + JSON.stringify(r.contact));
 }, { settings: { pollSec: 600 } });
 
+scenario("a rule's menu says why an item is greyed out: a rule that cannot run or be tested, and a move with nowhere to go", async (h, expect) => {
+  const { page } = h, r = {};
+  await plantRules(h, [RULE("r-aaaa", { name: "Alpha" }), RULE("r-bbbb", { name: "Beta", on: false, if: { g: "all", kids: [{ f: "from", op: "has", v: "" }] } })]);
+  await page.locator("#list").focus(); await page.keyboard.press("g"); await page.keyboard.press("r");
+  await page.waitForSelector("#ru-rows .rrow");
+  const menu = async i => { await page.locator("#ru-rows .rrow").nth(i).click({ button: "right" }); await page.waitForTimeout(150);
+    const m = Object.fromEntries(await page.locator("#ctx > div").evaluateAll(es => es.map(e => [e.dataset.act, [e.classList.contains("off"), e.title]])));
+    await page.keyboard.press("Escape"); return m; };
+  r.alpha = await menu(0);
+  r.beta = await menu(1);
+  await page.locator("#list").focus(); await page.keyboard.press("Control+a");
+  r.both = await menu(0);
+  await page.locator("#ru-rows .rrow").nth(0).click({ button: "right" }); await page.waitForTimeout(150);
+  r.labels = await page.locator("#ctx > div").evaluateAll(es => es.map(e => e.querySelector("span").textContent)); await page.keyboard.press("Escape");
+  const is = (x, off, why) => x?.[0] === off && (why instanceof RegExp ? why.test(x[1]) : x?.[1] === why);
+  expect(is(r.alpha.top, true, "It is already first") && is(r.alpha.up, true, "It is already first") && is(r.alpha.down, false, "") && is(r.alpha.bottom, false, "") && r.alpha.run[0] === false && r.alpha.test[0] === false,
+    "the first rule cannot move up, and its menu says so: " + JSON.stringify(r.alpha));
+  expect(is(r.beta.down, true, "It is already last") && is(r.beta.bottom, true, "It is already last") && is(r.beta.up, false, "") && is(r.beta.run, true, /^Cannot run yet: ./) && is(r.beta.test, true, /^Cannot be tested: ./),
+    "a rule with a problem says why it cannot run or be tested, and the last why it cannot move down: " + JSON.stringify(r.beta));
+  expect(is(r.both.top, true, "They are already first") && is(r.both.bottom, true, "They are already last") && r.both.run[0] === false && !r.both.test,
+    "every rule selected can move neither way, and they run but for the one that cannot: " + JSON.stringify(r.both));
+  expect(JSON.stringify(r.labels) === JSON.stringify(["Switch on (1)", "Switch off (1)", "Run now (1)...", "Export (2)...", "Move to top (2)", "Move up (2)", "Move down (2)", "Move to bottom (2)", "Delete (2)"]),
+    "with several rules selected each label counts them, or the ones it would change: " + JSON.stringify(r.labels));
+}, { settings: { pollSec: 600 } });
+
 scenario("keys in Rules: n makes a rule, Space switches it, Alt+arrows order the list, Del deletes and z brings it back", async (h, expect) => {
   const { page } = h, r = {};
   await plantRules(h, [RULE("r-aaaa", { name: "Alpha" }), RULE("r-bbbb", { name: "Beta" })]);
@@ -3472,7 +3703,7 @@ scenario("keys in Rules: n makes a rule, Space switches it, Alt+arrows order the
   await page.waitForTimeout(400);
   r.left = await page.evaluate(() => !document.getElementById("app").classList.contains("rules-view"));
   expect(r.run === false, "Run rules is not greyed out in a message's menu while a rule is on: " + JSON.stringify(r.run));
-  expect(JSON.stringify(r.bothOn) === '["Switch off"]' && JSON.stringify(r.mixed) === '["Switch on","Switch off"]', "the menu of several rules switches them the ways there is a rule to switch: " + JSON.stringify([r.bothOn, r.mixed]));
+  expect(JSON.stringify(r.bothOn) === '["Switch off (2)"]' && JSON.stringify(r.mixed) === '["Switch on (1)","Switch off (1)"]', "the menu of several rules switches them the ways there is a rule to switch: " + JSON.stringify([r.bothOn, r.mixed]));
   expect(JSON.stringify(r.first.map(x => x[0])) === '["Alpha","Beta"]' && r.cursor === "Beta", "the list in its order, j moves: " + JSON.stringify([r.first, r.cursor]));
   expect(r.off.rows[1][1] && r.off.undo === 'Undo: switch off rule "Beta" (z)', "Space switches the rule off: " + JSON.stringify(r.off));
   expect(JSON.stringify(r.moved.rows) === '["Beta","Alpha"]' && r.moved.undo === 'Undo: move rule "Beta" up (z)', "Alt+↑ moves it up: " + JSON.stringify(r.moved));

@@ -128,7 +128,7 @@ export function renderStrip(message, attachments, isCurrent) {
     e.preventDefault(); e.stopPropagation();
     if (!e.repeat) pick(c, e);
   };
-  box.oncontextmenu = e => { e.preventDefault(); stripMenu(e.clientX, e.clientY); };
+  box.oncontextmenu = e => { e.preventDefault(); const c = e.target.closest(".att-card"); stripMenu(e.clientX, e.clientY, c ? Number(c.dataset.i) : -1); };
   list.forEach(async (a, i) => {
     if (kindOf(a) !== "image") return;
     const src = await hooks.thumb(message.id, a).catch(() => null);
@@ -149,12 +149,23 @@ export function unmarkStrip() {
   $("r-attach").querySelectorAll(".att-card.marked").forEach(c => c.classList.remove("marked"));
   return true;
 }
-// Right-click in the strip: all its files, or the selected ones when they are some but not all.
-function stripMenu(x, y) {
+// Right-click on a file (i: its place in the strip): what is done with that file, then with all
+// the strip's files, and with the selected ones when they are some but not all (and not the
+// clicked file alone, which its Download saves). Beside the files (i: -1) the menu has only what
+// is done with several. A message's only file is the one meant wherever the click lands, and has
+// no Download all, which its Download is.
+function stripMenu(x, y, i) {
   const { items, marked, subject } = strip, n = items.length, k = marked.size;
   if (!n) return;
-  hooks.menu(x, y, [["all", "Download all", "", n > 1 ? "In one ZIP file" : ""], ...(k && k < n ? [["marked", `Download selected (${k})`, "", k > 1 ? "In one ZIP file" : ""]] : [])],
-    act => downloadZip(act === "marked" ? items.filter((_, i) => marked.has(i)) : items, subject));
+  const at = n === 1 ? 0 : i, own = items[at];
+  hooks.menu(x, y, [...(own ? [["preview", "Preview", "Enter"], ["download", "Download"]] : []),
+    ...(n > 1 ? [["all", "Download all", "", "In one ZIP file"]] : []),
+    ...(k && k < n && !(k === 1 && marked.has(at)) ? [["marked", `Download selected (${k})`, "", k > 1 ? "In one ZIP file" : ""]] : [])],
+    act => {
+      if (act === "preview") open(items, at);
+      else if (act === "download") download(own);
+      else downloadZip(act === "marked" ? items.filter((_, j) => marked.has(j)) : items, subject);
+    });
 }
 
 // ---------- fetching ----------

@@ -587,11 +587,12 @@ const update = (name, ids, payload) => perMessage(name, ids, (id, i) => ({
 export function setRead(ids, read) { return update("messages.readFlagUpdate", ids, { message: { flags: { read } } }); }
 export function setStarred(ids, flagged) { return update("messages.starFlagUpdate", ids, { message: { flags: { flagged } } }); }
 // The scope of a search, as Yahoo's search language writes it: within include or outside exclude,
-// each { ids: [folderId...] } for a folder and its subfolders, or { starred: true }. Yahoo accepts
-// folderId:(a OR b) for a set; for exclusion only one -folderId: term per folder works.
+// each { ids: [folderId...] } for a folder and its subfolders, or { starred: true }, which is the
+// mail Starred lists. Yahoo accepts folderId:(a OR b) for a set; for exclusion only one -folderId:
+// term per folder works.
 export function scopeFilter({ include = null, exclude = null } = {}) {
   const parts = include?.ids?.length ? [] : [ALL_MAIL];
-  if (include?.starred) parts.push("is:flagged");
+  if (include?.starred) parts.push("is:flagged", LIST_FILTER);
   else if (include?.ids?.length) parts.push(include.ids.length === 1 ? `folderId:${include.ids[0]}` : `folderId:(${include.ids.join(" OR ")})`);
   if (exclude?.starred) parts.push("-is:flagged");
   else if (exclude?.ids?.length) parts.push(exclude.ids.map(id => `-folderId:${id}`).join(" "));

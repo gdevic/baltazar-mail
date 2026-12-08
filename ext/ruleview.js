@@ -391,22 +391,29 @@ function newMenu(x, y) {
   hooks.menu(x, y, R.TEMPLATES.map(t => [t.key, t.label, "", t.key === "blank" ? "A rule with nothing in it yet" : "A rule for this, to finish in the editor"]), key => create(R.TEMPLATES.find(t => t.key === key).make()));
 }
 // The menu of the rules selected: of one rule, or of several. Several are switched the ways there
-// is a rule to switch, as on their page: on when one is off, off when one is on.
+// is a rule to switch, as on their page: on when one is off, off when one is on. Their labels count
+// the rules: all of them, or the ones the item would change (those it would switch, those that can
+// run). An item greyed out says why in its tooltip.
 function rowMenu(x, y) {
   const t = targets(); if (!t.length) return;
-  const { top, bottom } = ends(t), r = t[0].rule;
+  const { top, bottom } = ends(t), r = t[0].rule, it = t.length > 1 ? "They are" : "It is";
+  const count = k => t.length > 1 ? ` (${k})` : "", n = count(t.length);
+  const off = t.filter(v => !v.rule.on), canOn = off.filter(v => !stuckWhy(v)).length, canRun = t.filter(v => !v.problems.length).length;
   const stuck = t.every(v => v.rule.on || stuckWhy(v));
+  const noRun = t.every(v => v.problems.length), noTest = t[0].problems.find(p => p.where === "if" || p.where === "unless");
   const items = t.length > 1 ? [
-    ...(t.some(v => !v.rule.on) ? [["on", "Switch on", "", stuck ? "None of the rules that are off can run yet" : "", stuck]] : []),
-    ...(t.some(v => v.rule.on) ? [["off", "Switch off"]] : []), null,
-    ["run", "Run now...", "", runTip(t.map(v => v.rule)), t.every(v => v.problems.length)],
-    ["export", "Export...", "", "Write these rules to a file; Import and merge on the Rules menu reads it back"], null,
+    ...(off.length ? [["on", `Switch on${count(canOn || off.length)}`, "", stuck ? "None of the rules that are off can run yet" : "", stuck]] : []),
+    ...(off.length < t.length ? [["off", `Switch off${count(t.length - off.length)}`]] : []), null,
+    ["run", `Run now${count(canRun || t.length)}...`, "", noRun ? "None of them can run yet" : runTip(t.map(v => v.rule)), noRun],
+    ["export", `Export${n}...`, "", "Write these rules to a file; Import and merge on the Rules menu reads it back"], null,
   ] : [
     ["rename", "Rename", "F2"], ["toggle", r.on ? "Switch off" : "Switch on", "Space", !r.on && stuckWhy(t[0]) ? `Cannot be switched on: ${stuckWhy(t[0])}` : "", !r.on && !!stuckWhy(t[0])], null,
-    ["run", "Run now...", "", runTip([r]), !!t[0].problems.length], ["test", "Test", "", "List the messages it would act on, changing nothing", !!t[0].problems.some(p => p.where === "if" || p.where === "unless")],
+    ["run", "Run now...", "", noRun ? `Cannot run yet: ${stuckWhy(t[0])}` : runTip([r]), noRun],
+    ["test", "Test", "", noTest ? `Cannot be tested: ${noTest.text}` : "List the messages it would act on, changing nothing", !!noTest],
     ["dup", "Duplicate"], ["export", "Export...", "", "Write this rule to a file; Import and merge on the Rules menu reads it back"], null,
   ];
-  items.push(["top", "Move to top", "Alt+Home", "", top], ["up", "Move up", "Alt+↑", "", top], ["down", "Move down", "Alt+↓", "", bottom], ["bottom", "Move to bottom", "Alt+End", "", bottom], null, ["delete", "Delete", "Del"]);
+  const first = top ? `${it} already first` : "", last = bottom ? `${it} already last` : "";
+  items.push(["top", "Move to top" + n, "Alt+Home", first, top], ["up", "Move up" + n, "Alt+↑", first, top], ["down", "Move down" + n, "Alt+↓", last, bottom], ["bottom", "Move to bottom" + n, "Alt+End", last, bottom], null, ["delete", "Delete" + n, "Del"]);
   hooks.menu(x, y, items, a => act(a));
 }
 // What the menu, the buttons and the keys do, to the rules selected. A rule's own (rename, test,

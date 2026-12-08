@@ -1,7 +1,7 @@
 // A folder's attachments ("Files" in the code): the files attached to its mail in one list, shown
 // in the message list's place when asked for (the folder's menu: Show attachments) until another
 // view is opened. Its Subfolders box adds the subfolders' attachments; it starts unticked each
-// time the list is asked for.
+// time the list is asked for. Starred has the list too, of the starred mail of every folder.
 // The list comes from the provider's search for mail with attachments in those folders, a page of
 // messages at a time (PAGE, or fewer when the provider asks: hooks.page). Those rows name each
 // message's files, so no message is fetched to build the list; a file's bytes are fetched only to
@@ -47,11 +47,12 @@ export function filesOf(rows, { seen = new Map(), listed = () => true } = {}) {
 }
 
 // ---------- the pane ----------
-// hooks: { page (messages a page reads), search(ids, count, offset) -> { messages, ms },
-//   scope(folderId, subs) -> { ids, name, full, subs } | null, listed(a), who(row) -> { name,
-//   email }, where(row, folderId) -> the subfolder a row is in, or "", date(epoch), openRow(row,
-//   how), isOpen(msgId) -> whether the reader shows that message, menu(x, y, items, onPick),
-//   goTo(row), status(msg, { ms: the request's time }), fail(e) }
+// hooks: { page (messages a page reads), search(include, count, offset) -> { messages, ms },
+//   scope(folderId, subs) -> { ids, include (what the search is asked for), name, full, subs } |
+//   null, listed(a), who(row) -> { name, email }, where(row, folderId) -> the subfolder a row is
+//   in, or "", date(epoch), openRow(row, how), isOpen(msgId) -> whether the reader shows that
+//   message, menu(x, y, items, onPick), goTo(row), status(msg, { ms: the request's time }),
+//   fail(e) }
 let hooks = null;
 // selected: the cursor's entry; marked: the keys of the selected entries; anchor: where a Shift-click range starts;
 // subs: the Subfolders box is ticked
@@ -116,7 +117,7 @@ async function load(mode, told = mode !== "reload") {
   if (mode === "fresh") { st.items = []; st.rows = 0; st.more = false; st.selected = st.anchor = -1; st.marked.clear(); render(); }
   if (told) hooks.status(mode === "more" ? "loading more attachments..." : "loading attachments...");
   let r;
-  try { r = await hooks.search(sc.ids, count, offset); } catch (e) {
+  try { r = await hooks.search(sc.include, count, offset); } catch (e) {
     if (token !== st.token) return;
     // a fresh load that failed says so, rather than that the folder has no attachments
     st.loading = false; if (mode === "fresh") st.failed = true; render(); hooks.fail(e);
@@ -244,14 +245,15 @@ function previewAt(i) {
   preview(st.items, i);
 }
 
-// Download all is every entry listed so far, and Download selected the marked ones when they are
-// some but not all; both save one ZIP file named after the folder.
+// Download all is every entry listed so far, when there is more than the one Download saves, and
+// Download selected the marked ones when they are several but not all (one alone is the clicked
+// row); both save one ZIP file named after the folder.
 function rowMenu(x, y) {
   const a = st.items[st.selected]; if (!a) return;
   const n = st.items.length, k = st.marked.size;
   hooks.menu(x, y, [["preview", "Preview", "Enter"], ["download", "Download"],
-    ["all", "Download all", "", n > 1 ? `${st.more ? "The attachments listed so far, in" : "In"} one ZIP file` : ""],
-    ...(k && k < n ? [["marked", `Download selected (${k})`, "", k > 1 ? "In one ZIP file" : ""]] : []),
+    ...(n > 1 ? [["all", "Download all", "", `${st.more ? "The attachments listed so far, in" : "In"} one ZIP file`]] : []),
+    ...(k > 1 && k < n ? [["marked", `Download selected (${k})`, "", "In one ZIP file"]] : []),
     null, ["message", "Show the message in its folder"]], act => {
     if (act === "preview") previewAt(st.selected);
     else if (act === "download") download(a);

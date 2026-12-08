@@ -453,7 +453,10 @@ function renderFolders() {
       if (!droppable || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
       e.preventDefault();
       const ids = byIds(e.dataTransfer.getData(DRAG_TYPE).split(",")).map(m => m.id);
-      if (ids.length) run(() => doMove(ids, f.id));
+      // a draft goes to Trash, which deletes it, and to no other folder
+      const why = folderType(f) === "TRASH" ? "" : draftWhy(ids, "move");
+      if (why) status(why, { blink: true });
+      else if (ids.length) run(() => doMove(ids, f.id));
     };
     frag.appendChild(el);
   };
@@ -461,7 +464,7 @@ function renderFolders() {
   const addStarred = () => {
     if (filter && !"starred".includes(filter)) return;
     const el = document.createElement("div");
-    el.className = "folder sys view" + (state.view.starred ? " active" : "");
+    el.className = "folder sys view" + (state.view.starred || (state.view.kind === "files" && state.view.of === STARRED) ? " active" : "");
     el.dataset.id = STARRED;
     el.style.paddingLeft = "8px";
     el.innerHTML = `<span class="tw"></span><span class="nm" title="Starred messages in all folders (g *)">Starred</span><span class="ct"></span>`;
@@ -551,24 +554,24 @@ function showFolderMenu(f, x, y) {
   // afresh.
   const real = f && f !== "head";
   const markRead = real && !f.unread ? ["mark-read", "Mark all read", "", "Nothing in it is unread", true] : ["mark-read", "Mark all read"];
-  const showFiles = ["files", "Show attachments", "", "List every attachment in the folder's mail in place of its messages, until you leave it"];
+  const showFiles = ["files", "Show attachments", "", `List every attachment in ${f ? "the folder's" : "your starred"} mail in place of its messages, until you leave it`];
   // a provider whose counts take in mail in Trash (holdsMail) is asked when Delete... is chosen
   const full = real && !api.holdsMail ? [f, ...subfolders(f)].filter(x => (x.total || 0) > 0) : [];
   const held = full.reduce((s, x) => s + x.total, 0);
   const del = full.length ? ["delete", "Delete...", "", `Only an empty folder can be deleted: ${full.length > 1 || full[0] !== f ? "it and its subfolders hold" : "it holds"} ${plural(held, "message")}`, true] : ["delete", "Delete..."];
   const empty = label => real && !f.total ? ["empty", label, "", "It is already empty", true] : ["empty", label];
   const items = f === "head" ? [["new", "New folder..."], null, ["expand", "Expand all"], ["collapse", "Collapse all"]]
-    : !f ? [markRead]
+    : !f ? [showFiles, null, markRead]
     : managed(f) ? [showFiles, null, markRead, null, ["move", "Move..."], ["rename", "Rename..."], ["sub", "Create subfolder..."], null, del]
     : t === "TRASH" ? [showFiles, null, markRead, null, empty("Empty Trash...")]
     : t === "BULK" ? [showFiles, null, markRead, null, empty("Empty Spam...")]
-    : t === "DRAFT" ? [showFiles]
+    : t === "DRAFT" ? [showFiles, null, markRead]
     : t === "INBOX" && f.id === folderByType("INBOX")?.id ? [showFiles, null, markRead, null, ["sub", "Create subfolder..."]]
     : [showFiles, null, markRead];
   // the rules can be run over any folder that holds mail they act on
   if (real && t !== "DRAFT") items.splice(1, 0, ["rules", "Run rules...", "", "Run the rules that are on over the newest mail here; they say what they would do first"]);
   const grey = openMenu(x, y, items, act => {
-    if (act === "files") openFiles(f.id);
+    if (act === "files") openFiles(f ? f.id : STARRED);
     else if (act === "rules") runRules({ refs: [refOf(f)], where: `"${folderName(f)}"` });
     else if (act === "new") createFolderIn(null);
     else if (act === "expand") setExpandedAll(true);
@@ -1210,8 +1213,7 @@ function renderList() {
         if (!state.marked.size && state.selected >= 0 && state.selected !== i) toggleMark(state.selected);
         toggleMark(i); select(i, false); return;
       }
-      clearMarks(); select(i);
-      if (folderType(state.byId.get(state.view.folderId)) === "DRAFT") editDraft(i); else open(i);
+      clearMarks(); select(i); openOrEdit(i);
     };
     el.oncontextmenu = e => { e.preventDefault(); if (!state.marked.has(m.id)) clearMarks(); select(i, false); showContextMenu(e.clientX, e.clientY); };
     el.ondragstart = e => {
@@ -1330,12 +1332,18 @@ function spamLabel(ids) {
 
 function updateToolbar() {
   const n = state.marked.size || (state.selected >= 0 ? 1 : 0);
-  for (const b of $("toolbar").querySelectorAll("button[data-act]")) b.disabled = busy || n === 0;
+  const ids = targetIds(), rows = byIds(ids);
+  // a button that is not for a draft is greyed out with one among the messages, and says so
+  for (const b of $("toolbar").querySelectorAll("button[data-act]")) {
+    const why = draftWhy(ids, b.dataset.act);
+    b.dataset.tip ||= b.title;
+    b.disabled = busy || n === 0 || !!why;
+    b.title = why ? why[0].toUpperCase() + why.slice(1) : b.dataset.tip;
+  }
   greyBusy();
   paintUndo();
-  const first = state.messages.filter(m => state.marked.has(m.id))[0] || state.messages[state.selected];
-  $("toolbar").querySelector('[data-act="read"]').textContent = first && !first.flags?.read ? "Mark read" : "Mark unread";
-  $("toolbar").querySelector('[data-act="star"]').textContent = first && first.flags?.flagged ? "Unstar" : "Star";
+  $("toolbar").querySelector('[data-act="read"]').textContent = readWay(rows) ? "Mark read" : "Mark unread";
+  $("toolbar").querySelector('[data-act="star"]').textContent = starWay(rows) ? "Star" : "Unstar";
   $("toolbar").querySelector('[data-act="spam"]').textContent = spamLabel();
   $("list-count").textContent = `${state.messages.length}${state.more ? "+" : ""}` + (state.marked.size ? ` · ${state.marked.size} selected` : "");
   syncAria();
@@ -1564,7 +1572,7 @@ async function goToMessage(m, email) {
   if (i < 0) { if (!email) { status(`that message is no longer in ${folderName(state.byId.get(fid))}, or is further back`, { blink: true }); return; } status(`that message is further back in ${folderName(state.byId.get(fid))}; showing the search`); searchPerson(email); return; }
   clearMarks(); select(i);
   focusListIfStill(from);
-  if (folderType(state.byId.get(fid)) === "DRAFT") editDraft(i); else open(i);
+  openOrEdit(i);
 }
 
 // Only address characters reach the search box: quotes, parentheses and backslashes would end the term.
@@ -1677,6 +1685,9 @@ function showZoomBadge(pane, pct = settings.messageZoom) {
 // Only what the user opens, or sees opened, is marked read: never a message they marked unread in
 // this session that the reader reopened by itself.
 const keptUnread = new Set();
+// A row opened by the user (a click, Enter) opens as what it is: a draft in the composer, to go
+// on writing it, any other message in the reader.
+const openOrEdit = i => rowIsDraft(state.messages[i]) ? editDraft(i) : open(i);
 async function open(i, how = "user") {
   const m = state.messages[i];
   if (m) await openMessage(m, how);
@@ -2081,8 +2092,8 @@ function printableImages(html, allowed) {
   return tpl.innerHTML;
 }
 
-async function printMessages() {
-  const ids = state.marked.size ? targetIds() : (currentBody ? [currentBody.message.id] : []);
+// ids: the messages to print; the selected ones, or else the open one, when none are given.
+async function printMessages(ids = state.marked.size ? targetIds() : (currentBody ? [currentBody.message.id] : [])) {
   if (!ids.length) { status("open or select a message to print", { blink: true }); return; }
   status(`preparing ${plural(ids.length, "message")} for printing...`);
   const bodies = [];
@@ -2660,15 +2671,39 @@ async function doArchive(ids) {
 // Undelete moves the reader's message from Trash to Inbox: Trash keeps no record of where a
 // message came from, and Inbox is where it is found again.
 const rowInTrash = m => folderType(state.byId.get(m?.folder?.id)) === "TRASH";
+// A draft is one wherever it is listed: in Drafts, a search, Starred or a conversation, and under
+// a label it carries beside Drafts (Gmail, whose rows name every folder they are in: labelIds).
+// One in Trash or Spam is mail that was deleted, not a message being written.
+const rowIsDraft = m => {
+  const types = [state.byId.get(m?.folder?.id) || state.byId.get(state.view.folderId), ...(m?.labelIds || []).map(id => state.byId.get(id))].map(folderType);
+  return types.includes("DRAFT") && !types.includes("TRASH") && !types.includes("BULK");
+};
+// Archive, Move and Spam are for mail that was sent or received: a draft is edited or deleted.
+// Why act is not done to the messages ids, when a draft is among them, else "". The menu of such
+// messages leaves the three out, the toolbar greys them out, and a key or a drop says why.
+const NOT_DRAFTS = { archive: "archived", move: "moved", spam: "marked as spam" };
+function draftWhy(ids, act) {
+  const done = NOT_DRAFTS[act], n = ids.length, k = done ? byIds(ids).filter(rowIsDraft).length : 0;
+  return !k ? "" : n === 1 ? `a draft is not ${done}` : k === n ? `drafts are not ${done}` : `drafts are not ${done}; ${k} of the ${n} selected ${k === 1 ? "is a draft" : "are drafts"}`;
+}
+// u marks the messages read while one of them is unread, and unread once all are read; s stars and
+// unstars the same way. The toolbar's buttons name what the key would do.
+const readWay = rows => !rows.length || rows.some(m => !m.flags?.read);
+const starWay = rows => !rows.length || rows.some(m => !m.flags?.flagged);
+// The messages of rows a switch changes: those whose flag (read, flagged) is not on yet, or not off.
+const toSwitch = (rows, flag, on) => rows.filter(m => !!m.flags?.[flag] !== on).map(m => m.id);
 const doUndelete = id => doMove([id], inboxId(), "undelete");
 
-// Delete moves to Trash. Permanent deletion only while viewing the Trash folder itself.
+// Delete moves to Trash. It deletes for good, after a question, only while Trash itself is on
+// screen: its folder, or a search in it whose messages asked for are all in Trash.
+function deletesForGood(ids) {
+  const trash = folderByType("TRASH"), v = state.view;
+  return !!trash && (v.kind === "folder" ? v.folderId === trash.id : !!v.scope?.ids?.includes(trash.id) && byIds(ids).every(m => m.folder?.id === trash.id));
+}
 async function doDelete(ids) {
   if (!ids.length) return;
   const trash = folderByType("TRASH"); if (!trash) { status("no Trash folder", { blink: true }); return; }
-  const v = state.view;
-  const viewingTrash = v.kind === "folder" ? v.folderId === trash.id : !!v.scope?.ids?.includes(trash.id) && byIds(ids).every(m => m.folder?.id === trash.id);
-  if (!viewingTrash) { await doMove(ids, trash.id, "delete"); return; }
+  if (!deletesForGood(ids)) { await doMove(ids, trash.id, "delete"); return; }
   ids = byIds(ids).filter(m => m.folder?.id === trash.id).map(m => m.id);
   if (!ids.length) { status("nothing in Trash selected", { blink: true }); return; }
   if (!confirm(`Permanently delete ${plural(ids.length, "message")} from Trash? This cannot be undone.`)) return;
@@ -2681,14 +2716,14 @@ async function doDelete(ids) {
 }
 
 function runAction(act) {
-  const ids = targetIds();
-  const first = byIds(ids)[0];
+  const ids = targetIds(), rows = byIds(ids), why = draftWhy(ids, act);
+  if (why) { status(why, { blink: true }); return; }
   switch (act) {
     case "archive": return run(() => doArchive(ids));
     case "delete": return run(() => doDelete(ids));
     case "move": return openMovePicker(ids);
-    case "read": return run(() => doSetRead(ids, first ? !first.flags?.read : true));
-    case "star": return run(() => doSetStarred(ids, first ? !first.flags?.flagged : true));
+    case "read": { const on = readWay(rows); return run(() => doSetRead(rows.length ? toSwitch(rows, "read", on) : ids, on)); }
+    case "star": { const on = starWay(rows); return run(() => doSetStarred(rows.length ? toSwitch(rows, "flagged", on) : ids, on)); }
     case "spam": return run(() => doSpam(ids));
     case "undo": if (pendingSends.length) return cancelSend(); return run(undo);
     case "redo": return run(redo);
@@ -2699,46 +2734,61 @@ function runAction(act) {
 // The message menu's grey() while it is open: the toolbar's actions in it are greyed out while
 // one runs, as on the toolbar, and come back when it is done.
 let msgMenu = null;
-function greyBusy() { for (const b of $("toolbar").querySelectorAll("button[data-act]")) msgMenu?.(b.dataset.act, busy ? "Waiting for the action under way to finish" : ""); }
-// The menu holds what is for the messages it opens on. With several selected, an item acts on all
-// of them, its label counting them; one that is for a single message (its conversation) or for one
-// person (when theirs differ) is not in it. An item that is for them but cannot be done now is
-// greyed out, with the reason.
+function greyBusy() { for (const act of [...[...$("toolbar").querySelectorAll("button[data-act]")].map(b => b.dataset.act), "unread", "unstar", "undelete"]) msgMenu?.(act, busy ? "Waiting for the action under way to finish" : ""); }
+// The menu holds what is for the messages it opens on. What a message is comes from the folder it
+// lies in, not from the view, which in a search, Starred and a conversation lists messages of
+// several folders. With several selected, an item acts on all of them, its label counting them, so
+// it is there when it is for every one of them; one that is for a single message (its conversation,
+// a draft's editing) or for one person (when theirs differ) is not in it. An item that is for them
+// but cannot be done now is greyed out, with the reason.
 function showContextMenu(x, y) {
   const ids = targetIds(); if (!ids.length) return;
-  const first = byIds(ids)[0];
-  const several = ids.length > 1, n = several ? ` (${ids.length})` : "";
-  // The person the rows show (sender, or recipient in Sent and Drafts), if it is the same for all.
-  const outgoing = ["SENT", "DRAFT"].includes(folderType(state.byId.get(state.view.folderId)));
-  const people = byIds(ids).map(m => (outgoing ? m.headers?.to?.[0] : m.headers?.from?.[0]) || {});
-  const who = people[0]?.email && people.every(p => (p.email || "").toLowerCase() === people[0].email.toLowerCase()) ? people[0] : null;
-  // Reply and Forward answer the row that was clicked, or all of those selected in one message;
-  // drafts are edited, not answered.
-  const answerable = folderType(state.byId.get(state.view.folderId)) !== "DRAFT";
+  const rows = byIds(ids), first = rows[0];
+  const several = ids.length > 1, count = k => several ? ` (${k})` : "", n = count(ids.length);
+  // Drafts are edited, not answered, and are not mail to archive, to move, to mark as spam or to run rules on.
+  const drafts = rows.some(rowIsDraft);
+  // The person the rows show (the sender, or the recipient of the user's own mail), if it is the
+  // same for all, and all were sent or all received.
+  const outgoing = rows.every(ownMail), oneWay = outgoing || !rows.some(ownMail);
+  const people = rows.map(m => (outgoing ? m.headers?.to?.[0] : m.headers?.from?.[0]) || {});
+  const who = oneWay && people[0]?.email && people.every(p => (p.email || "").toLowerCase() === people[0].email.toLowerCase()) ? people[0] : null;
   const whoTitle = who && (who.name ? `${who.name} <${who.email}>` : who.email);
   // The clicked row's conversation (of one message, and not in a conversation, which it is
   // already), and the person's mail and card.
   const near = [...((state.view.kind === "conversation" || several) ? [] :[["conversation", "Show conversation", "w"]]),
     ...(who ? [["find", outgoing ? "Find all to" : "Find all from", "", whoTitle], ["about", outgoing ? "About recipient..." : "About sender...", "", whoTitle]] : [])];
-  const rule = several ? [`Create rule from messages${n}...`, `A rule for ${rulePeople(byIds(ids)).outgoing ? "your mail to any of their recipients" : "mail from any of their senders"}`]
+  const rule = several ? [`Create rule from messages${n}...`, `A rule for ${rulePeople(rows).outgoing ? "your mail to any of their recipients" : "mail from any of their senders"}`]
     : ["Create rule from message...", "A rule for mail like this: from its mailing list, or its sender"];
-  const more = [...near, ...(near.length ? [null] : []), ["rule", rule[0], "", rule[1]], ["rules", `Run rules${n}...`, "", "Run the rules that are on over these messages; they say what they would do first"]];
+  const more = [...near, ...(drafts ? [] : [...(near.length ? [null] : []), ["rule", rule[0], "", rule[1]], ["rules", `Run rules${n}...`, "", "Run the rules that are on over these messages; they say what they would do first"]])];
+  // Read and unread, starred and not, are switched each way there is a message to switch, the
+  // label counting those it would change, which are the ones a pick changes; u and s stand beside
+  // what the key would do.
+  const flip = { read: toSwitch(rows, "read", true), unread: toSwitch(rows, "read", false), star: toSwitch(rows, "flagged", true), unstar: toSwitch(rows, "flagged", false) };
+  const unread = flip.read.length, plain = flip.star.length;
   // [action, label, shortcut, tooltip, disabled]; null is a separator
   const items = [
-    ...(answerable ? [["reply", "Reply" + n, "r", several ? "One message to their senders" : ""], ["replyAll", "Reply all" + n, "a", several ? "One message to everyone on them" : ""],
-      ["forward", "Forward" + n, "f", several ? "One message with them attached" : ""], null] : []),
-    ["archive", "Archive" + n, "e"], ["move", "Move..." + n, "v"], ["spam", spamLabel(ids) + n, "!"], ["delete", "Delete" + n, "Del"], null,
-    ["read", (first.flags?.read ? "Mark unread" : "Mark read") + n, "u"],
-    ["star", (first.flags?.flagged ? "Unstar" : "Star") + n, "s"],
+    ...(!drafts ? [["reply", "Reply" + n, "r", several ? "One message to their senders" : ""], ["replyAll", "Reply all" + n, "a", several ? "One message to everyone on them" : ""],
+      ["forward", "Forward" + n, "f", several ? "One message with them attached" : ""], null]
+      : !several ? [["edit", "Edit", "Enter", "Go on writing it"], null] : []),
+    ...(drafts ? [] : [["archive", "Archive" + n, "e"], ["move", `Move${n}...`, "v"], ["spam", spamLabel(ids) + n, "!"]]),
+    ...(rows.every(rowInTrash) ? [["undelete", "Undelete" + n, "", `Move ${several ? "them" : "it"} to Inbox`]] : []), ["delete", `Delete${n}${deletesForGood(ids) ? "..." : ""}`, "Del"], null,
+    ...(unread ? [["read", "Mark read" + count(unread), "u"]] : []), ...(unread < rows.length ? [["unread", "Mark unread" + count(rows.length - unread), unread ? "" : "u"]] : []),
+    ...(plain ? [["star", "Star" + count(plain), "s"]] : []), ...(plain < rows.length ? [["unstar", "Unstar" + count(rows.length - plain), plain ? "" : "s"]] : []),
     ...(more.length ? [null, ...more] : []),
+    null, ["print", "Print" + n, "p"],
   ];
   msgMenu = openMenu(x, y, items, act => {
-    if (act === "about") openCard({ getBoundingClientRect: () => ({ left: x, top: y, bottom: y }) }, who.email, who.name || "");
+    if (act === "edit") { const i = state.messages.findIndex(m => m.id === first.id); if (i < 0) status("that draft is no longer listed", { blink: true }); else editDraft(i); }
+    else if (act === "print") printMessages(ids);
+    else if (act === "undelete") run(() => doMove(ids, inboxId(), "undelete"));
+    else if (act === "read" || act === "unread") run(() => doSetRead(flip[act], act === "read"));
+    else if (act === "star" || act === "unstar") run(() => doSetStarred(flip[act], act === "star"));
+    else if (act === "about") openCard({ getBoundingClientRect: () => ({ left: x, top: y, bottom: y }) }, who.email, who.name || "");
     else if (act === "find") findFrom(who.email, outgoing ? "to" : "from");
     else if (act === "conversation") showConversation(state.messages[state.selected]);
-    else if (act === "rule" && several) createRuleFromMany(byIds(ids));
+    else if (act === "rule" && several) createRuleFromMany(rows);
     else if (act === "rule") createRuleFrom(state.messages[state.selected] || first);
-    else if (act === "rules") runRules({ rows: byIds(ids), where: ids.length > 1 ? `the ${ids.length} messages selected` : "this message" });
+    else if (act === "rules") runRules({ rows, where: ids.length > 1 ? `the ${ids.length} messages selected` : "this message" });
     else if ((act === "reply" || act === "replyAll" || act === "forward") && several) composeMany(act, ids);
     else if (act === "reply" || act === "replyAll" || act === "forward") answerRow(state.selected, act);
     else runAction(act);
@@ -2752,8 +2802,8 @@ function greyIdleRules(grey) { rulerun.idleWhy().then(why => { if (why) grey("ru
 // A context menu at (x, y). items: [action, label, shortcut, tooltip, disabled], or null for a
 // separator. A disabled item is greyed out, and a click on it leaves the menu open. Answers
 // grey(action, why): the item greyed out in place, with why as its tooltip, or with why "" no
-// longer greyed and without a tooltip, for what is learned while the menu is open; nothing once
-// the menu has closed or another has opened.
+// longer greyed and with the tooltip it was given, if it was not given greyed, for what is learned
+// while the menu is open; nothing once the menu has closed or another has opened.
 let menuToken = 0;
 // items: [act, label, key, title, off (greyed out), checked (true or false: an item that is checked
 // or not, which a check mark shows)] or null for a line between them.
@@ -2770,7 +2820,8 @@ function openMenu(x, y, items, onPick) {
     const el = token === menuToken && !ctx.classList.contains("hidden") && ctx.querySelector(`[data-act="${act}"]`);
     if (!el) return;
     el.classList.toggle("off", !!why);
-    if (why) { el.setAttribute("aria-disabled", "true"); el.title = why; } else { el.removeAttribute("aria-disabled"); el.removeAttribute("title"); }
+    const it = items.find(it => it?.[0] === act), own = (it && !it[4] && it[3]) || "";
+    if (why) { el.setAttribute("aria-disabled", "true"); el.title = why; } else { el.removeAttribute("aria-disabled"); if (own) el.title = own; else el.removeAttribute("title"); }
   };
 }
 function hideContextMenu() { $("ctx").classList.add("hidden"); }
@@ -2905,8 +2956,9 @@ function showFilesPane(on) {
   $("app").classList.toggle("files-view", on);
   if (on) files.resume(); else files.hide();
 }
+// id: a folder's, or STARRED for the starred mail of every folder.
 async function openFiles(id) {
-  if (!state.byId.has(id)) return;
+  if (id !== STARRED && !state.byId.has(id)) return;
   const from = focusWhere();
   leaveView();
   state.prevView = state.view;
@@ -2925,14 +2977,17 @@ async function openFiles(id) {
 // The Files hooks: the provider's search in the folder (and its subfolders), and the app's reader,
 // menus, dates and errors.
 function filesScope(id, withSubs) {
+  if (id === STARRED) return { name: "Starred", full: "Starred", ids: [], include: { starred: true }, subs: 0 };
   const f = state.byId.get(id); if (!f) return null;
-  const subs = subfolders(f).filter(x => !isHidden(x));
-  return { name: folderName(f).split("/").pop(), full: folderName(f), ids: [f.id, ...(withSubs ? subs.map(x => x.id) : [])], subs: subs.length };
+  const subs = subfolders(f).filter(x => !isHidden(x)), ids = [f.id, ...(withSubs ? subs.map(x => x.id) : [])];
+  return { name: folderName(f).split("/").pop(), full: folderName(f), ids, include: { ids }, subs: subs.length };
 }
 // The subfolder a file's message is in, named only when the message is not in the folder itself.
 // A row names the folder it is shown in (folder); where a message can be in several folders at
 // once, the row names them all (labelIds), and its folder may be one outside the list, such as Inbox.
 function filesWhere(m, id) {
+  // starred mail is of every folder: each file names its message's
+  if (id === STARRED) { const own = state.byId.get(m.folder?.id); return own ? folderName(own).split("/").pop() : ""; }
   const f = state.byId.get(id); if (!f) return "";
   const at = [m.folder?.id, ...(m.labelIds || [])].map(x => state.byId.get(x)).filter(x => x && sameAcct(x, f));
   if (at.some(x => x.id === id)) return "";
@@ -2941,7 +2996,7 @@ function filesWhere(m, id) {
 }
 const outgoingRow = m => ["SENT", "DRAFT"].includes(folderType(state.byId.get(m.folder?.id)));
 const filesHooks = {
-  page: api.LIMITS.filesPage, search: (ids, count, offset) => api.searchScoped(api.queries.files(), { include: { ids } }, count, offset, { whole: true }),
+  page: api.LIMITS.filesPage, search: (include, count, offset) => api.searchScoped(api.queries.files(), { include }, count, offset, { whole: true }),
   scope: filesScope, listed: api.isListed,
   who: m => (outgoingRow(m) ? m.headers?.to?.[0] : m.headers?.from?.[0]) || {},
   where: filesWhere,
@@ -3069,6 +3124,7 @@ function openBack(b) {
   else if (b?.kind === "rules") openRules();
   else if (b?.starred) openStarred();
   else if (b?.kind === "search" || b?.kind === "conversation") reopen(b);
+  else if (b?.kind === "files" && b.of === STARRED) openStarred();
   else openFolder((b?.kind === "files" ? b.of : b?.folderId) || inboxId());
 }
 // A search or a conversation shown again as it was left: loaded afresh, with the highlighted
@@ -3197,7 +3253,7 @@ const ELSEWHERE_MAX = 50;
 let scopeOff = false;
 
 function scopeOfView(v = state.view) {
-  if (v.starred) return { starred: true, name: "Starred" };
+  if (v.starred || (v.kind === "files" && v.of === STARRED)) return { starred: true, name: "Starred" };
   if (v.kind === "search") return v.scope || (v.back ? scopeOfView(v.back) : null);
   const f = state.byId.get(v.kind === "files" ? v.of : v.folderId);
   if (!f) return null;
@@ -3316,7 +3372,7 @@ function onKey(e) {
     if (state.view.kind === "contacts") { e.preventDefault(); people.escape(); return; }
     if (state.view.kind === "rules") { e.preventDefault(); ruleview.escape(); return; }
     if (state.marked.size) { clearMarks(); return; }
-    if (state.view.kind === "files") { if (!files.clearMarks()) openFolder(state.view.of); return; }
+    if (state.view.kind === "files") { if (!files.clearMarks()) (state.view.of === STARRED ? openStarred() : openFolder(state.view.of)); return; }
     // a conversation gives way to the view it was shown from, as it was
     if (state.view.kind === "conversation") { e.preventDefault(); openBack(state.view.back); return; }
     // a person's mail shown from Contacts gives way to Contacts again
@@ -3391,7 +3447,7 @@ function onKey(e) {
   switch (e.key) {
     case "j": case "ArrowDown": e.preventDefault(); select(state.selected + 1); break;
     case "k": case "ArrowUp": e.preventDefault(); select(state.selected - 1); break;
-    case "Enter": case "o": if (state.selected >= 0) (folderType(state.byId.get(state.view.folderId)) === "DRAFT" ? editDraft(state.selected) : open(state.selected)); break;
+    case "Enter": case "o": if (state.selected >= 0) openOrEdit(state.selected); break;
     case "c": e.preventDefault(); startCompose("new"); break;
     case "a": e.preventDefault(); answerKey("replyAll"); break;
     case "f": e.preventDefault(); answerKey("forward"); break;
@@ -3430,10 +3486,19 @@ function onKey(e) {
   }
 }
 // r, a and f: as the message menu's Reply, Reply all and Forward, for all the messages selected
-// when there are several (drafts are edited, not answered), else for the open message.
+// when there are several, else for the open message. Drafts are edited, not answered: with one
+// among several selected the key says so, as the menu then has no such item.
 function answerKey(mode) {
-  const ids = targetIds();
-  if (ids.length > 1 && folderType(state.byId.get(state.view.folderId)) !== "DRAFT") composeMany(mode, ids); else startCompose(mode);
+  const ids = targetIds(), k = ids.length > 1 ? byIds(ids).filter(rowIsDraft).length : 0;
+  if (k) status(k === ids.length ? "drafts are edited, not answered" : `drafts are edited, not answered; ${k} of the ${ids.length} selected ${k === 1 ? "is a draft" : "are drafts"}`, { blink: true });
+  else if (ids.length > 1) composeMany(mode, ids);
+  else answerOpen(mode);
+}
+// Reply, Reply all or Forward for the open message. A draft the reader shows (its conversation,
+// or its attachment, was asked for) is not answered either.
+function answerOpen(mode) {
+  if (readerRow && state.openId === readerRow.id && rowIsDraft(readerRow)) status("a draft is edited, not answered", { blink: true });
+  else startCompose(mode);
 }
 
 // ---------- theme / settings ----------
@@ -4156,11 +4221,11 @@ if (homePage) Object.assign($("app-home"), { href: homePage, title: `Home page: 
 $("person").addEventListener("wheel", e => { if (e.ctrlKey && e.target.closest?.(".p-recent")) { e.preventDefault(); zoomContact(e.deltaY < 0 ? 1 : -1); } }, { passive: false });
 $("toolbar").onclick = e => { const b = e.target.closest("button[data-act]"); if (b && !b.disabled) runAction(b.dataset.act); };
 $("r-images").onclick = loadImages;
-$("r-print").onclick = printMessages;
+$("r-print").onclick = () => printMessages();
 $("r-delete").onclick = () => { const id = state.openId; if (id) run(() => rowInTrash(rowsOrOpen([id])[0]) ? doUndelete(id) : doDelete([id])); };
 $("r-dark").onclick = toggleReaderColours;
 $("compose-btn").onclick = () => startCompose("new");
-for (const b of document.querySelectorAll("[data-reply]")) b.onclick = () => startCompose(b.dataset.reply);
+for (const b of document.querySelectorAll("[data-reply]")) b.onclick = () => answerOpen(b.dataset.reply);
 compose.init({
   status, notify, clearNotice, folderByType, settings: () => settings, zoom: messageScale, zoomMessage,
   saveSetting: (k, v) => { settings[k] = v; saveSettings(); },

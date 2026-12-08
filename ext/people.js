@@ -455,13 +455,22 @@ async function remove(t, at = -1) {
 // What a change makes of a row, as the piles see it.
 const after = what => what === "hide" ? { hidden: true } : what === "unhide" ? { hidden: false } : what === "pin" ? { pinned: 1 } : { pinned: 0 };
 
+// What s and h do to the contacts t: s pins when someone can be pinned, or nobody is pinned (the
+// hidden then say why not), and unpins otherwise; h hides while someone is not hidden.
+const sDoes = t => t.some(r => !r.pinned && !r.hidden) || !t.some(r => r.pinned) ? "pin" : "unpin";
+const hDoes = t => t.some(r => !r.hidden) ? "hide" : "unhide";
 // One person's menu greys out All mail, Mail from and Mail to as their page does, also when that
 // is learned with the menu open (paintWays).
 let menuOf = null;               // { email, grey } of the menu opened on one person
 function rowMenu(x, y) {
   const t = targets(); if (!t.length) return;
-  const n = t.length, one = n === 1, k = one ? "" : ` (${n})`;
-  const anyHidden = t.some(r => r.hidden), anyPinned = t.some(r => r.pinned), canHide = t.some(r => !r.hidden && !r.pinned), canPin = t.some(r => !r.pinned && !r.hidden);
+  const n = t.length, one = n === 1, count = m => one ? "" : ` (${m})`, k = count(n);
+  // Pin, Unpin, Hide, Unhide and Delete each count the contacts they would change, which is not
+  // everyone selected: a pinned address is not hidden or deleted, nor a hidden one pinned. Pin is
+  // there when someone selected is not pinned, and Hide when someone is not hidden; greyed out,
+  // each counts those it is for. s and h stand beside what the key would do.
+  const plain = t.filter(r => !r.pinned && !r.hidden).length, pinned = t.filter(r => r.pinned).length, hidden = t.filter(r => r.hidden).length;
+  const s = sDoes(t), h = hDoes(t);
   const tooMany = n > FIND_MAX ? `A search can name ${FIND_MAX} addresses at most` : "";
   const none = what => one ? noMail(t[0].email, what) : "";      // why one person's search would find nothing, if that is known
   const grey = hooks.menu(x, y, [
@@ -469,11 +478,13 @@ function rowMenu(x, y) {
     ...(one ? [["mail", "All mail", "Enter", none("mail"), !!none("mail")]] : []),
     ["from", one ? "Mail from" : `Mail from any${k}`, "", tooMany || none("from"), !!(tooMany || none("from"))], ["to", one ? "Mail to" : `Mail to any${k}`, "", tooMany || none("to"), !!(tooMany || none("to"))], null,
     ...(one ? [["rename", "Rename", "F2", RENAME_TIP]] : []),
-    ["delete", `Delete${k}`, "Del", t.some(r => !r.pinned) ? DELETE_TIP : NO_DELETE, t.every(r => r.pinned)],
-    ...(anyPinned && !canPin ? [] : [["pin", `Pin${k}`, "s", canPin ? PIN_TIP : NO_PIN, !canPin]]), ...(anyPinned ? [["unpin", `Unpin${k}`, canPin ? "" : "s", UNPIN_TIP]] : []),
-    ...(anyHidden && !canHide ? [] : [["hide", `Hide${k}`, "h", canHide ? HIDE_TIP : NO_HIDE, !canHide]]), ...(anyHidden ? [["unhide", `Unhide${k}`, canHide ? "" : "h", UNHIDE_TIP]] : []), null,
+    ["delete", `Delete${count((n - pinned) || n)}`, "Del", pinned < n ? DELETE_TIP : NO_DELETE, pinned === n],
+    ...(pinned < n ? [["pin", `Pin${count(plain || (n - pinned))}`, s === "pin" ? "s" : "", plain ? PIN_TIP : NO_PIN, !plain]] : []),
+    ...(pinned ? [["unpin", `Unpin${count(pinned)}`, s === "unpin" ? "s" : "", UNPIN_TIP]] : []),
+    ...(hidden < n ? [["hide", `Hide${count(plain || (n - hidden))}`, h === "hide" ? "h" : "", plain ? HIDE_TIP : NO_HIDE, !plain]] : []),
+    ...(hidden ? [["unhide", `Unhide${count(hidden)}`, h === "unhide" ? "h" : "", UNHIDE_TIP]] : []), null,
     ["copy", one ? "Copy address" : `Copy addresses${k}`],
-    ["rule", "Create rule...", "", n > RULE_MAX ? `A rule can name ${RULE_MAX} addresses at most` : one ? RULE_TIP : RULES_TIP, n > RULE_MAX],
+    ["rule", `Create rule${k}...`, "", n > RULE_MAX ? `A rule can name ${RULE_MAX} addresses at most` : one ? RULE_TIP : RULES_TIP, n > RULE_MAX],
   ], a => act(a));
   menuOf = one ? { email: t[0].email, grey } : null;
 }
@@ -660,8 +671,8 @@ export function onKey(e) {
     case "x": if (st.cursor >= 0) mark(st.rows[st.cursor].email); return true;
     case "F2": if (!targets().length) return false; e.preventDefault(); act("rename"); return true;
     case "#": case "Delete": if (!targets().length) return false; e.preventDefault(); act("delete"); return true;
-    case "s": { const t = targets(); if (t.length) act(t.some(r => !r.pinned && !r.hidden) || !t.some(r => r.pinned) ? "pin" : "unpin"); return true; }
-    case "h": { const t = targets(); if (t.length) act(t.some(r => !r.hidden) ? "hide" : "unhide"); return true; }
+    case "s": { const t = targets(); if (t.length) act(sDoes(t)); return true; }
+    case "h": { const t = targets(); if (t.length) act(hDoes(t)); return true; }
   }
   return false;
 }
