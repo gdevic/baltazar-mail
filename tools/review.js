@@ -2577,8 +2577,36 @@ scenario("a quote from Spam keeps its images out of the app but sends them", asy
   const html = msgOf(calls.filter(c => c.name === "messages.saveAndSend").pop())?.simpleBody?.html || "";
   expect(!loaded.length, "no image of the Spam quote loads while writing: " + JSON.stringify(loaded));
   expect(/src="https:\/\/ecp\.yusercontent\.com\/t-quote\.png"/.test(html) && /url\(https:\/\/ecp\.yusercontent\.com\/t-qbg\.png\)/.test(html) && /srcset="https:\/\/ecp\.yusercontent\.com\/t-qset0\.png 0\.25x, https:\/\/ecp\.yusercontent\.com\/t-qset\.png 1x"/.test(html) &&
-    /fill="url\(https:\/\/ecp\.yusercontent\.com\/t-qfill\.png#p\)"/.test(html) && !/data-held/.test(html), "the sent quote has them back: " + html.slice(0, 900));
+    /fill="url\(https:\/\/ecp\.yusercontent\.com\/t-qfill\.png#p\)"/.test(html) && !/data-held-/.test(html) && /<img(?=[^>]*\sdata-held="")[^>]*\ssrc="https:\/\/ecp\.yusercontent\.com\/t-quote\.png"/.test(html),
+  "the sent quote has them back, each marked as held: " + html.slice(0, 900));
   expect(html.includes("lost-logo") && !html.includes("cid:logo@spam"), "a part that could not be inlined is its alt text: " + html.slice(0, 900));
+});
+
+scenario("a draft or sent copy holds the pictures the composer held: in Drafts, reopened and saved again, and in Sent until Load images", async ({ page, calls, mock }, expect) => {
+  // as the composer writes a held picture when it saves or sends: put back, and marked
+  const T = n => `https://ecp.yusercontent.com/t-h${n}.png`;
+  const marked = n => `<p>My answer</p><div class="ymq"><blockquote><img data-held="" src="${T(n)}" width="5" height="5">` +
+    `<div data-held="" style="width:9px;height:9px;background:url(${T(`${n}bg`)})">b</div></blockquote></div>`;
+  mock.patchBody = (id, m, body) => { if (id === "MSG3_1") body.html = marked("draft"); if (id === "MSG2_1") body.html = marked("sent"); };
+  const loaded = () => mock.images.filter(i => /t-h/.test(i.url)).map(i => i.url.split("/").pop());
+  const r = {};
+  await folder(page, "Draft");
+  await page.locator("#rows .row").first().click();
+  await page.waitForSelector("#compose:not(.hidden)", { timeout: 15000 }); await page.waitForTimeout(800);
+  r.reopened = loaded();
+  await page.locator("#c-editor").focus(); await page.keyboard.press("Control+Home"); await page.keyboard.type("More. ");
+  await page.keyboard.press("Control+s"); await page.waitForTimeout(800);
+  const saved = msgOf(saves(calls).pop())?.simpleBody?.html || "";
+  page.once("dialog", d => d.dismiss()); await page.keyboard.press("Escape"); await composerHidden(page);
+  await folder(page, "Sent");
+  await page.locator("#rows .row").first().click(); await page.waitForTimeout(800);
+  r.sent = { loaded: loaded(), button: await page.locator("#r-images").isVisible() };
+  await page.click("#r-images"); await page.waitForTimeout(800);
+  r.asked = loaded();
+  expect(!r.reopened.length, "the reopened draft loads none of them: " + JSON.stringify(r.reopened));
+  expect(/<img(?=[^>]*\sdata-held="")[^>]*\ssrc="https:\/\/ecp\.yusercontent\.com\/t-hdraft\.png"/.test(saved) && /url\(["']?https:\/\/ecp\.yusercontent\.com\/t-hdraftbg\.png/.test(saved) && !/data-held-/.test(saved), "saved again, they are still marked: " + saved.slice(0, 600));
+  expect(!r.sent.loaded.length && r.sent.button, "the sent copy loads none of them, and offers Load images: " + JSON.stringify(r.sent));
+  expect(r.asked.includes("t-hsent.png") && r.asked.includes("t-hsentbg.png"), "Load images shows them: " + JSON.stringify(r.asked));
 });
 
 scenario("the font size box sets the size it shows", async ({ page }, expect) => {
@@ -3632,8 +3660,10 @@ scenario("rules are exported to a file, merged into the list and put in its plac
   expect(/rules\.json was not imported: it is not a Baltazar Mail rules file/.test(r.refused), "a file that is not a rules file is said: " + JSON.stringify(r.refused));
 }, { settings: { pollSec: 600 } });
 
-scenario("an away reply goes once to each sender, never to a mailing list, and waits like the user's own sends", async (h, expect) => {
+scenario("an away reply goes once to each sender, never to a mailing list, quotes nothing of what it answers, and waits like the user's own sends", async (h, expect) => {
   const { page, calls } = h, r = {};
+  // what a stranger writing someone else's address in From would have the reply carry to them
+  h.mock.patchBody = (id, m, body) => { if (id === "MSG1_51") body.html = `<h1>Account locked</h1><p>Verify at <a href="https://phish.example/login">the bank</a></p><img src="https://ecp.yusercontent.com/t-away.png" width="300" height="80">`; };
   await plantRules(h, [RULE("r-away", { name: "Away", then: [{ do: "reply", text: "I am away until Monday.", once: 4 }] })]);
   await until(page, () => chrome.storage.local.get("ruleState").then(s => !!s.ruleState?.watch?.["1"]), 8000);
   const now = Math.floor(Date.now() / 1000);
@@ -3648,8 +3678,10 @@ scenario("an away reply goes once to each sender, never to a mailing list, and w
   await pollUntil(page, () => /rule "Away": reply to ana@y\.example/.test(document.getElementById("st-undo").textContent));
   r.waiting = await page.locator("#st-undo").textContent();
   await until(page, () => chrome.storage.local.get("ruleActivity").then(s => (s.ruleActivity || []).some(a => a.state === "sent")), 20000);
-  const sends = calls.filter(c => c.name === "messages.saveAndSend").map(c => msgOf(c)?.message);
-  r.sent = sends.map(m => [m?.headers?.subject, (m?.headers?.to || []).map(a => a.email).join()]);
+  const sends = calls.filter(c => c.name === "messages.saveAndSend").map(c => msgOf(c));
+  r.sent = sends.map(p => [p?.message?.headers?.subject, (p?.message?.headers?.to || []).map(a => a.email).join()]);
+  r.html = sends[0]?.simpleBody?.html || "";
+  r.pictures = h.mock.images.filter(i => /t-away/.test(i.url)).length;
   r.activity = (await rulesStored(page)).ruleActivity.map(a => [a.did, a.subject, a.state || "", a.why]);
   // the same sender again within the days the rule says: no second reply
   inbox = [mk(53, "ana@y.example", "Another question"), ...inbox];
@@ -3659,9 +3691,33 @@ scenario("an away reply goes once to each sender, never to a mailing list, and w
   r.sends = calls.filter(c => c.name === "messages.saveAndSend").length;
   expect(/^Sending in \d+ s: rule "Away": reply to ana@y\.example/.test(r.waiting), "the reply waits like a send of the user's: " + JSON.stringify(r.waiting));
   expect(JSON.stringify(r.sent) === JSON.stringify([["Re: Question", "ana@y.example"]]), "one reply, to the person: " + JSON.stringify(r.sent));
+  expect(r.html.includes("I am away until Monday.") && !/Account locked|phish\.example|t-away|ymq|blockquote/.test(r.html) && !r.pictures, "the reply is the rule's text alone, with nothing of the message, and loaded no picture of it: " + JSON.stringify([r.html, r.pictures]));
   expect(r.activity.some(a => a[0] === "reply" && a[1] === "Question" && a[2] === "sent") && r.activity.some(a => a[0] === "reply" && a[1] === "Weekly digest" && /mailing list/.test(a[3])), "Activity says the list was left alone: " + JSON.stringify(r.activity));
   expect(r.second.length === 1 && /less than 4 days ago/.test(r.second[0][1]) && r.sends === 1, "a second message from the same sender gets no reply: " + JSON.stringify([r.second, r.sends]));
 }, { settings: { pollSec: 600, undoSendSec: 0 } });
+
+scenario("a rule's forward loads none of the message's pictures in the app, and sends those the reader would hold marked as held", async (h, expect) => {
+  const { page, calls } = h, r = {};
+  const T = n => `https://ecp.yusercontent.com/t-fw${n}.png`;
+  h.mock.patchBody = (id, m, body) => { if (id === "MSG1_51") body.html = `<p>Photo</p><img src="${T("img")}" width="320" height="200"><div style="width:300px;height:50px;background:url(${T("bg")})">x</div>`; };
+  await plantRules(h, [RULE("r-fwd", { name: "Fwd", then: [{ do: "forward", to: ["friend@example.com"] }] })]);
+  await until(page, () => chrome.storage.local.get("ruleState").then(s => !!s.ruleState?.watch?.["1"]), 8000);
+  const now = Math.floor(Date.now() / 1000);
+  const fresh = { ...msg(51, "1"), id: "MSG1_51", headers: { ...msg(51, "1").headers, subject: "Holiday photo", date: String(now - 10) } };
+  h.mock.handler = ({ name, uri }) => {
+    if (name !== "messageGroups.getList" || !/folderId:1\b/.test(decodeURIComponent(uri))) return;
+    return { responses: [{ id: "GetMessageGroupList", httpCode: 200, response: { result: { messages: [fresh, ...Array.from({ length: 8 }, (_, i) => msg(i + 1, "1"))], query: {} } } }] };
+  };
+  h.folders.find(f => f.id === "1").highestModSeq++;
+  await pollUntil(page, () => /rule "Fwd": forward/.test(document.getElementById("st-undo").textContent));
+  await until(page, () => chrome.storage.local.get("ruleActivity").then(s => (s.ruleActivity || []).some(a => a.state === "sent")), 20000);
+  r.html = msgOf(calls.filter(c => c.name === "messages.saveAndSend").pop())?.simpleBody?.html || "";
+  r.pictures = h.mock.images.filter(i => /t-fw/.test(i.url)).map(i => i.url.split("/").pop());
+  r.reader = await page.locator("#r-body").isVisible();
+  expect(!r.pictures.length && !r.reader, "with images set to never, the rule's send loads none of the pictures of a message never opened: " + JSON.stringify(r));
+  expect(/<img(?=[^>]*\sdata-held="")[^>]*\ssrc="https:\/\/ecp\.yusercontent\.com\/t-fwimg\.png"/.test(r.html) && /url\(["']?https:\/\/ecp\.yusercontent\.com\/t-fwbg\.png/.test(r.html) && !/data-held-/.test(r.html),
+    "the forward carries them, marked as held: " + r.html.slice(0, 700));
+}, { settings: { pollSec: 600, undoSendSec: 0, images: "never" } });
 
 scenario("a search becomes a rule: Make a rule beside its title makes one from its words, and a contact's menu makes one for the address", async (h, expect) => {
   const { page } = h, r = {};

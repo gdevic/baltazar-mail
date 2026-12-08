@@ -1824,7 +1824,7 @@ async function renderMessage(m, r, how = "user") {
   const inTrash = rowInTrash(m);
   $("r-delete").textContent = inTrash ? "Undelete" : "Delete";
   $("r-delete").title = inTrash ? "Move this message to Inbox" : "Delete this message";
-  const auto = autoImages(r.message);
+  const auto = autoImages(r);
   // images, and anything else that loads a picture: CSS backgrounds, SVG images, posters
   const hasImg = /<img\b|url\(|\bbackground\s*=|<image\b|\bposter\s*=|image-set\(/i.test(r.html);
   $("r-images").classList.toggle("hidden", !hasImg || auto);
@@ -2004,9 +2004,9 @@ async function editDraft(i, { anyway = false } = {}) {
   }
   if (seq !== composeSeq) return;
   hideReaderForCompose(true);
-  // a draft's quote may come from mail whose images the reader holds back; with images set to
-  // never, so does the reopened draft
-  await compose.open({ mode: "draft", message: r.message, body: r, files, partIds: atts.map(a => a.partId), myEmail: $("account").textContent, images: settings.images !== "never" });
+  // a draft's quote may come from mail whose images the reader holds back: the reopened draft holds
+  // the pictures its last save held, and every picture with images set to never
+  await compose.open({ mode: "draft", message: r.message, body: r, files, partIds: atts.map(a => a.partId), myEmail: $("account").textContent, images: settings.images !== "never" && !compose.heldIn(r.html) });
   hideReaderForCompose(compose.isOpen());
   status("");
 }
@@ -2064,13 +2064,15 @@ window.addEventListener("beforeunload", e => {
 
 // ---------- print ----------
 // Opens print.html in a new tab with the messages' sanitised HTML; several selected messages print as one document.
-// Whether a message's remote images load by the setting: always, never, or except in Spam and Trash.
-function autoImages(message) {
-  const ft = folderType(state.byId.get(message.folder?.id)) || folderType(state.byId.get(state.view.folderId));
-  return settings.images === "always" || (settings.images !== "never" && ft !== "BULK" && ft !== "TRASH");
+// Whether the remote images of a message (r: its body, api.body) load by the setting: always, never,
+// or except in Spam and Trash and in a draft or sent copy that holds pictures the composer held
+// (compose.heldIn: a reply or forward of mail whose images were not loaded).
+function autoImages(r) {
+  const message = r.message, ft = folderType(state.byId.get(message.folder?.id)) || folderType(state.byId.get(state.view.folderId));
+  return settings.images === "always" || (settings.images !== "never" && ft !== "BULK" && ft !== "TRASH" && !compose.heldIn(r.html));
 }
 // The same decision for a message, honouring images the user loaded in the reader.
-const imagesFor = message => currentBody && message.id === currentBody.message.id ? bodyImages : autoImages(message);
+const imagesFor = r => currentBody && r.message.id === currentBody.message.id ? bodyImages : autoImages(r);
 
 // Printed messages show remote images only when the reader would. The print page enforces that
 // with its own image policy (print.js); this removes what that policy would block anyway, so the
@@ -2105,7 +2107,7 @@ async function printMessages(ids = state.marked.size ? targetIds() : (currentBod
   }
   // The printed page has one rule for images: they load only if every message's may, and a
   // message whose images may load keeps them only then, so none prints as a broken image.
-  const images = bodies.every(r => imagesFor(r.message));
+  const images = bodies.every(imagesFor);
   const messages = [];
   for (const r of bodies) messages.push({ headers: r.message.headers, attachments: r.attachments.filter(a => a.disposition !== "inline").map(a => a.filename), html: printableImages(await inlineImages(r.html, r), images), images });
   const key = `print:${Date.now()}`;
@@ -4191,7 +4193,7 @@ rulerun.init({
   account: () => $("account").textContent, signedIn: () => state.signedIn, folders: () => state.folders, me: () => ownAddresses,
   setFlagRows, moveRows, labelRows, inTurn, undoable: pushUndo, status, statusQuietly, notify,
   about: m => aboutMessages([m], 1, "").trim(), touchedSince,
-  quotable: body => inlineImages(cleanHtml(body.html, body), body), scheduleSend, failed: (e, what) => handleError(e, what, { quiet: true }),
+  quotable: body => inlineImages(cleanHtml(body.html, body), body), images: (m, body) => autoImages({ message: m, html: body.html }), scheduleSend, failed: (e, what) => handleError(e, what, { quiet: true }),
 });
 // Keep in mailbox (kept.js): the rules kept in a draft of the mailbox, for the user's other
 // computers, by the tab that runs the rules, once the folders are known.

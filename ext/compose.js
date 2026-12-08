@@ -415,27 +415,30 @@ function sharedSubject(rows, prefix) {
 // the rule's note above it, when it has one), or a reply to its sender with the rule's text (to
 // the From address alone, the one the rule's checks looked at, never to a Reply-To, which could
 // name anyone), from the primary account, under its signature (the mail service's, when one is
-// switched on there), the original quoted as a reply or forward of the user's would quote it
-// (quoted: the reader's HTML of it, its pictures inlined). A forward carries the original's
-// attachments unless files is false. The message says it was sent by itself (auto, RFC 3834).
-// Answers what api.send takes.
-export async function ruleMessage({ mode, message, body, quoted, to = [], text = "", files = true }) {
+// switched on there). A forward quotes the original as a forward of the user's would (quoted: the
+// reader's HTML of it, its pictures inlined; images: whether the reader would load its remote
+// pictures, which are otherwise held as the composer holds them) and carries its attachments unless
+// files is false. A reply quotes nothing: its sender wrote the From address as freely as the rest,
+// so a quote would send a stranger's text, links and pictures from the user's address to whoever
+// they named. The message says it was sent by itself (auto, RFC 3834). Answers what api.send takes.
+export async function ruleMessage({ mode, message, body, quoted, images = true, to = [], text = "", files = true }) {
   await loadAccounts();
   const acct = accounts.find(a => a.isPrimary) || accounts[0];
   if (!acct) throw new Error("no address to send from");
   const from = { name: acct.sendingName || "", email: acct.email };
-  const parts = answerParts(mode, message, body, await inlineStyles(quoted || ""));
+  const forward = mode === "forward";
+  const parts = answerParts(mode, message, body, forward ? await inlineStyles(quoted || "") : "");
   const sig = acct.signatureActive && acct.signature ? `<div><br></div><div class="ymsig">${acct.signature}</div>` : "";
   // the reply's text, or a forward's note above what it forwards
   const own = mode === "reply" || String(text).trim() ? `<div>${textToHtml(text)}</div>` : "";
   const f = defaultFont();
-  const { html, inline } = extractInline(`<div style="font-family:${f.family};font-size:${f.size}px">${editorSafe(`${own}${sig}<div><br></div>${parts.quoteHtml}`)}</div>`, new Set());
+  const { html, inline } = extractInline(`<div style="font-family:${f.family};font-size:${f.size}px">${editorSafe(`${own}${sig}${forward ? `<div><br></div>${parts.quoteHtml}` : ""}`, { images })}</div>`, new Set());
   const sender = message.headers?.from?.[0];
   if (mode === "reply" && !sender?.email) throw new Error("it names no sender");
   return {
     csid: `rule-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, from, replyTo: acct.replyToAddress ? { email: acct.replyToAddress } : from,
     to: mode === "reply" ? [{ name: sender.name || "", email: sender.email }] : to.map(email => ({ email })), cc: [], bcc: [],
-    subject: parts.subject, inReplyTo: parts.inReplyTo, files: [], refs: mode === "forward" && files ? parts.refs : [], ownRefs: false,
+    subject: parts.subject, inReplyTo: parts.inReplyTo, files: [], refs: forward && files ? parts.refs : [], ownRefs: false,
     draftFolderId: hooks.folderByType("DRAFT")?.id, html, inline, auto: mode === "reply" ? "auto-replied" : "auto-generated",
   };
 }
@@ -1013,13 +1016,18 @@ function holdImages(root) {
     }
   }
 }
-// The attributes held back, put back for saving and sending.
+// The attributes held back, put back for saving and sending. Each element given one back is marked
+// (HELD_MARK), so the saved draft and the sent copy hold those pictures wherever the app shows them
+// (heldIn), as the composer held them; the recipients' mail programs know no such mark and show them.
+const HELD_MARK = "data-held";
 function releaseImages(root) {
   for (const el of root.querySelectorAll("*")) for (const a of IMAGE_ATTRS) {
     const k = HELD + a.replace(":", "-"), v = el.getAttribute(k);
-    if (v != null) { el.setAttribute(a, v); el.removeAttribute(k); }
+    if (v != null) { el.setAttribute(a, v); el.removeAttribute(k); el.setAttribute(HELD_MARK, ""); }
   }
 }
+// Whether HTML carries pictures held while it was written, which then load only when asked for.
+export const heldIn = html => !!html && !!new DOMParser().parseFromString(html, "text/html").querySelector(`[${HELD_MARK}]`);
 
 // The editor keeps only pictures the app's page can show: those stored in the message (data:) and
 // those on the edition's image hosts (api.IMAGE_SRC, which the page's policy lets load). Any other
@@ -1077,6 +1085,9 @@ function keepShown(root) {
 // Formatted text pasted or dropped goes in at the caret, cleaned as the editor's other HTML is.
 function insertSafe(html) { exec("insertHTML", editorSafe(html, { images: draft.images })); }
 
+// The cleaned HTML is written out in a document with no window: moved into the app's own page, a
+// picture would be fetched at once, before the editor or a rule's send has held it.
+let inert = null;
 function editorSafe(html, { images = true } = {}) {
   const frag = globalThis.DOMPurify.sanitize(inertHtml(html), { RETURN_DOM_FRAGMENT: true, SANITIZE_NAMED_PROPS: true,
     FORBID_TAGS: ["style", "link", "meta", "form", "input", "button", "textarea", "select", "option"], FORBID_ATTR: ["id", "name", "ping"] });
@@ -1094,7 +1105,7 @@ function editorSafe(html, { images = true } = {}) {
   }
   keepShown(frag);
   if (!images) holdImages(frag);
-  const box = document.createElement("div");
+  const box = (inert ||= document.implementation.createHTMLDocument("")).createElement("div");
   box.appendChild(frag);
   return box.innerHTML;
 }

@@ -45,7 +45,8 @@ const NOTES_MAX = 100;           // messages Notify me lists at most, the newest
 //   in its turn among the user's; arrival: a run's filing of new mail), undoable(entry),
 //   status(msg), statusQuietly(msg), notify(text, opts), about(row) (the history's words for one
 //   message), touchedSince(ids, t) (the ids an action of the user's has changed since t),
-//   quotable(body) (the HTML a reply or forward quotes), scheduleSend(job), failed(e, what) }
+//   quotable(body) (the HTML a forward quotes), images(row, body) (whether the reader would load its
+//   remote pictures), scheduleSend(job), failed(e, what) }
 let hooks = null;
 const watchers = new Set(), noteWatchers = new Set();
 let store = { v: 1, account: "", list: [] }, loading = null;
@@ -781,7 +782,8 @@ async function mailOut(it, rule, a, ctx, base) {
       return s;
     }).catch(() => {});
     const body = await ctx.whole(m);
-    const d = await compose.ruleMessage({ mode: a.do, message: m, body, quoted: await hooks.quotable(body), to: a.to, text: a.text, files: a.files });
+    const forward = a.do === "forward";
+    const d = await compose.ruleMessage({ mode: a.do, message: m, body, quoted: forward ? await hooks.quotable(body) : "", images: !forward || hooks.images(m, body), to: a.to, text: a.text, files: a.files });
     const sentId = hooks.folders().find(f => f.types?.includes("SENT"))?.id;
     const label = `rule ${quote(rule)}: ${a.do === "forward" ? `forward "${noBidi(m.headers?.subject || "(no subject)")}" to ${a.to.join(", ")}` : `reply to ${from}`}`;
     const undone = release;
