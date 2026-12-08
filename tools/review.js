@@ -1321,7 +1321,8 @@ const answer = async (page, text) => { await page.locator("#prompt-input").fill(
 
 scenario("folder menus offer what fits each folder", async ({ page }, expect) => {
   const menus = {};
-  menus.user = await menuOf(page, folderRow(page, "Projects")); await page.keyboard.press("Escape");
+  menus.user = await menuOf(page, folderRow(page, "Projects"));
+  menus.rules = await page.locator('#ctx [data-act="rules"]').evaluate(e => [e.classList.contains("off"), e.title]); await page.keyboard.press("Escape");
   menus.inbox = await menuOf(page, folderRow(page, "Inbox")); await page.keyboard.press("Escape");
   menus.trash = await menuOf(page, folderRow(page, "Trash")); await page.keyboard.press("Escape");
   menus.spam = await menuOf(page, folderRow(page, "Spam")); await page.keyboard.press("Escape");
@@ -1343,6 +1344,7 @@ scenario("folder menus offer what fits each folder", async ({ page }, expect) =>
   expect(menus.inbox.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Create subfolder..." && menus.starred.join("|") === "Mark all read" && menus.draft.join("|") === "Show attachments", "system folders: " + JSON.stringify([menus.inbox, menus.starred, menus.draft]));
   expect(menus.trash.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Empty Trash..." && menus.spam.join("|") === "Show attachments|Run rules...|---|Mark all read|---|Empty Spam...", "Trash and Spam: " + JSON.stringify([menus.trash, menus.spam]));
   expect(JSON.stringify(menus.greyed) === JSON.stringify({ trash: true, inbox: false }), "Mark all read is greyed out, and does nothing, in a folder with nothing unread: " + JSON.stringify(menus.greyed));
+  expect(JSON.stringify(menus.rules) === '[true,"No rule is on"]', "Run rules is greyed out, with the reason, while no rule is on: " + JSON.stringify(menus.rules));
   expect(menus.pane.join("|") === "New folder...|---|Expand all|Collapse all", "the Folders heading: " + menus.pane.join("|"));
   expect(!menus.draggable, "folders cannot be dragged");
 });
@@ -3095,7 +3097,7 @@ scenario("a rule made from a message waits for its folder, cannot be switched on
   expect(JSON.stringify(r.activity) === JSON.stringify([["moved to Projects", "Subject 1-1", false]]) && JSON.stringify(r.undone.activity) === "[true]" && r.undone.back === 2, "Activity lists the move, and strikes it out once undone: " + JSON.stringify([r.activity, r.undone]));
 }, { settings: { pollSec: 600 } });
 
-scenario("with several messages selected, Reply, Reply all and Forward answer all of them in one message, a rule names all their senders, and Show conversation is greyed out", async ({ page, calls, rawCalls }, expect) => {
+scenario("with several messages selected, Reply, Reply all and Forward answer all of them in one message, a rule names all their senders, and Show conversation is not offered", async ({ page, calls, rawCalls }, expect) => {
   const r = {}, chips = (page, f) => page.$$eval(`#c-${f} .chip`, els => els.map(e => e.title));
   const composer = async () => ({ title: await page.locator("#c-title").textContent(), to: await chips(page, "to"), cc: await chips(page, "cc"), subject: await page.inputValue("#c-subject"),
     quoted: await page.locator("#c-editor .ymq").count(), files: await page.locator("#c-filelist .c-file").allTextContents() });
@@ -3104,8 +3106,6 @@ scenario("with several messages selected, Reply, Reply all and Forward answer al
   await page.locator("#rows .row").nth(1).click({ modifiers: ["Control"] }); await page.waitForTimeout(200);
   await menuOn();
   r.menu = await page.locator("#ctx > div").evaluateAll(es => es.map(e => [e.querySelector("span").textContent, e.classList.contains("off"), e.title]));
-  await page.locator("#ctx [data-act=\"conversation\"]").click(); await page.waitForTimeout(200);
-  r.stays = { open: await page.locator("#ctx").isVisible(), title: await page.locator("#list-title").textContent() };
   await page.keyboard.press("Escape");
   await page.locator("#list").focus(); await page.keyboard.press("w"); await page.waitForTimeout(300);
   r.w = { title: await page.locator("#list-title").textContent(), said: await page.locator("#st-msg").textContent() };
@@ -3136,8 +3136,8 @@ scenario("with several messages selected, Reply, Reply all and Forward answer al
   const item = label => r.menu.find(x => x[0] === label) || null;
   expect(JSON.stringify([item("Reply (2)"), item("Reply all (2)"), item("Forward (2)")]) === JSON.stringify([["Reply (2)", false, "One message to their senders"], ["Reply all (2)", false, "One message to everyone on them"], ["Forward (2)", false, "One message with them attached"]]),
     "Reply, Reply all and Forward count the messages: " + JSON.stringify(r.menu));
-  expect(JSON.stringify(item("Show conversation")) === JSON.stringify(["Show conversation", true, "For one message; 2 are selected"]) && r.stays.open && r.stays.title === "Inbox",
-    "Show conversation is greyed out, says why, and a click on it does nothing: " + JSON.stringify([item("Show conversation"), r.stays]));
+  expect(!item("Show conversation") && JSON.stringify(item("Run rules (2)...")) === JSON.stringify(["Run rules (2)...", true, "No rule is on"]),
+    "Show conversation, which is for one message, is not in the menu, and Run rules is greyed out with no rule on: " + JSON.stringify(r.menu));
   expect(JSON.stringify(item("Create rule from messages (2)...")) === JSON.stringify(["Create rule from messages (2)...", false, "A rule for mail from any of their senders"]), "the rule is made from both: " + JSON.stringify(r.menu));
   expect(r.w.title === "Inbox" && r.w.said === "w shows one message's conversation; 2 are selected", "w says why it shows nothing: " + JSON.stringify(r.w));
   expect(JSON.stringify(r.reply) === JSON.stringify({ title: "Reply (2)", to: ["Sender 1 <s1@x.com>", "Sender 2 <s2@x.com>"], cc: [], subject: "", quoted: 0, files: [] }), "Reply (2) goes to both senders: " + JSON.stringify(r.reply));
@@ -3363,14 +3363,24 @@ scenario("a search becomes a rule: Make a rule beside its title makes one from i
 scenario("keys in Rules: n makes a rule, Space switches it, Alt+arrows order the list, Del deletes and z brings it back", async (h, expect) => {
   const { page } = h, r = {};
   await plantRules(h, [RULE("r-aaaa", { name: "Alpha" }), RULE("r-bbbb", { name: "Beta" })]);
+  // with a rule on, a message's menu runs the rules
+  await menuOf(page, page.locator("#rows .row").first());
+  r.run = await page.locator('#ctx [data-act="rules"]').evaluate(e => e.classList.contains("off")); await page.keyboard.press("Escape");
   await page.locator("#list").focus(); await page.keyboard.press("g"); await page.keyboard.press("r");
   await page.waitForSelector("#ru-rows .rrow");
   await page.locator("#list").focus();
   r.first = await ruleRows(page);
+  // both selected, both on: their menu switches them off, the one way there is
+  const switches = async i => (await menuOf(page, page.locator("#ru-rows .rrow").nth(i))).filter(t => /^Switch/.test(t));
+  await page.keyboard.press("Control+a");
+  r.bothOn = await switches(0); await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
   await page.keyboard.press("j");
   r.cursor = await page.locator("#ru-rows .rrow.sel .rn").textContent();
   await page.keyboard.press(" "); await page.waitForTimeout(400);
   r.off = { rows: await ruleRows(page), undo: await undoTip(page) };
+  // one on and one off: both ways
+  await page.keyboard.press("Control+a");
+  r.mixed = await switches(1); await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
   await page.keyboard.press("Alt+ArrowUp"); await page.waitForTimeout(400);
   r.moved = { rows: (await ruleRows(page)).map(x => x[0]), undo: await undoTip(page) };
   await page.keyboard.press("Delete"); await page.waitForTimeout(400);
@@ -3380,6 +3390,8 @@ scenario("keys in Rules: n makes a rule, Space switches it, Alt+arrows order the
   await page.keyboard.press("Escape");
   await page.waitForTimeout(400);
   r.left = await page.evaluate(() => !document.getElementById("app").classList.contains("rules-view"));
+  expect(r.run === false, "Run rules is not greyed out in a message's menu while a rule is on: " + JSON.stringify(r.run));
+  expect(JSON.stringify(r.bothOn) === '["Switch off"]' && JSON.stringify(r.mixed) === '["Switch on","Switch off"]', "the menu of several rules switches them the ways there is a rule to switch: " + JSON.stringify([r.bothOn, r.mixed]));
   expect(JSON.stringify(r.first.map(x => x[0])) === '["Alpha","Beta"]' && r.cursor === "Beta", "the list in its order, j moves: " + JSON.stringify([r.first, r.cursor]));
   expect(r.off.rows[1][1] && r.off.undo === 'Undo: switch off rule "Beta" (z)', "Space switches the rule off: " + JSON.stringify(r.off));
   expect(JSON.stringify(r.moved.rows) === '["Beta","Alpha"]' && r.moved.undo === 'Undo: move rule "Beta" up (z)', "Alt+↑ moves it up: " + JSON.stringify(r.moved));

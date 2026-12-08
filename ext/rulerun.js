@@ -103,6 +103,13 @@ export const check = rule => R.normalize(rule, opts());
 export const onlyOld = rule => R.onlyOld(rule, CATCH_UP);
 const readyRules = () => store.list.filter(r => r.on).map(check).filter(x => !x.problems.length).map(x => x.rule);
 export async function list() { await load(); return store.list.map(check); }
+// Why running the rules that are on would run none (none is on, or none of them can run yet), or
+// "" when one would run.
+export async function idleWhy() {
+  await load();
+  const on = store.list.filter(r => r.on);
+  return !on.length ? "No rule is on" : on.some(r => !check(r).problems.length) ? "" : "None of the rules that are on can run yet";
+}
 // The list as it is stored, in its order (what Keep in mailbox keeps, kept.js), and when the user
 // last changed it (a list stored before that was recorded: when its newest rule changed).
 export async function stored() { await load(); return structuredClone(store.list); }

@@ -533,9 +533,10 @@ function showFolderMenu(f, x, y) {
   const t = f === "head" ? "" : f ? folderType(f) : "STARRED";
   // A folder's menu opens with Show attachments, which only looks, where a hasty click lands. Mark
   // all read, which cannot be undone, follows in a group of its own. What cannot apply is greyed out,
-  // with the reason as its tooltip: Mark all read with nothing unread, Delete while the counts say
-  // the folder or a subfolder holds mail, Empty when there is nothing in it. Delete and Empty check
-  // again when chosen, with the folder list read afresh.
+  // with the reason as its tooltip: Run rules with no rule that would run, Mark all read with
+  // nothing unread, Delete while the counts say the folder or a subfolder holds mail, Empty when
+  // there is nothing in it. Delete and Empty check again when chosen, with the folder list read
+  // afresh.
   const real = f && f !== "head";
   const markRead = real && !f.unread ? ["mark-read", "Mark all read", "", "Nothing in it is unread", true] : ["mark-read", "Mark all read"];
   const showFiles = ["files", "Show attachments", "", "List every attachment in the folder's mail in place of its messages, until you leave it"];
@@ -554,7 +555,7 @@ function showFolderMenu(f, x, y) {
     : [showFiles, null, markRead];
   // the rules can be run over any folder that holds mail they act on
   if (real && t !== "DRAFT") items.splice(1, 0, ["rules", "Run rules...", "", "Run the rules that are on over the newest mail here; they say what they would do first"]);
-  openMenu(x, y, items, act => {
+  const grey = openMenu(x, y, items, act => {
     if (act === "files") openFiles(f.id);
     else if (act === "rules") runRules({ refs: [refOf(f)], where: `"${folderName(f)}"` });
     else if (act === "new") createFolderIn(null);
@@ -567,6 +568,7 @@ function showFolderMenu(f, x, y) {
     else if (act === "empty") emptyFolderAsk(f);
     else if (act === "mark-read") markAllRead(f);
   });
+  if (items.some(it => it?.[0] === "rules")) greyIdleRules(grey);
 }
 
 // The Folders toggle: the top-level folders open to show their own subfolders and nothing deeper,
@@ -2650,8 +2652,10 @@ function runAction(act) {
 // one runs, as on the toolbar, and come back when it is done.
 let msgMenu = null;
 function greyBusy() { for (const b of $("toolbar").querySelectorAll("button[data-act]")) msgMenu?.(b.dataset.act, busy ? "Waiting for the action under way to finish" : ""); }
-// With several messages selected, an item either acts on all of them, its label counting them, or
-// is greyed out.
+// The menu holds what is for the messages it opens on. With several selected, an item acts on all
+// of them, its label counting them; one that is for a single message (its conversation) or for one
+// person (when theirs differ) is not in it. An item that is for them but cannot be done now is
+// greyed out, with the reason.
 function showContextMenu(x, y) {
   const ids = targetIds(); if (!ids.length) return;
   const first = byIds(ids)[0];
@@ -2664,9 +2668,9 @@ function showContextMenu(x, y) {
   // drafts are edited, not answered.
   const answerable = folderType(state.byId.get(state.view.folderId)) !== "DRAFT";
   const whoTitle = who && (who.name ? `${who.name} <${who.email}>` : who.email);
-  // The clicked row's conversation (not in a conversation, which it is already), and the person's
-  // mail and card.
-  const near = [...(state.view.kind === "conversation" ? [] : [["conversation", "Show conversation", "w", several ? `For one message; ${ids.length} are selected` : "", several]]),
+  // The clicked row's conversation (of one message, and not in a conversation, which it is
+  // already), and the person's mail and card.
+  const near = [...((state.view.kind === "conversation" || several) ? [] :[["conversation", "Show conversation", "w"]]),
     ...(who ? [["find", outgoing ? "Find all to" : "Find all from", "", whoTitle], ["about", outgoing ? "About recipient..." : "About sender...", "", whoTitle]] : [])];
   const rule = several ? [`Create rule from messages${n}...`, `A rule for ${rulePeople(byIds(ids)).outgoing ? "your mail to any of their recipients" : "mail from any of their senders"}`]
     : ["Create rule from message...", "A rule for mail like this: from its mailing list, or its sender"];
@@ -2692,7 +2696,11 @@ function showContextMenu(x, y) {
     else runAction(act);
   });
   greyBusy();
+  greyIdleRules(msgMenu);
 }
+// Run rules... greyed out in a menu just opened (grey: its openMenu's answer) when no rule would
+// run, with the reason.
+function greyIdleRules(grey) { rulerun.idleWhy().then(why => { if (why) grey("rules", why); }).catch(() => {}); }
 // A context menu at (x, y). items: [action, label, shortcut, tooltip, disabled], or null for a
 // separator. A disabled item is greyed out, and a click on it leaves the menu open. Answers
 // grey(action, why): the item greyed out in place, with why as its tooltip, or with why "" no

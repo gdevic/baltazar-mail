@@ -389,12 +389,15 @@ async function duplicate(rule) {
 function newMenu(x, y) {
   hooks.menu(x, y, R.TEMPLATES.map(t => [t.key, t.label, "", t.key === "blank" ? "A rule with nothing in it yet" : "A rule for this, to finish in the editor"]), key => create(R.TEMPLATES.find(t => t.key === key).make()));
 }
-// The menu of the rules selected: of one rule, or of several.
+// The menu of the rules selected: of one rule, or of several. Several are switched the ways there
+// is a rule to switch, as on their page: on when one is off, off when one is on.
 function rowMenu(x, y) {
   const t = targets(); if (!t.length) return;
   const { top, bottom } = ends(t), r = t[0].rule;
+  const stuck = t.every(v => v.rule.on || stuckWhy(v));
   const items = t.length > 1 ? [
-    ["on", "Switch on", "", t.every(v => v.rule.on || stuckWhy(v)) && t.some(v => !v.rule.on) ? "None of the rules that are off can run yet" : "", t.every(v => v.rule.on || stuckWhy(v))], ["off", "Switch off", "", "", !t.some(v => v.rule.on)], null,
+    ...(t.some(v => !v.rule.on) ? [["on", "Switch on", "", stuck ? "None of the rules that are off can run yet" : "", stuck]] : []),
+    ...(t.some(v => v.rule.on) ? [["off", "Switch off"]] : []), null,
     ["run", "Run now...", "", runTip(t.map(v => v.rule)), t.every(v => v.problems.length)],
     ["export", "Export...", "", "Write these rules to a file; Import and merge on the Rules menu reads it back"], null,
   ] : [
