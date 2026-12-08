@@ -5,6 +5,7 @@
 [![Edge Add-ons](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmicrosoftedge.microsoft.com%2Faddons%2Fgetproductdetailsbycrxid%2Ffmfafokapbejponlbknighiecagfcnai&query=%24.version&prefix=v&label=Edge%20Add-ons&color=ea7233)](https://microsoftedge.microsoft.com/addons/detail/baltazar-mail/fmfafokapbejponlbknighiecagfcnai)
 [![Tests](https://github.com/gdevic/baltazar-mail/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/gdevic/baltazar-mail/actions/workflows/tests.yml)
 [![CodeQL](https://github.com/gdevic/baltazar-mail/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/gdevic/baltazar-mail/actions/workflows/codeql.yml)
+[![Docs](https://github.com/gdevic/baltazar-mail/actions/workflows/docs.yml/badge.svg)](https://gdevic.github.io/baltazar-mail/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A fast, ad-free mail client for Yahoo Mail™ and Gmail™, as an extension for Chrome, Edge and other Chromium browsers. It comes in two editions, which can be installed side by side:
@@ -64,7 +65,13 @@ To update a ZIP copy, unzip the new release over the same folder and click **Rel
 
 ## Documentation
 
-The [user guide and FAQ](https://gdevic.github.io/baltazar-mail/) are built from the pages in `docs/` (those listed in `mkdocs.yml`), so they change with the code. To preview them while editing, run `node tools/docs.js` and open http://127.0.0.1:8000/baltazar-mail/, which reloads on every save; it needs Python 3, and installs the pinned MkDocs into `out/docs-venv` on first use. `node tools/docs.js build` builds the site and fails on a broken link. Each release publishes the docs of its tag to GitHub Pages, and the Docs workflow in the Actions tab publishes a fix in between.
+The [user guide and FAQ](https://gdevic.github.io/baltazar-mail/) are built with MkDocs and the Material theme from the pages in `docs/`, so they change with the code and each tag carries the docs of its version. `mkdocs.yml` lists the pages on the site, in the order of its menu; the notes for developers in `docs/` (the Yahoo and Gmail API notes and the security review) stay off it. To change the docs:
+
+1. Edit the pages in `docs/`. A new page goes into `nav` in `mkdocs.yml`, or it is not on the site.
+2. Preview: `node tools/docs.js` serves the site at http://127.0.0.1:8000/baltazar-mail/ and reloads it on every save. It needs Python 3 and makes its own environment in `out/docs-venv` on first use, with the versions pinned in `tools/docs-requirements.txt`, the same ones the site is published with.
+3. Check: `node tools/docs.js build` builds the whole site into `out/docs-site` and fails on a broken link or a missing page, as the publishing run does.
+4. Commit and push to main. Pushing publishes nothing by itself.
+5. Publish: each release publishes the docs of its tag to GitHub Pages (the last job of the Release workflow, which calls `.github/workflows/docs.yml`), so the site describes the version users have. To publish a fix between releases, run the Docs workflow from the Actions tab and enter `main` as the tag or branch; left empty, it publishes the latest release tag again.
 
 ## Security and privacy
 
