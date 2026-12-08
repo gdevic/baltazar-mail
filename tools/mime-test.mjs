@@ -90,5 +90,16 @@ ok(name(`attachment`) === "", "no name");
   const plain = readMessage(new TextEncoder().encode("Subject: Hi\r\n\r\njust text\r\n"));
   ok(plain.html === null && plain.text === "just text\r\n" && !plain.files.length, "a message of plain text alone: " + JSON.stringify(plain));
 }
+// A related group's root is its text whatever name or disposition the sender gave it, as HEP sends
+// its invoices; a named HTML part elsewhere stays a file
+for (const disposition of ["inline", "attachment"]) {
+  const m = readMessage(new TextEncoder().encode('Subject: Dostava\r\nContent-Type: multipart/mixed; boundary="M"\r\n\r\n--M\r\nContent-Type: multipart/related; boundary="R"\r\n\r\n' +
+    `--R\r\nContent-Type: text/html; charset=utf-8; name="main_html.htm"\r\nContent-Disposition: ${disposition}; filename="main_html.htm"\r\n\r\n<p>Postovani <img src="cid:slika.bmp"></p>\r\n` +
+    '--R\r\nContent-Type: image/jpg; name="slika.bmp"\r\nContent-ID: <slika.bmp>\r\nContent-Transfer-Encoding: base64\r\n\r\n/9j/\r\n--R--\r\n' +
+    '--M\r\nContent-Type: application/pdf; name="R1.PDF"\r\nContent-Disposition: attachment; filename="R1.PDF"\r\n\r\n%PDF\r\n' +
+    '--M\r\nContent-Type: text/html; name="page.htm"\r\nContent-Disposition: attachment; filename="page.htm"\r\n\r\n<p>file</p>\r\n--M--\r\n'));
+  ok(m.html === '<p>Postovani <img src="cid:slika.bmp"></p>' && m.images.length === 1 && m.images[0].cid === "slika.bmp" && JSON.stringify(m.files) === '["R1.PDF","page.htm"]',
+    `a named HTML root of a related group (${disposition}) is the text: ` + JSON.stringify([m.html, m.images.map(i => i.cid), m.files]));
+}
 console.log(fail ? `${fail} FAIL` : "PASS");
 process.exit(fail ? 1 : 0);

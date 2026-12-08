@@ -599,12 +599,14 @@ const isFile = p => !!(p.filename || contentIdOf(p)) || attachedMessage(p);
 const dispositionOf = (p, html) => contentIdOf(p) && html.toLowerCase().includes(`cid:${contentIdOf(p).toLowerCase()}`) ? "inline" : "attachment";
 // A row has no HTML to look in; there a Content-ID part inside multipart/related (the text's own
 // images) counts as inline. Each file is named as body() names it, so a file listed from a row
-// (a folder's list of attachments) can be fetched and shown without the message's body.
+// (a folder's list of attachments) can be fetched and shown without the message's body; a related
+// group's root that is text is its text there too (textParts), not a file.
+const isTextLeaf = p => !p?.parts?.length && /^text\/(plain|html)$/i.test(p?.mimeType || "");
 function rowFiles(node, related = false, out = []) {
   if (!node) return out;
   if (node.parts?.length && !attachedMessage(node)) {
-    const r = related || /^multipart\/related$/i.test(node.mimeType || "");
-    for (const p of node.parts) rowFiles(p, r, out);
+    const own = /^multipart\/related$/i.test(node.mimeType || ""), r = related || own;
+    node.parts.forEach((p, i) => { if (!(own && i === 0 && isTextLeaf(p))) rowFiles(p, r, out); });
   } else if (isFile(node)) {
     const [type, subtype] = String(node.mimeType || "application/octet-stream").split("/");
     out.push({ partId: String(node.partId ?? ""), filename: node.filename || "", size: node.body?.size || 0, type, subtype: subtype || "", disposition: related && contentIdOf(node) ? "inline" : "attachment" });
@@ -824,9 +826,10 @@ const BODY_FIELDS = "id,threadId,labelIds,snippet,internalDate,sizeEstimate,payl
 // The parts that make up the text a reader shows, in order: an alternative gives its preferred
 // branch (HTML when html, else plain text), related its root, and any other multipart, and an
 // attached message, every text part it holds, so text after an attachment is shown too. Named
-// parts and attachments are files.
-function textParts(node, html) {
-  if (!node || (node.filename && !attachedMessage(node))) return [];
+// parts and attachments are files, except a related group's root (root), which is the text its
+// other parts are shown in whatever name or disposition the sender gave it.
+function textParts(node, html, root = false) {
+  if (!node || (node.filename && !root && !attachedMessage(node))) return [];
   const type = String(node.mimeType || "").toLowerCase();
   if (node.parts?.length) {
     if (type === "multipart/alternative") {
@@ -834,10 +837,10 @@ function textParts(node, html) {
       const branches = node.parts.map(k => textParts(k, html)).filter(b => b.length).reverse();
       return branches.find(b => b.some(p => p.mimeType === kind)) || branches[0] || [];
     }
-    if (type === "multipart/related") return textParts(node.parts[0], html);
+    if (type === "multipart/related") return textParts(node.parts[0], html, true);
     return node.parts.flatMap(k => textParts(k, html));
   }
-  if ((type !== "text/plain" && type !== "text/html") || /^\s*attachment/i.test(partHeader(node, "content-disposition"))) return [];
+  if ((type !== "text/plain" && type !== "text/html") || (!root && /^\s*attachment/i.test(partHeader(node, "content-disposition")))) return [];
   return [node];
 }
 async function partData(msgId, p) {

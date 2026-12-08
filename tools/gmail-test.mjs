@@ -454,6 +454,25 @@ const lastMod = () => modsOf().at(-1);
   const [arow] = (await api.search("apple1", 10)).messages;
   ok(arow?.attachmentCount === 1, "the row counts it: " + JSON.stringify(arow?.attachments));
   mock.messages.delete("apple1");
+  // as HEP sends its invoices: the HTML a related group shows is a named part, its picture is shown
+  // by Content-ID, and a PDF is beside them
+  mock.attachments.set("att-hep-pic", Buffer.from("JPEG"));
+  mock.attachments.set("att-hep-pdf", Buffer.from("%PDF-1.4 x"));
+  for (const disposition of ["inline", "attachment"]) {
+    const id = `hep-${disposition}`, page = '<p>Postovani,</p><img src="cid:slika.bmp">';
+    mock.messages.set(id, { id, threadId: `t-${id}`, labelIds: ["INBOX"], snippet: "", internalDate: String(Date.now()), sizeEstimate: 100, payload: { partId: "", mimeType: "multipart/mixed", filename: "", headers: [{ name: "Subject", value: "Dostava" }, { name: "From", value: "e <e@x.hr>" }], body: { size: 0 }, parts: [
+      { partId: "0", mimeType: "multipart/related", filename: "", headers: [], body: { size: 0 }, parts: [
+        { ...leaf("0.0", "text/html", page, [{ name: "Content-Disposition", value: `${disposition}; filename="main_html.htm"` }]), filename: "main_html.htm" },
+        { partId: "0.1", mimeType: "image/jpg", filename: "slika.bmp", headers: [{ name: "Content-Type", value: 'image/jpg; name="slika.bmp"' }, { name: "Content-ID", value: "<slika.bmp>" }], body: { size: 4, attachmentId: "att-hep-pic" } }] },
+      { partId: "1", mimeType: "application/pdf", filename: "R1.PDF", headers: [{ name: "Content-Type", value: 'application/pdf; name="R1.PDF"' }, { name: "Content-Disposition", value: 'attachment; filename="R1.PDF"' }], body: { size: 10, attachmentId: "att-hep-pdf" } },
+    ] } });
+    const files = '[["slika.bmp","inline"],["R1.PDF","attachment"]]';
+    const hb = await api.body(id);
+    ok(hb.html === page && JSON.stringify(hb.attachments.map(a => [a.filename, a.disposition])) === files && hb.message.attachmentCount === 1, `a named HTML part at the root of a related group (${disposition}) is the text, and its picture is inline: ` + JSON.stringify([hb.html, hb.attachments.map(a => [a.filename, a.disposition]), hb.message.attachmentCount]));
+    const [hrow] = (await api.searchScoped(id, {}, 10, 0, { whole: true })).messages;
+    ok(JSON.stringify(hrow?.attachments?.map(a => [a.filename, a.disposition])) === files && hrow.attachmentCount === 1, `a folder's list of attachments leaves it out (${disposition}): ` + JSON.stringify([hrow?.attachments, hrow?.attachmentCount]));
+    mock.messages.delete(id);
+  }
   // Gmail gives a part's text converted to UTF-8, with the charset the sender named still in the
   // part's Content-Type; bytes that are not UTF-8 are in the charset the part names
   const named = (partId, mimeType, bytes) => ({ partId, mimeType, filename: "", headers: [{ name: "Content-Type", value: `${mimeType}; charset="iso-8859-2"` }], body: { size: bytes.length, data: Buffer.from(bytes).toString("base64url") } });

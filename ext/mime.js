@@ -120,12 +120,14 @@ function splitParts(s, start, end, boundary) {
   return out;
 }
 
-function walk(s, start, end, num, out, depth = 0) {
+// Each leaf part, in order; root marks the first part of a multipart/related, the one its other
+// parts are shown in.
+function walk(s, start, end, num, out, depth = 0, root = false) {
   if (out.length >= MAX_PARTS) return;
   const { headers, bodyStart } = head(s, start, end);
   const ct = parseParams(headers["content-type"] || "text/plain");
   if (ct.value.startsWith("multipart/") && ct.params.boundary && depth < MAX_DEPTH) {
-    splitParts(s, bodyStart, end, ct.params.boundary).forEach(([a, b], i) => walk(s, a, b, num ? `${num}.${i + 1}` : String(i + 1), out, depth + 1));
+    splitParts(s, bodyStart, end, ct.params.boundary).forEach(([a, b], i) => walk(s, a, b, num ? `${num}.${i + 1}` : String(i + 1), out, depth + 1, ct.value === "multipart/related" && i === 0));
     return;
   }
   const cd = parseParams(headers["content-disposition"] || "");
@@ -135,7 +137,7 @@ function walk(s, start, end, num, out, depth = 0) {
     encoding: (headers["content-transfer-encoding"] || "").trim().toLowerCase(),
     filename: decodeWords(rawUtf8(cd.params.filename || ct.params.name || "")),
     charset: ct.params.charset || "", attachment: cd.value === "attachment",
-    cid: (headers["content-id"] || "").replace(/^\s*<|>\s*$/g, "").trim(),
+    cid: (headers["content-id"] || "").replace(/^\s*<|>\s*$/g, "").trim(), root,
   });
   // A forwarded message's own parts are numbered under it, the IMAP way: 2.1, 2.2, ...
   if (inner) walkMessage(s, bodyStart, end, num || "1", out, depth + 1);
@@ -145,7 +147,7 @@ function walkMessage(s, start, end, num, out, depth) {
   const { headers, bodyStart } = head(s, start, end);
   const ct = parseParams(headers["content-type"] || "text/plain");
   if (ct.value.startsWith("multipart/") && ct.params.boundary) {
-    splitParts(s, bodyStart, end, ct.params.boundary).forEach(([a, b], i) => walk(s, a, b, `${num}.${i + 1}`, out, depth + 1));
+    splitParts(s, bodyStart, end, ct.params.boundary).forEach(([a, b], i) => walk(s, a, b, `${num}.${i + 1}`, out, depth + 1, ct.value === "multipart/related" && i === 0));
   } else walk(s, start, end, `${num}.1`, out, depth + 1);
 }
 
@@ -202,13 +204,14 @@ export function extract(parsed, partId, filename) {
 // A message's source as a reader shows it (an attached message, .eml): its top headers
 // (topHeaders); its text, from its parts that are text and not files, HTML where it has some
 // (html, else null) and plain otherwise (text); the pictures its HTML shows by Content-ID
-// ({ cid, type, bytes }); and the names of the files it carries. The parts of a message it
+// ({ cid, type, bytes }); and the names of the files it carries. A related group's root that is
+// text is text whatever name or disposition the sender gave it. The parts of a message it
 // carries in turn are that message's, so they are left out, and it is one of its files.
 export function readMessage(bytes) {
   const headers = topHeaders(bytes), { s, parts } = listParts(bytes);
   const nested = parts.filter(p => p.type === "message/rfc822").map(p => `${p.partId}.`);
   const own = parts.filter(p => !nested.some(n => p.partId.startsWith(n)));
-  const file = p => !!p.filename || p.attachment;
+  const file = p => !(p.root && (p.type === "text/html" || p.type === "text/plain")) && (!!p.filename || p.attachment);
   const texts = type => own.filter(p => p.type === type && !file(p)).map(p => decodeBytes(decodeBody(s, p), p.charset));
   const html = texts("text/html"), text = texts("text/plain");
   const shown = html.join("\n").toLowerCase();
