@@ -1731,6 +1731,36 @@ function showReaderError(e, what, again = null) {
 // the provider's image hosts and data: URLs, so mail cannot make a request that carries session cookies.
 const READER_SANDBOX = "allow-same-origin allow-popups allow-popups-to-escape-sandbox";
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", " "]);
+// When a key brings the keyboard into the message (Tab, or → from the list), its frame says so (the
+// class kb): nothing in a message without links would show where the focus went. A click in the
+// message does not: a press of the mouse, here or in the message, forgets the key before it. The
+// folder list tells a key from a click the same way (folderKeys). keyedAt: when a key last moved
+// the focus, or was about to.
+let keyedAt = 0;
+const byMouse = () => { keyedAt = 0; };
+const folderKeys = () => $("folder-list").classList.contains("kb");
+document.addEventListener("keydown", e => { if (e.key === "Tab") keyedAt = Date.now(); }, true);
+document.addEventListener("mousedown", byMouse, true);
+// ← and → move the keyboard between the panes, as they lie: the folders, the list, the message (its
+// frame, where the arrows then scroll it, its buttons and its files). Whether there was a pane that way.
+function movePane(dir) {
+  const a = document.activeElement, frame = $("r-body");
+  const to = (a === $("folder-list") ? 0 : (a === frame || a?.closest?.("#r-attach, .r-actions")) ? 2 : 1) + dir;
+  if (to === 0) { keyedAt = Date.now(); $("folder-list").focus(); }
+  else if (to === 1) $("list").focus();
+  else if (to === 2 && frame.getClientRects().length && frame.contentWindow) { keyedAt = Date.now(); frame.contentWindow.focus(); }
+  else return false;
+  return true;
+}
+// Whether the message in the frame has nothing further left to scroll to, so that ← there leaves it.
+function atLeftEdge(doc) {
+  const el = doc.scrollingElement; if (!el) return true;
+  const was = el.scrollLeft;
+  el.scrollLeft = was - 1;
+  const stuck = el.scrollLeft === was;
+  el.scrollLeft = was;
+  return stuck;
+}
 function setFrame(doc, bg = "#fff") {
   const old = $("r-body");
   const f = document.createElement("iframe");
@@ -1740,8 +1770,14 @@ function setFrame(doc, bg = "#fff") {
   f.setAttribute("referrerpolicy", "no-referrer");
   f.addEventListener("load", () => {
     const doc = f.contentDocument;
-    doc?.addEventListener("keydown", e => { if (!SCROLL_KEYS.has(e.key) || e.ctrlKey || e.metaKey) onKey(e); });
+    doc?.addEventListener("keydown", e => {
+      if (e.key === "ArrowLeft" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && atLeftEdge(doc)) { e.preventDefault(); movePane(-1); }
+      else if (!SCROLL_KEYS.has(e.key) || e.ctrlKey || e.metaKey) onKey(e);
+    });
     for (const t of ACTIVITY) doc?.addEventListener(t, markActive, { capture: true, passive: true });
+    doc?.addEventListener("mousedown", byMouse, true);
+    f.contentWindow?.addEventListener("focus", () => f.classList.toggle("kb", Date.now() - keyedAt < 500));
+    f.contentWindow?.addEventListener("blur", () => f.classList.remove("kb"));
     // An in-message anchor (#section) would resolve against the app's URL and load it into the
     // frame; the app scrolls to the target instead.
     doc?.addEventListener("click", e => {
@@ -3217,16 +3253,34 @@ function macLabels() {
 
 const SYMBOL_KEYS = new Set(["#", "!", "?", "/", "*", ","]);
 const REPEATLESS = new Set(["e", "#", "Delete", "Backspace", "!", "p", "s", "u", "v", "x", "z", "Z", "c", "r", "a", "f", "R"]);
+// A key that scrolls (↑ ↓ PgUp PgDn Home End Space) scrolls box, and whether it was one. What opens
+// over the view (the help, Settings, a preview) leaves the keyboard where it was, so the browser
+// itself would scroll nothing. A key the control under the focus uses stays its own: any in a
+// choice, a number or a text (but the page keys in a one-line box), and Space on a button or a box to tick.
+function scrollKey(box, e) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  const t = e.target, paging = e.key === "PageDown" || e.key === "PageUp";
+  if (t?.matches?.("select, textarea, [contenteditable], input:not([type=checkbox])") && !(paging && t.matches("input[type=search], input[type=text], input:not([type])"))) return false;
+  if (e.key === " " && t?.matches?.("input, button, a, summary, [role=button]")) return false;
+  const line = 40, page = Math.max(line, box.clientHeight - line);
+  const by = { ArrowDown: line, ArrowUp: -line, PageDown: page, PageUp: -page, Home: -box.scrollHeight, End: box.scrollHeight, " ": e.shiftKey ? -page : page }[e.key];
+  if (by === undefined) return false;
+  e.preventDefault();
+  box.scrollBy(0, by);
+  return true;
+}
 function onKey(e) {
   if (e.target.closest && e.target.closest("#compose")) return;
   // keys typed into the sign-in page (its paste box, its buttons and links) are the page's own
   if (e.target.closest && e.target.closest("#signin")) return;
+  // and from anywhere else, the keys that scroll scroll it while it is the page shown
+  if (!$("signin").classList.contains("hidden") && scrollKey($("signin"), e)) return;
   // and so are those typed into the rules' editor (its boxes, lists and choices), but Esc
   if (e.target.closest?.("#rule") && e.target.matches?.("input, textarea, select")) {
     if (e.key === "Escape" && !modals.some(id => !$(id).classList.contains("hidden"))) { e.preventDefault(); if (langHelpOpen()) langHelp(); else ruleview.escape(); }
     return;
   }
-  if (viewer.isOpen()) { viewer.onKey(e); return; }
+  if (viewer.isOpen()) { if (!viewer.onKey(e)) scrollKey($("v-body"), e); return; }
   if (historyShown()) { historyKey(e); return; }
   const openModal = modals.find(id => !$(id).classList.contains("hidden"));
   if (openModal) {
@@ -3235,9 +3289,11 @@ function onKey(e) {
       if (openModal === "movebox") closeMovePicker();
       else if (openModal === "promptbox") promptDone?.();
       else if (openModal !== "printbox") $(openModal).classList.add("hidden");   // the print notice goes only with the print tab
-    }
+    } else if (openModal === "help" || openModal === "settings") scrollKey($(`${openModal}-box`), e);
     return;
   }
+  // the search or rule language's help, open beside what is being typed
+  if (langHelpOpen() && scrollKey($("lang-help"), e)) return;
   const inSearch = document.activeElement === $("search");
   const inFolderFilter = document.activeElement === $("folder-filter");
   const inPeopleFilter = document.activeElement === $("p-filter");
@@ -3252,7 +3308,7 @@ function onKey(e) {
       if (state.view.kind === "search" && !state.view.starred) openBack(state.view.back);
       return;
     }
-    if (inFolderFilter) { e.preventDefault(); state.kbFolder = -1; renderFolders(); $("list").focus(); return; }   // the filter's text stays
+    if (inFolderFilter || folderKeys()) { e.preventDefault(); state.kbFolder = -1; renderFolders(); $("list").focus(); return; }   // the filter's text stays
     if (!$("ctx").classList.contains("hidden")) { hideContextMenu(); return; }
     // a ZIP being made stops, and attachments selected under the message are deselected
     if (viewer.cancelZip() || viewer.unmarkStrip()) { e.preventDefault(); return; }
@@ -3277,16 +3333,23 @@ function onKey(e) {
     else if (e.key === "Backspace" && !$("search").value && scopeOfView() && !scopeOff) { scopeOff = true; updateScopeChip(); }
     return;
   }
-  if (inFolderFilter) {
+  // the folders' own keys, from the filter box or from the folder list when Tab came to it; in the
+  // list nothing is typed, so every other key there is the command it is anywhere
+  const inFolderList = folderKeys() && ["ArrowDown", "ArrowUp", "Home", "End", "Enter"].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (inFolderFilter || inFolderList) {
     const items = [...$("folder-list").querySelectorAll(".folder")];
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const to = { ArrowDown: state.kbFolder + 1, ArrowUp: state.kbFolder - 1, ...(inFolderList ? { Home: 0, End: items.length - 1 } : {}) }[e.key];
+    if (to !== undefined) {
       e.preventDefault();
-      state.kbFolder = Math.max(0, Math.min(items.length - 1, state.kbFolder + (e.key === "ArrowDown" ? 1 : -1)));
+      state.kbFolder = Math.max(0, Math.min(items.length - 1, to));
       items.forEach((el, i) => el.classList.toggle("kb", i === state.kbFolder));
       items[state.kbFolder]?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter") {
-      const el = items[state.kbFolder] || items[0];
-      if (el) { state.kbFolder = -1; el.dataset.id === STARRED ? openStarred() : openFolder(el.dataset.id); }
+      // a folder with subfolders opens or closes them, and the keyboard stays with the folders;
+      // Shift+Enter shows its own messages, as Enter does for a folder without subfolders
+      const el = items[state.kbFolder] || items[0], parent = el?.querySelector(".tw[data-tw]") && state.byId.get(el.dataset.id);
+      if (parent && !e.shiftKey) { e.preventDefault(); toggleExpand(parent.name); }
+      else if (el) { state.kbFolder = -1; el.dataset.id === STARRED ? openStarred() : openFolder(el.dataset.id); }
     }
     return;
   }
@@ -3321,6 +3384,7 @@ function onKey(e) {
     if (e.key === "r") { e.preventDefault(); openRules(); return; }
     return;
   }
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.shiftKey && !e.target.closest?.("input, textarea, select, [contenteditable]") && movePane(e.key === "ArrowRight" ? 1 : -1)) { e.preventDefault(); return; }
   if (state.view.kind === "files" && files.onKey(e)) return;
   if (state.view.kind === "contacts" && people.onKey(e)) return;
   if (state.view.kind === "rules" && ruleview.onKey(e)) return;
@@ -4013,6 +4077,26 @@ $("signin-reset").onclick = async () => {
 $("fail-retry").onclick = () => start();
 $("fail-copy").onclick = () => copyReport(startReport, $("fail-copy"));
 $("folder-filter").oninput = () => { state.kbFolder = -1; renderFolders(); };
+// The folder list is a Tab stop. When a key brings the keyboard to it (Tab, or ← from the list), it is boxed (the class kb) and
+// the keys are the folders': ↑ ↓ Home End move a highlight, from the open folder; Enter opens or
+// closes the subfolders of the highlighted one, or shows its messages when it has none (Shift+Enter
+// shows them for any folder); and Esc gives the keyboard back to the messages. The focus a click leaves on it
+// is not the keyboard's, and changes nothing. It keeps the keys while another window has the screen.
+$("folder-list").addEventListener("focus", () => {
+  const list = $("folder-list");
+  if (folderKeys() || (Date.now() - keyedAt >= 500)) return;
+  list.classList.add("kb");
+  const items = [...list.querySelectorAll(".folder")];
+  state.kbFolder = items.findIndex(el => el.classList.contains("active"));
+  items[state.kbFolder]?.classList.add("kb");
+  items[state.kbFolder]?.scrollIntoView({ block: "nearest" });
+});
+$("folder-list").addEventListener("blur", () => {
+  if (!folderKeys() || document.activeElement === $("folder-list")) return;
+  $("folder-list").classList.remove("kb");
+  state.kbFolder = -1;
+  $("folder-list").querySelector(".folder.kb")?.classList.remove("kb");
+});
 wireSettings();
 wireSplitters();
 window.addEventListener("resize", () => applyLayout());

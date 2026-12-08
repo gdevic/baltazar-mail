@@ -267,6 +267,87 @@ scenario("the Files view says when a folder's attachments could not be loaded", 
 // same, with Ctrl+A, x and Esc as in the message list. Each file keeps its bytes and its name, is
 // dated with its message, a name that repeats is numbered, a file that cannot be fetched is left
 // out and named, more than the cap is refused, and one file alone is saved as itself.
+scenario("the keyboard reaches the folders, the message and its files, and scrolls what opens over the view", async ({ page }, expect) => {
+  const card = i => page.locator("#r-attach .att-card").nth(i);
+  await page.locator("#rows .row").nth(1).click();
+  await page.waitForSelector("#r-attach .att-card");
+  // Tab from the reader's last button: the message's frame, then each file in turn
+  const at = () => page.evaluate(() => { const a = document.activeElement; return a.classList.contains("att-card") ? `card ${a.dataset.i}` : a.id || a.tagName; });
+  // the folder list is a Tab stop, boxed, with the arrows its own; the focus a click leaves there is not
+  const folders = () => page.evaluate(() => { const l = document.getElementById("folder-list"); return [document.activeElement.id, getComputedStyle(l).outlineStyle, l.querySelector(".kb")?.querySelector(".nm")?.textContent ?? null, document.querySelector("#list-title").textContent]; });
+  const selRow = () => page.evaluate(() => [...document.querySelectorAll("#rows .row")].findIndex(r => r.classList.contains("sel")));
+  const fk = { row: await selRow() };
+  await page.locator("#list").focus(); await page.keyboard.press("Shift+Tab"); fk.tab = await folders();
+  await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); fk.down = await folders(); fk.rowKept = await selRow();
+  await page.keyboard.press("End"); fk.end = (await folders())[2]; await page.keyboard.press("Home"); fk.home = (await folders())[2];
+  await page.keyboard.press("Shift+Tab"); fk.filter = await folders(); await page.keyboard.press("Tab");
+  await page.keyboard.press("Escape"); fk.esc = await folders();
+  await page.keyboard.press("Shift+Tab"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector("#list-title").textContent === "Starred" && document.activeElement.id === "list");
+  fk.opened = await folders();
+  await page.locator("#folder-list .folder").first().click(); await page.waitForFunction(() => document.querySelector("#list-title").textContent === "Inbox" && document.activeElement.id === "list");
+  // Enter on a folder with subfolders opens and closes them and loads nothing; Shift+Enter shows its messages
+  const names = () => page.locator("#folder-list .folder .nm").allTextContents();
+  await page.locator("#list").focus(); await page.keyboard.press("Shift+Tab");
+  const n0 = (await names()).length, pAt = (await names()).indexOf("Projects");
+  await page.keyboard.press("Home"); for (let k = 0; k < pAt; k++) await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter"); const sub = { open: [(await names()).length > n0, ...(await folders())] };
+  await page.keyboard.press("Enter"); sub.closed = [(await names()).length === n0, ...(await folders())];
+  await page.keyboard.press("Shift+Enter");
+  await page.waitForFunction(() => document.querySelector("#list-title").textContent === "Projects" && document.activeElement.id === "list");
+  expect(JSON.stringify(sub) === JSON.stringify({ open: [true, "folder-list", "solid", "Projects", "Inbox"], closed: [true, "folder-list", "solid", "Projects", "Inbox"] }),
+    "Enter opens and closes a folder's subfolders and stays in the folder list, and Shift+Enter shows its messages: " + JSON.stringify(sub));
+  await page.locator("#folder-list .folder").first().click(); await page.waitForFunction(() => document.querySelector("#list-title").textContent === "Inbox" && document.activeElement.id === "list");
+  await menuOf(page, page.locator("#folder-list .folder").first()); await page.keyboard.press("Escape");
+  const was = await selRow(); await page.keyboard.press("ArrowDown"); fk.clicked = [await folders(), (await selRow()) - was];
+  expect(JSON.stringify(fk) === JSON.stringify({ row: 1, tab: ["folder-list", "solid", "Inbox", "Inbox"], down: ["folder-list", "solid", "Draft", "Inbox"], rowKept: 1, end: "Travel", home: "Inbox",
+    filter: ["folder-filter", "none", null, "Inbox"], esc: ["list", "none", null, "Inbox"], opened: ["list", "none", null, "Starred"], clicked: [["folder-list", "none", null, "Inbox"], 1] }),
+    "Tab boxes the folder list, where the arrows, Home and End move through the folders, Enter opens one and Esc leaves; after a click there the arrows stay the messages': " + JSON.stringify(fk));
+  await page.locator("#rows .row").nth(1).click();
+  await page.waitForSelector("#r-attach .att-card");
+  // the message shows that it holds the keyboard when Tab brought it there, and not after a click in it
+  const ring = () => page.locator("#r-body").evaluate(f => [document.activeElement === f, getComputedStyle(f).outlineStyle]);
+  await page.locator("#r-body").click({ position: { x: 300, y: 200 } });
+  const rings = { click: await ring() };
+  await page.locator("#r-delete").focus(); await page.keyboard.press("Tab"); rings.tab = await ring();
+  await page.keyboard.press("Tab"); rings.left = await ring();
+  expect(JSON.stringify(rings) === JSON.stringify({ click: [true, "none"], tab: [true, "solid"], left: [false, "none"] }), "the message is outlined while Tab has the keyboard in it: " + JSON.stringify(rings));
+  // ← and → move the keyboard between the folders, the list and the message
+  const pane = () => page.evaluate(() => { const a = document.activeElement; return [a.id, getComputedStyle(a).outlineStyle]; });
+  await page.locator("#list").focus();
+  const panes = [];
+  for (const k of ["ArrowLeft", "ArrowLeft", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft"]) { await page.keyboard.press(k); panes.push((await pane()).join(" ")); }
+  expect(panes.join(", ") === "folder-list solid, folder-list solid, list none, r-body solid, r-body solid, list none", "the left and right arrows go from pane to pane and stop at the ends: " + panes.join(", "));
+  await page.locator("#r-delete").focus();
+  const stops = [];
+  for (let k = 0; k < 12 && stops.at(-1) !== "card 6"; k++) { await page.keyboard.press("Tab"); const s = await at(); if (s !== stops.at(-1)) stops.push(s); }
+  expect(stops.join(", ") === "r-body, card 0, card 1, card 2, card 3, card 4, card 5, card 6", "Tab goes from Delete to the message and then to each file: " + stops.join(", "));
+  await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Control+Space");
+  const keyed = { marked: await page.locator("#r-attach .att-card.marked").evaluateAll(es => es.map(e => e.dataset.i)), viewer: await page.locator("#viewer").isVisible() };
+  await page.keyboard.press("Control+Space"); await page.keyboard.press("Enter");
+  await page.waitForSelector("#viewer:not(.hidden)");
+  await page.keyboard.press("Escape");
+  keyed.back = [await page.locator("#viewer").isVisible(), await at(), await page.locator("#r-attach .att-card.marked").count()];
+  expect(JSON.stringify(keyed) === JSON.stringify({ marked: ["5"], viewer: false, back: [false, "card 5", 0] }), "on a file, Ctrl+Space selects it, Enter previews it, and Esc comes back to it: " + JSON.stringify(keyed));
+  await page.keyboard.press("Escape");
+  // the help and Settings open over the view, which keeps the keyboard; in a window too short for them the keys scroll them
+  await page.setViewportSize({ width: 1280, height: 320 });
+  await page.locator("#list").focus();
+  const top = id => page.locator(id).evaluate(b => [Math.round(b.scrollTop), b.scrollHeight - b.clientHeight - Math.round(b.scrollTop) <= 1]);
+  const over = {}, rowWas = await selRow();
+  for (const [key, id] of [["?", "#help-box"], [",", "#settings-box"]]) {
+    await page.keyboard.press(key); await page.waitForSelector(id);
+    const s = [];
+    for (const k of ["ArrowDown", "PageDown", "End", "ArrowUp", "Home"]) { await page.keyboard.press(k); s.push(await top(id)); }
+    over[id] = [s[0][0] === 40, s[1][0] > 40, s[2][1], s[3][0] < s[2][0] && !s[3][1], s[4][0] === 0];
+    await page.keyboard.press("Escape");
+  }
+  over.row = (await selRow()) - rowWas;
+  expect(JSON.stringify(over) === JSON.stringify({ "#help-box": [true, true, true, true, true], "#settings-box": [true, true, true, true, true], row: 0 }),
+    "the arrows, Page Down, End and Home scroll the help and Settings, and the list behind them stays as it was: " + JSON.stringify(over));
+  await page.setViewportSize({ width: 1280, height: 720 });
+});
+
 scenario("attachments download in one ZIP file, all of them or the selected ones", async (h, expect) => {
   const { page, mock } = h, JSZip = require("../ext/vendor/jszip.min.js");
   // deck.pptx is missing from the message source, so it cannot be fetched

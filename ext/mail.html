@@ -19,7 +19,7 @@
   </header>
   <div id="lang-help" class="hidden" role="dialog" aria-label="How to search"></div>
   <div id="search-suggest" class="hidden" role="listbox" aria-label="People"></div>
-  <nav id="folders" tabindex="-1"><input id="folder-filter" type="search" placeholder="filter folders" autocomplete="off"><div id="folder-list"></div>
+  <nav id="folders" tabindex="-1"><input id="folder-filter" type="search" placeholder="filter folders" autocomplete="off"><div id="folder-list" tabindex="0"></div>
     <div id="folders-foot"><div id="contacts-link" class="side-link" role="button" title="Contacts: everyone in your mail (g c). Right-click to export them to a file, or to import one"><span class="tw"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.6 14c.5-2.9 2.6-4.4 5.4-4.4s4.9 1.5 5.4 4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span><span class="nm">Contacts</span></div>
       <div class="side-sep" aria-hidden="true"></div>
       <div id="rules-link" class="side-link" role="button" title="Rules: sort, mark and answer mail by themselves as it arrives, or when you run them (g r). Right-click to export them to a file, or to import one"><span class="tw"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 3h11.6L9.4 8.4v4.4l-2.8 1.4V8.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></span><span class="nm">Rules</span></div></div></nav>
@@ -273,6 +273,8 @@
       <tr><td>/ then Shift+Enter</td><td>Search all mail</td></tr>
       <tr><td colspan="2" class="help-sub">Search syntax: click <b>?</b> at the right end of the search box. A rule's conditions take the same language and more: the <b>?</b> beside a rule's If lists it all.</td></tr>
       <tr><td>g f</td><td>focus folder list (type to filter, Enter to open)</td></tr>
+      <tr><td>← / →</td><td>move the keyboard between the folders, the list and the open message, where ↓ / ↑ then scroll the message</td></tr>
+      <tr><td>Tab, Shift+Tab</td><td>stop at the folder list, the open message and each of its attachments too (Enter or Space previews an attachment, Ctrl+Space selects it). In the folder list ↓ / ↑, Home and End move through the folders; Enter opens or closes a folder's subfolders, or shows its messages when it has none; Shift+Enter always shows them; Esc goes back to the messages</td></tr>
       <tr><td>x</td><td>select / deselect message (Ctrl-click, Shift-click for ranges); in a folder's attachments, the attachment</td></tr>
       <tr><td>Ctrl+A</td><td>select all loaded</td></tr>
       <tr><td>e</td><td>archive</td></tr>

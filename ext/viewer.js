@@ -75,8 +75,12 @@ export function init(h) {
 export function isOpen() { return !$("viewer").classList.contains("hidden"); }
 
 // Shows file i of list, whose entries carry their message's id (msgId); the arrows step through
-// the list, whichever messages its files come from.
+// the list, whichever messages its files come from. A card of the strip that the keyboard was on
+// has the focus again once the viewer closes, so Tab goes on from it.
+let opener = null;
 export function open(list, i) {
+  const el = document.activeElement;
+  opener = el?.matches?.(".att-card:focus-visible") ? el : null;
   items = list;
   show(i);
 }
@@ -95,7 +99,9 @@ export function onKey(e) {
 
 // ---------- strip ----------
 // The files under the message, each with its message's id and date; the ones Ctrl-click selected,
-// by their place in the strip; and the subject, which names a ZIP of them.
+// by their place in the strip; and the subject, which names a ZIP of them. Tab stops at each card,
+// where Enter or Space does what a click does (with Ctrl, a Ctrl-click) and the menu key opens
+// the strip's menu.
 const strip = { items: [], marked: new Set(), subject: "" };
 const modKey = () => /^mac/i.test(navigator.userAgentData?.platform || navigator.platform || "") ? "⌘" : "Ctrl";
 
@@ -110,13 +116,17 @@ export function renderStrip(message, attachments, isCurrent) {
   box.innerHTML = `<div class="att-head"><b>${list.length} attachment${list.length === 1 ? "" : "s"}</b>${sizeStr(total)}</div>` +
     list.map((a, i) => {
       const t = tile(a);
-      return `<div class="att-card" data-i="${i}" title="${esc(a.filename || "attachment")}: ${how}">
+      return `<div class="att-card" data-i="${i}" tabindex="0" role="button" title="${esc(a.filename || "attachment")}: ${how}">
         <span class="att-thumb ${t.cls}" data-i="${i}">${esc(t.text)}</span>
         <span class="att-info"><span class="att-name">${esc(a.filename || "Untitled")}</span><span class="att-size">${sizeStr(a.size)}</span></span></div>`;
     }).join("");
-  box.onclick = e => {
-    const c = e.target.closest(".att-card"); if (!c) return;
-    if (e.ctrlKey || e.metaKey) markCard(Number(c.dataset.i)); else open(list, Number(c.dataset.i));
+  const pick = (c, e) => { if (e.ctrlKey || e.metaKey) markCard(Number(c.dataset.i)); else open(list, Number(c.dataset.i)); };
+  box.onclick = e => { const c = e.target.closest(".att-card"); if (c) pick(c, e); };
+  // the key stays here: for the app's own keys, Enter opens the highlighted message
+  box.onkeydown = e => {
+    const c = e.target.closest(".att-card"); if (!c || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!e.repeat) pick(c, e);
   };
   box.oncontextmenu = e => { e.preventDefault(); stripMenu(e.clientX, e.clientY); };
   list.forEach(async (a, i) => {
@@ -191,6 +201,8 @@ function close() {
   teardown();
   $("viewer").classList.add("hidden");
   $("v-body").innerHTML = "";
+  if (opener?.isConnected) opener.focus();
+  opener = null;
 }
 
 const center = html => `<div class="v-center">${html}</div>`;
