@@ -1,6 +1,6 @@
 # Google Cloud™ setup for Baltazar Mail for Gmail™
 
-Google™ lets an app reach a Gmail mailbox only through an OAuth client registered with Google, identified by its Client ID. Baltazar Mail has no server and no shared client, so each user makes a client of their own: it is free, takes about two minutes, and is done once. The extension's sign-in page walks you through it step by step, with this copy's redirect address and a button for every page of Google's; this page is the same guide to read on GitHub, followed by what each of Google's errors means and notes for developers. [gmail-sign-in.md](gmail-sign-in.md) shows each step of the sign-in page with pictures.
+Google™ lets an app reach a Gmail mailbox only through an OAuth client registered with Google, identified by its Client ID. Baltazar Mail has no server and no shared client, so each user makes a client of their own: it is free, and is done once. The extension's sign-in page walks you through it step by step, with this copy's redirect address and a button for every page of Google's; this page is the same guide to read on GitHub, followed by what each of Google's errors means and notes for developers. [gmail-sign-in.md](gmail-sign-in.md) shows each step of the sign-in page with pictures.
 
 ## Before you start
 

@@ -10,11 +10,11 @@
 A fast, ad-free mail client for Yahoo Mail™ and Gmail™, as an extension for Chrome, Edge and other Chromium browsers. It comes in two editions, which can be installed side by side:
 
 - **Baltazar Mail**, for Yahoo™, uses the Yahoo sign-in already in your browser. There is nothing to set up.
-- **Baltazar Mail for Gmail** signs in with your Google™ account. Its sign-in page guides you through a one-time setup of about two minutes.
+- **Baltazar Mail for Gmail** signs in with your Google™ account. Its sign-in page guides you through a one-time setup.
 
 No server, no analytics, no ads: your mail goes only between your browser and your mail service.
 
-Home page: [baltazarstudios.com/baltazar-mail](https://baltazarstudios.com/baltazar-mail/)
+Home page: [baltazarstudios.com/baltazar-mail](https://baltazarstudios.com/baltazar-mail/). User guide and FAQ: [gdevic.github.io/baltazar-mail](https://gdevic.github.io/baltazar-mail/).
 
 ![Baltazar Mail in the light theme: folders, two of them dotted for new mail, message list and preview, with photo attachments listed under the message](docs/screenshots/light.png)
 
@@ -61,6 +61,10 @@ All names, addresses and messages in these screenshots are invented.
 4. Gmail: the extension opens its tab and guides you through the sign-in ([each step, with pictures](docs/gmail-sign-in.md)). Yahoo: be signed in to mail.yahoo.com, then click the toolbar button.
 
 To update a ZIP copy, unzip the new release over the same folder and click **Reload** on the extensions page. [docs/install.md](docs/install.md) has the details.
+
+## Documentation
+
+The [user guide and FAQ](https://gdevic.github.io/baltazar-mail/) are built from the pages in `docs/` (those listed in `mkdocs.yml`), so they change with the code. To preview them while editing, run `node tools/docs.js` and open http://127.0.0.1:8000/baltazar-mail/, which reloads on every save; it needs Python 3, and installs the pinned MkDocs into `out/docs-venv` on first use. `node tools/docs.js build` builds the site and fails on a broken link. Each release publishes the docs of its tag to GitHub Pages, and the Docs workflow in the Actions tab publishes a fix in between.
 
 ## Security and privacy
 

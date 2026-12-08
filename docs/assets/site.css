@@ -1,0 +1,10 @@
+/* One text size at every window width, with the body text at 15px as in most manuals: the theme
+   otherwise scales the whole page up with the window, to 19px and more on a wide screen. */
+html {
+  font-size: 18.75px;
+}
+
+/* The page list on the left and the table of contents on the right, at 14px. */
+.md-nav {
+  font-size: 0.75rem;
+}

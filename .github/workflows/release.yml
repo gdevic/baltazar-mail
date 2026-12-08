@@ -121,7 +121,7 @@ jobs:
           1. Download the ZIP and unzip it into a folder you will keep, such as Documents; it contains one folder, \`baltazar-mail-yahoo\` or \`baltazar-mail-gmail\`.
           2. Open \`edge://extensions\` (or \`chrome://extensions\`) and turn on **Developer mode**.
           3. Click **Load unpacked** and select that folder.
-          4. Yahoo™: be signed in to mail.yahoo.com in the same browser profile, then click the Baltazar Mail toolbar icon. Gmail: the extension opens its tab when first loaded; its sign-in page guides you through making a free Google™ client of your own (about two minutes, once; docs/gmail-sign-in.md shows each step), then Sign in with Google.
+          4. Yahoo™: be signed in to mail.yahoo.com in the same browser profile, then click the Baltazar Mail toolbar icon. Gmail: the extension opens its tab when first loaded; its sign-in page guides you through making a free Google™ client of your own (once; docs/gmail-sign-in.md shows each step), then Sign in with Google.
 
           ### Verify (optional)
           The ZIPs were built by GitHub Actions from the tagged commit, and GitHub signed a record of that. With the GitHub CLI: \`gh attestation verify baltazar-mail-yahoo-$version.zip -R $REPO\` (or \`baltazar-mail-gmail-$version.zip\`)
@@ -138,3 +138,15 @@ jobs:
           NOTES
           gh release create "$tag" dist/*.zip dist/*.zip.sha256 \
             --title "Baltazar Mail $version" --notes-file notes.md --generate-notes --target "$GITHUB_SHA"
+
+  # The user documentation of the released version goes to GitHub Pages (docs.yml). It is called
+  # here because a release made with the workflow's own token starts no other workflow.
+  docs:
+    needs: [check, release]
+    uses: ./.github/workflows/docs.yml
+    with:
+      ref: ${{ needs.check.outputs.tag }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

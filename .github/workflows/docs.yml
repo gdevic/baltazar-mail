@@ -1,0 +1,77 @@
+# Publishes the user documentation (mkdocs.yml, pages in docs/) to GitHub Pages, at
+# https://gdevic.github.io/baltazar-mail/. The Release workflow calls it with the tag it released,
+# so the site describes the version users have; from the Actions tab (Run workflow) it publishes
+# the latest v* tag, or the tag or branch named, to put out a fix to the docs between releases.
+# It builds with the MkDocs versions in tools/docs-requirements.txt, which node tools/docs.js
+# previews locally.
+name: Docs
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Tag or branch to publish (empty: the latest v* tag)"
+        required: false
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# One publish at a time, and a newer one waits rather than cancelling one under way.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0        # with tags, to find the latest release
+          persist-credentials: false
+
+      # The ref reaches the shell only through an environment variable, and must look like a tag
+      # or branch name.
+      - name: Check out the version to publish
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          ref="${REF:-$(git tag -l 'v*' --sort=-v:refname | head -n 1)}"
+          if ! [[ "$ref" =~ ^[A-Za-z0-9._/-]+$ ]]; then echo "not a tag or branch: $ref"; exit 1; fi
+          git checkout --quiet "$ref" 2>/dev/null || git checkout --quiet "origin/$ref"
+          echo "Publishing the docs of $ref ($(git rev-parse --short HEAD))"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Build
+        env:
+          NO_MKDOCS_2_WARNING: "1"
+        run: |
+          pip install --disable-pip-version-check --quiet -r tools/docs-requirements.txt
+          mkdocs build --strict --site-dir site
+
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write       # proves to Pages that this run made the artifact
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

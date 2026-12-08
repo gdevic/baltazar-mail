@@ -1,0 +1,80 @@
+# The user documentation site, built from docs/ with MkDocs and the Material theme. Preview it
+# with node tools/docs.js; .github/workflows/docs.yml publishes it to GitHub Pages. The site name,
+# with the version, comes from tools/docs_hooks.py.
+site_name: Baltazar Mail
+site_url: https://gdevic.github.io/baltazar-mail/
+site_description: User guide and FAQ for Baltazar Mail, the mail client extension for Yahoo Mail and Gmail
+repo_url: https://github.com/gdevic/baltazar-mail
+repo_name: gdevic/baltazar-mail
+edit_uri: edit/main/docs/
+copyright: Baltazar Mail is an independent project by <a href="https://baltazarstudios.com/baltazar-mail/">Baltazar Studios</a>.
+
+docs_dir: docs
+hooks:
+  - tools/docs_hooks.py
+
+# Notes for developers, kept beside the user pages and left off the site.
+exclude_docs: |
+  gmail-api.md
+  yahoo-api.md
+  security-review.md
+
+nav:
+  - Introduction: index.md
+  - Security: security.md
+  - Privacy: https://github.com/gdevic/baltazar-mail/blob/main/PRIVACY.md
+  - Installing and updating: install.md
+  - Signing in to Gmail: gmail-sign-in.md
+  - Gmail setup in text: google-setup.md
+  - Features: features.md
+  - Rules: rules.md
+  - FAQ: faq.md
+  - Releases: https://github.com/gdevic/baltazar-mail/releases
+  - Home page: https://baltazarstudios.com/baltazar-mail/
+
+theme:
+  name: material
+  # The system's own fonts: nothing is fetched from Google Fonts, and the system's monospace font
+  # keeps the box-drawing lines of the rules diagram aligned.
+  font: false
+  # Light first, whatever the system's theme; the toggle switches to dark and is remembered.
+  palette:
+    - scheme: default
+      primary: indigo
+      toggle:
+        icon: material/weather-night
+        name: Dark theme
+    - scheme: slate
+      primary: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Light theme
+  features:
+    - navigation.footer
+    - navigation.top
+    - navigation.indexes
+    - toc.follow
+    - search.highlight
+    - content.action.edit
+
+plugins:
+  - search
+  # A click on a picture shows it full size over the page; Esc or a click closes it.
+  - glightbox:
+      zoomable: true
+
+extra_css:
+  - assets/site.css
+
+markdown_extensions:
+  - toc:
+      permalink: "¶"
+  - tables
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.superfences
+
+validation:
+  links:
+    anchors: warn

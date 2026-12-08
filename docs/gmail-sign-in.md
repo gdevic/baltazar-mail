@@ -1,6 +1,6 @@
 # Signing in to Baltazar Mail for Gmail™
 
-The first time Baltazar Mail for Gmail starts, it opens its own tab, and its sign-in page walks you through a one-time setup: you make a Google™ client of your own on Google's pages, which takes about two minutes, and then sign in. This page shows each step as the extension shows it. The pictures are of the light theme; the page follows the theme you choose in Settings. The Client ID in them is invented. For the same steps as plain text, the classic setup for several accounts, and every error of Google's with its fix, see [google-setup.md](google-setup.md).
+The first time Baltazar Mail for Gmail starts, it opens its own tab, and its sign-in page walks you through a one-time setup: you make a Google™ client of your own on Google's pages, and then sign in. This page shows each step as the extension shows it. The pictures are of the light theme; the page follows the theme you choose in Settings. The Client ID in them is invented. For the same steps as plain text, the classic setup for several accounts, and every error of Google's with its fix, see [google-setup.md](google-setup.md).
 
 ## Why a client of your own
 
