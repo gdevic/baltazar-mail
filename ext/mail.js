@@ -150,7 +150,19 @@ const state = {
 
 // ---------- helpers ----------
 let saidAt = 0;                  // when the status line last said something (ms)
-const status = (msg, ms) => { if (msg) saidAt = Date.now(); $("st-msg").textContent = msg; if (ms != null) $("st-lat").textContent = `${ms} ms`; };
+// The status line says msg. The caller knows what kind of thing it is saying, and says so. blink:
+// what the user asked for cannot be done, which is easily missed down there, so the words blink
+// three times in inverse, as #st-wait does, and then read as anything else said. ms: the time the
+// request behind msg took, shown at the line's end.
+const status = (msg, { blink = false, ms = null } = {}) => {
+  const el = $("st-msg");
+  if (msg) saidAt = Date.now();
+  el.textContent = msg;
+  el.classList.remove("blink");
+  // the width read in between has a blink that follows another start from its beginning
+  if (blink) { void el.offsetWidth; el.classList.add("blink"); }
+  if (ms != null) $("st-lat").textContent = `${ms} ms`;
+};
 // A running count (the Contacts build, a step a second for minutes) takes the status line only
 // once what it last said has been there long enough to read, and does not count as said itself.
 // A cleared line has nothing to read, so the count takes it at once.
@@ -201,7 +213,7 @@ $("st-lat").onclick = async () => {
   if (!api.activity) return;
   const report = [`${APP} ${chrome.runtime.getManifest().version}`, navigator.userAgent, `Requests and waits up to ${new Date().toTimeString().slice(0, 8)}: ${api.activity.report()}`].join("\n");
   try { await navigator.clipboard.writeText(report); status("copied this session's requests and waits, to paste into a report"); }
-  catch { status("could not copy to the clipboard"); }
+  catch { status("could not copy to the clipboard", { blink: true }); }
 };
 const folderType = f => f ? (SYSTEM_ORDER.find(t => f.types?.includes(t)) || null) : null;
 // System folders of the primary account (the one holding the mailbox's own Inbox, folder 1 at
@@ -268,7 +280,7 @@ $("notice-close").onclick = () => $("notice").classList.add("hidden");
 async function copyReport(report, button) {
   let text = report;
   try { const how = (await chrome.management.getSelf()).installType; text = text.replace(/^[^\n]*/, m => `${m} (${how})`); } catch { /* version alone */ }
-  try { await copyText(text, button); } catch { status("could not copy to the clipboard"); }
+  try { await copyText(text, button); } catch { status("could not copy to the clipboard", { blink: true }); }
 }
 $("notice-copy").onclick = () => copyReport(noticeReport, $("notice-copy"));
 
@@ -665,7 +677,7 @@ async function deleteOne(id) {
 async function emptyFolderAsk(f) {
   try { await loadFolders(true); } catch (e) { handleError(e, "empty"); return; }
   f = state.byId.get(f.id); if (!f) return;
-  if (!f.total) { status(`${folderName(f)} is already empty`); return; }
+  if (!f.total) { status(`${folderName(f)} is already empty`, { blink: true }); return; }
   if (!confirm(`Permanently delete all ${plural(f.total, "message")} in ${folderName(f)}? This cannot be undone.`)) return;
   await folderOp("empty", () => api.emptyFolder(f.id, f.total, f.acctId || "1"), `emptied ${folderName(f)}`, () => {
     if (state.view.kind === "folder" && state.view.folderId === f.id) { clearReader(); loadList("fresh"); }
@@ -695,7 +707,7 @@ async function markEachRead(page) {
 async function markAllRead(f) {
   try {
     if (f) {
-      if (!f.unread) { status(`${folderName(f)} has no unread mail`); return; }
+      if (!f.unread) { status(`${folderName(f)} has no unread mail`, { blink: true }); return; }
       const r = await api.markFolderRead(f.id, f.unread, f.acctId || "1");
       // A bulk operation can finish having changed nothing (seen on Yahoo's Spam); what is still
       // unread is then marked message by message.
@@ -855,7 +867,7 @@ async function loadFolders(silent = false) {
   else if (r.folders.some(f => onScreen.get(f.id) !== `${f.total}/${f.unread}`)) updateFolderCounts();
   if (state.starredCount == null || (changed.length && (state.view.starred || Date.now() - lastStarredCount > 60000))) { lastStarredCount = Date.now(); refreshStarredCount(); }
   grew(before);
-  if (!silent) status(`${r.folders.length} folders`, r.ms);
+  if (!silent) status(`${r.folders.length} folders`, { ms: r.ms });
   return changed;
 }
 
@@ -893,7 +905,7 @@ $("rn-list").onclick = e => {
 async function openNoteRule(x) {
   if (x.ruleId && await rulerun.get1(x.ruleId)) { openRules({ select: x.ruleId }); return; }
   openRules();
-  status(`the rule "${x.rule}" is no longer there`);
+  status(`the rule "${x.rule}" is no longer there`, { blink: true });
 }
 $("rn-close").onclick = () => rulerun.closeNotes();
 chrome.action?.setBadgeBackgroundColor?.({ color: "#1e8e3e" })?.catch?.(() => {});
@@ -1132,8 +1144,8 @@ async function loadList(mode = "fresh", focusId = null, { told = mode !== "refre
   $("list-rule").classList.toggle("hidden", !ruleable);
   if (ruleable) $("list-rule").onclick = e => { e.preventDefault(); const f = v.scope?.id && state.byId.get(v.scope.id); openRules({ make: rules.fromSearch(v.term, f ? refOf(f) : null) }); };
   const shownRows = state.messages.length;
-  if (told && v.kind === "conversation") status(`${plural(shownRows, "message")} in the conversation`, r.ms);
-  else if (told) status(`${name}: ${shownRows} messages${v.scope && elseN ? `, ${elseStr} more in other folders` : ""}${r.truncated ? ` (a term matched over ${CAP} messages; only the newest ${CAP} were combined)` : ""}`, r.ms);
+  if (told && v.kind === "conversation") status(`${plural(shownRows, "message")} in the conversation`, { ms: r.ms });
+  else if (told) status(`${name}: ${shownRows} messages${v.scope && elseN ? `, ${elseStr} more in other folders` : ""}${r.truncated ? ` (a term matched over ${CAP} messages; only the newest ${CAP} were combined)` : ""}`, { ms: r.ms });
 }
 
 // Shown in place of the list when a view has no messages.
@@ -1540,7 +1552,7 @@ const GO_TO_PAGES = 10;
 async function goToMessage(m, email) {
   const from = focusWhere();
   const fid = m.folder?.id;
-  if (!fid || !state.byId.has(fid)) { if (email) searchPerson(email); else status("that message is no longer where it was"); return; }
+  if (!fid || !state.byId.has(fid)) { if (email) searchPerson(email); else status("that message is no longer where it was", { blink: true }); return; }
   await openFolder(fid);
   const v = state.view;
   let i = state.messages.findIndex(x => x.id === m.id);
@@ -1549,7 +1561,7 @@ async function goToMessage(m, email) {
     i = state.messages.findIndex(x => x.id === m.id);
   }
   if (state.view !== v) return;            // the user went elsewhere meanwhile
-  if (i < 0) { if (!email) { status(`that message is no longer in ${folderName(state.byId.get(fid))}, or is further back`); return; } status(`that message is further back in ${folderName(state.byId.get(fid))}; showing the search`); searchPerson(email); return; }
+  if (i < 0) { if (!email) { status(`that message is no longer in ${folderName(state.byId.get(fid))}, or is further back`, { blink: true }); return; } status(`that message is further back in ${folderName(state.byId.get(fid))}; showing the search`); searchPerson(email); return; }
   clearMarks(); select(i);
   focusListIfStill(from);
   if (folderType(state.byId.get(fid)) === "DRAFT") editDraft(i); else open(i);
@@ -1695,7 +1707,7 @@ async function openMessage(m, how = "user") {
 function messageGone(id) {
   if (state.openId === id) clearReader();
   removeLocal([id]);
-  loadList("refresh").finally(() => status("that message no longer exists; the list was refreshed"));
+  loadList("refresh").finally(() => status("that message no longer exists; the list was refreshed", { blink: true }));
 }
 
 function showReaderError(e, what, again = null) {
@@ -1773,7 +1785,7 @@ async function renderMessage(m, r, how = "user") {
   if (auto) { const inlined = await inlineImages(r.html, r); if (state.openId !== m.id) return; r.html = inlined; }
   showBody(auto);
   // the reader shows what is open; the status line drops what loading it said
-  status("", r.ms);
+  status("", { ms: r.ms });
   clearTimeout(markReadTimer);
   if (settings.markReadSec != null && !m.flags?.read && !(how === "auto" && keptUnread.has(m.id))) {
     // In a hidden tab nobody has read it yet: the timer starts again once the tab is seen.
@@ -1859,7 +1871,7 @@ async function startCompose(mode) {
   if (!(await compose.close(true))) return;
   const me = $("account").textContent;
   const body = currentBody, images = bodyImages;
-  if (mode !== "new" && (!body || !state.openId || body.message.id !== state.openId)) { status("open a message first"); return; }
+  if (mode !== "new" && (!body || !state.openId || body.message.id !== state.openId)) { status("open a message first", { blink: true }); return; }
   hideReaderForCompose(true);
   try {
     // the reader stays hidden only if a composer is open once the opening is over
@@ -1883,7 +1895,7 @@ async function composeMany(mode, ids) {
   const files = [];
   if (mode === "forward") {
     const size = rows.reduce((n, m) => n + (m.size || 0), 0), max = api.LIMITS.messageBytes;
-    if (size > max) { status(`not forwarded: the ${rows.length} messages come to ${Math.ceil(size / 1048576)} MB, and a message carries at most ${Math.round(max / 1048576)} MB`); return; }
+    if (size > max) { status(`not forwarded: the ${rows.length} messages come to ${Math.ceil(size / 1048576)} MB, and a message carries at most ${Math.round(max / 1048576)} MB`, { blink: true }); return; }
     const taken = new Set();
     try {
       for (const [k, m] of rows.entries()) {
@@ -1972,7 +1984,7 @@ function scheduleSend(job) {
       // The confirmation comes after the follow-up (the folders and the list the send changed),
       // whose own status would otherwise cover it at once.
       await loadFolders(true).catch(() => {}); await actOnChanges().catch(() => {});
-      status(`sent: ${job.label.replace(/^send /, "")}`, r.ms);
+      status(`sent: ${job.label.replace(/^send /, "")}`, { ms: r.ms });
       // what the provider says went missing from a message that went all the same
       if (r.warning) notify(r.warning);
     }
@@ -2035,7 +2047,7 @@ function printableImages(html, allowed) {
 
 async function printMessages() {
   const ids = state.marked.size ? targetIds() : (currentBody ? [currentBody.message.id] : []);
-  if (!ids.length) { status("open or select a message to print"); return; }
+  if (!ids.length) { status("open or select a message to print", { blink: true }); return; }
   status(`preparing ${plural(ids.length, "message")} for printing...`);
   const bodies = [];
   for (const id of ids) {
@@ -2129,7 +2141,7 @@ const countedIn = m => [...new Set([m.folder?.id, ...(m.labelIds || [])])].filte
 // acted counts the actions begun, so that a poll can tell a folder answer asked for before one.
 let busy = false, acted = 0;
 async function run(fn) {
-  if (busy) { const why = waitNote(true); status(why ? `busy: ${why}` : "busy, try again in a moment"); return; }
+  if (busy) { const why = waitNote(true); status(why ? `busy: ${why}` : "busy, try again in a moment", { blink: true }); return; }
   const firstPage = state.loading;
   busy = true; ++acted; ++state.listToken; updateToolbar();
   const refreshing = state.refreshing;       // a refresh in flight, which this makes stale
@@ -2208,7 +2220,7 @@ const takeFirst = b => `${b.done ? "undo" : "redo"} “${b.label}” first`;
 // changed since the list was drawn) is left alone, and the status line says what to take first.
 async function undoOrRedo(e, step) {
   if (!e || !hist.entries.includes(e)) return;
-  if (!(step === "undo" ? history.canUndo(hist, e) : history.canRedo(hist, e))) { const b = history.blocker(hist, e); if (b) status(takeFirst(b)); return; }
+  if (!(step === "undo" ? history.canUndo(hist, e) : history.canRedo(hist, e))) { const b = history.blocker(hist, e); if (b) status(takeFirst(b), { blink: true }); return; }
   const words = step === "undo" ? ["undoing", "undone", "put back"] : ["redoing", "redone", "changed again"];
   status(`${words[0]}: ${e.label}...`);
   e.working = true;                // the history's list shows the step under way on its row
@@ -2259,7 +2271,7 @@ function historyRows() {
   return rows;
 }
 function openHistory() {
-  if (!pendingSends.length && !hist.entries.length) { status("nothing to undo"); return; }
+  if (!pendingSends.length && !hist.entries.length) { status("nothing to undo", { blink: true }); return; }
   histKb = 0; $("history").dataset.sig = "";
   $("history").classList.remove("hidden");
   $("st-hist").setAttribute("aria-expanded", "true");
@@ -2305,7 +2317,7 @@ function paintHistoryKb(scroll) {
 function takeHistory(i) {
   const r = histRows[i]; if (!r) return;
   histKb = i; paintHistoryKb(false);
-  if (r.why) { status(r.why); return; }
+  if (r.why) { status(r.why, { blink: true }); return; }
   r.take();
 }
 function historyKey(e) {
@@ -2522,7 +2534,7 @@ async function doSetRead(ids, read) {
   if (!ids.length) return;
   try {
     const c = await setFlagRows(rowsFor(ids), "read", read);
-    status(`marked ${plural(c.ok.length, "message")} ${read ? "read" : "unread"}`, c.ms); partial(c, "mark");
+    status(`marked ${plural(c.ok.length, "message")} ${read ? "read" : "unread"}`, { ms: c.ms }); partial(c, "mark");
     pushUndo({ label: c.about("mark", read ? " read" : " unread"), count: c.ok.length, touches: c.touches, undo: c.undo, redo: c.redo });
   } catch (e) { handleError(e, "mark"); }
 }
@@ -2531,7 +2543,7 @@ async function doSetStarred(ids, flagged) {
   if (!ids.length) return;
   try {
     const c = await setFlagRows(rowsFor(ids), "flagged", flagged);
-    status(`${flagged ? "starred" : "unstarred"} ${plural(c.ok.length, "message")}`, c.ms); partial(c, "star");
+    status(`${flagged ? "starred" : "unstarred"} ${plural(c.ok.length, "message")}`, { ms: c.ms }); partial(c, "star");
     pushUndo({ label: c.about(flagged ? "star" : "unstar"), count: c.ok.length, touches: c.touches, undo: c.undo, redo: c.redo });
   } catch (e) { handleError(e, "star"); }
 }
@@ -2542,12 +2554,12 @@ const MOVE_SAID = (n, where) => ({ move: `moved ${n} to ${where}`, archive: `arc
 
 async function doMove(ids, folderId, verb = "move") {
   if (!ids.length) return;
-  const dest = state.byId.get(String(folderId)); if (!dest) { status("unknown destination folder"); return; }
+  const dest = state.byId.get(String(folderId)); if (!dest) { status("unknown destination folder", { blink: true }); return; }
   try {
     const c = await moveRows(rowsOrOpen(ids), dest);
-    if (!c) { status(`already in ${folderName(dest)}`); return; }
+    if (!c) { status(`already in ${folderName(dest)}`, { blink: true }); return; }
     const where = folderName(dest).split("/").pop();
-    status(MOVE_SAID(plural(c.moved, "message"), where)[verb], c.ms); partial(c, verb);
+    status(MOVE_SAID(plural(c.moved, "message"), where)[verb], { ms: c.ms }); partial(c, verb);
     pushUndo({ label: c.about(...MOVE_WORDS(where)[verb]), reopen: c.reopen, count: c.moved, touches: c.touches, undo: c.undo, redo: c.redo });
   } catch (e) { handleError(e, verb); }
 }
@@ -2600,12 +2612,12 @@ async function doSpam(ids) {
   const msgs = byIds(ids);
   const allSpam = msgs.length && msgs.every(m => folderType(state.byId.get(m.folder?.id)) === "BULK");
   if (inSpamView() || allSpam) { await doMove(ids, inboxId(), "notspam"); return; }
-  const bulk = folderByType("BULK"); if (!bulk) { status("no Spam folder"); return; }
+  const bulk = folderByType("BULK"); if (!bulk) { status("no Spam folder", { blink: true }); return; }
   await doMove(ids, bulk.id, "spam");
 }
 
 async function doArchive(ids) {
-  const f = folderByType("ARCHIVE"); if (!f) { status("no Archive folder"); return; }
+  const f = folderByType("ARCHIVE"); if (!f) { status("no Archive folder", { blink: true }); return; }
   await doMove(ids, f.id, "archive");
 }
 
@@ -2617,18 +2629,18 @@ const doUndelete = id => doMove([id], inboxId(), "undelete");
 // Delete moves to Trash. Permanent deletion only while viewing the Trash folder itself.
 async function doDelete(ids) {
   if (!ids.length) return;
-  const trash = folderByType("TRASH"); if (!trash) { status("no Trash folder"); return; }
+  const trash = folderByType("TRASH"); if (!trash) { status("no Trash folder", { blink: true }); return; }
   const v = state.view;
   const viewingTrash = v.kind === "folder" ? v.folderId === trash.id : !!v.scope?.ids?.includes(trash.id) && byIds(ids).every(m => m.folder?.id === trash.id);
   if (!viewingTrash) { await doMove(ids, trash.id, "delete"); return; }
   ids = byIds(ids).filter(m => m.folder?.id === trash.id).map(m => m.id);
-  if (!ids.length) { status("nothing in Trash selected"); return; }
+  if (!ids.length) { status("nothing in Trash selected", { blink: true }); return; }
   if (!confirm(`Permanently delete ${plural(ids.length, "message")} from Trash? This cannot be undone.`)) return;
   try {
     const r = await api.deleteForever(ids);
     for (const m of byIds(r.ok)) bumpFolder(trash.id, -1, m.flags?.read ? 0 : -1);
     removeLocal(r.ok); updateFolderCounts();
-    status(`permanently deleted ${plural(r.ok.length, "message")}`, r.ms); partial(r, "delete");
+    status(`permanently deleted ${plural(r.ok.length, "message")}`, { ms: r.ms }); partial(r, "delete");
   } catch (e) { handleError(e, "delete"); }
 }
 
@@ -2996,7 +3008,7 @@ async function runRules({ refs = null, rows = null, where }) {
   status(`rules: looking at ${where}... (Esc stops)`);
   try {
     const r = await rulerun.runNow({ refs, rows, confirm: said => confirm(`Run the rules that are on over ${where} now?\n\nThey would ${said}.`) });
-    if (r.problem) { status(r.problem.replace(/\.$/, "").toLowerCase()); return; }
+    if (r.problem) { status(r.problem.replace(/\.$/, "").toLowerCase(), { blink: true }); return; }
     if (r.stopped) { status("rules: stopped; nothing was changed"); return; }
     if (r.cancelled) { status("rules: nothing was changed"); return; }
     const left = r.skipped?.length ? `; ${plural(r.skipped.length, "message")} could not be checked (${r.skipped[0].why})` : "";
@@ -3173,7 +3185,7 @@ async function doSearch(term, everywhere = false) {
   if (!term) return;
   let ast;
   try { ast = parse(term); check(ast, api.dialect); } catch (e) { notify(`Could not search: ${e.message}.`); return; }
-  if (!ast) { status("nothing to search for"); return; }
+  if (!ast) { status("nothing to search for", { blink: true }); return; }
   const scope = everywhere || scopeOff ? null : scopeOfView();
   // a search from a search returns where the first one came from; Starred is a place of its own
   const back = state.view.kind === "search" && !state.view.starred ? state.view.back : state.view;
@@ -3348,7 +3360,7 @@ function onKey(e) {
     // not in a conversation, which is the one it would show, and of one message only
     case "w":
       if (e.repeat || state.view.kind === "conversation") break;
-      if (state.marked.size > 1) status(`w shows one message's conversation; ${state.marked.size} are selected`);
+      if (state.marked.size > 1) status(`w shows one message's conversation; ${state.marked.size} are selected`, { blink: true });
       else showConversation(state.messages[state.selected]);
       break;
   }
@@ -3423,7 +3435,7 @@ function wireSettings() {
   if (api.signOut) {
     $("signout").classList.remove("hidden");
     $("signout").onclick = async () => {
-      if (pendingSends.length) { openSettings(false); status("not signed out: a message is still waiting to be sent"); return; }
+      if (pendingSends.length) { openSettings(false); status("not signed out: a message is still waiting to be sent", { blink: true }); return; }
       if (!confirm(`Sign out of ${$("account").textContent || "this account"}? The extension's access to the account is withdrawn at Google and its Contacts are cleared.`)) return;
       openSettings(false);
       if (!(await compose.close(true))) return;
@@ -3509,7 +3521,7 @@ function showAwakeSteps(show) {
   const list = holding("ol", ...s.lines.map(t => holding("li", rich(t))));
   list.className = "g-lines";
   const open = s.open && Object.assign(document.createElement("button"), { type: "button", id: "awake-open", textContent: s.open.label,
-    onclick: () => chrome.tabs.create({ url: s.open.url }).catch(() => status(`open ${s.open.url} from the address bar`)) });
+    onclick: () => chrome.tabs.create({ url: s.open.url }).catch(() => status(`open ${s.open.url} from the address bar`, { blink: true })) });
   box.replaceChildren(holding("p", s.lead), copyRow(s.copy), list, ...(open ? [holding("p", open)] : []));
   box.scrollIntoView({ block: "nearest" });
 }

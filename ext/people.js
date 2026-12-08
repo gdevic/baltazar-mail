@@ -79,7 +79,7 @@ const NO_PIN = "Unhide it first: a hidden address cannot be pinned";
 //   -> { messages }, draft(row) -> whether it is a draft, trash: the trash bin a message row
 //   shows, as markup, subject(row) -> its subject as text,
 //   date(epoch), menu(x, y, items, onPick) -> grey(action, why) (an item of the open menu greyed out
-//   in place, or why "" not), status(msg), leave() -> back to the view Contacts was
+//   in place, or why "" not), status(msg, { blink: what was asked for cannot be done }), leave() -> back to the view Contacts was
 //   opened from, undoable({ label, count, touches, auto, undo(), redo() }) -> a change the app's
 //   undo can take back (touches: the keys of the contacts it changed; auto: made by the app
 //   itself, not the user, so it leaves what could be redone but for changes to the same
@@ -325,7 +325,7 @@ function targets() {
 function reveal(email) {
   email = String(email).toLowerCase();
   const r = st.byEmail.get(email);
-  if (!r) { hooks.status(`${email} is not in Contacts`); return; }
+  if (!r) { hooks.status(`${email} is not in Contacts`, { blink: true }); return; }
   st.pile = contacts.pileOf(r);
   build();
   if (!st.match.some(x => x.email === email)) { $("p-filter").value = ""; build(); }
@@ -348,22 +348,22 @@ async function act(what) {
   const t = targets(); if (!t.length) return;
   const emails = t.map(r => r.email), n = t.length;
   switch (what) {
-    case "write": if (n <= WRITE_MAX) hooks.write(t.map(named)); else hooks.status(`a message can be started to ${WRITE_MAX} people at most`); break;
-    case "mail": if (n > 1) act("from"); else if (noMail(emails[0], "mail")) hooks.status(noMail(emails[0], "mail").toLowerCase()); else hooks.mailWith(emails[0]); break;
+    case "write": if (n <= WRITE_MAX) hooks.write(t.map(named)); else hooks.status(`a message can be started to ${WRITE_MAX} people at most`, { blink: true }); break;
+    case "mail": if (n > 1) act("from"); else if (noMail(emails[0], "mail")) hooks.status(noMail(emails[0], "mail").toLowerCase(), { blink: true }); else hooks.mailWith(emails[0]); break;
     case "from": case "to":
-      if (n === 1 && noMail(emails[0], what)) hooks.status(noMail(emails[0], what).toLowerCase());
-      else if (n <= FIND_MAX) hooks.find(emails, what); else hooks.status(`a search can name ${FIND_MAX} addresses at most`);
+      if (n === 1 && noMail(emails[0], what)) hooks.status(noMail(emails[0], what).toLowerCase(), { blink: true });
+      else if (n <= FIND_MAX) hooks.find(emails, what); else hooks.status(`a search can name ${FIND_MAX} addresses at most`, { blink: true });
       break;
     case "copy": {
       const text = n === 1 ? emails[0] : t.map(r => r.name ? `${noBidi(r.name).replace(/[",;<>]/g, " ").trim()} <${r.email}>` : r.email).join(", ");
       try { await navigator.clipboard.writeText(text); hooks.status(n === 1 ? `copied ${emails[0]}` : `copied ${plural(n, "address")}`); }
-      catch { hooks.status("could not copy"); }
+      catch { hooks.status("could not copy", { blink: true }); }
       break;
     }
     case "pin": case "unpin": case "hide": case "unhide": await change(what, t, st.cursor); break;
     case "delete": await remove(t, st.cursor); break;
-    case "rename": if (n > 1) hooks.status("one contact is renamed at a time"); else if (await hooks.uncover()) startRename(t[0]); break;
-    case "rule": if (n <= RULE_MAX) hooks.rule(t.map(named)); else hooks.status(`a rule can name ${RULE_MAX} addresses at most`); break;
+    case "rename": if (n > 1) hooks.status("one contact is renamed at a time", { blink: true }); else if (await hooks.uncover()) startRename(t[0]); break;
+    case "rule": if (n <= RULE_MAX) hooks.rule(t.map(named)); else hooks.status(`a rule can name ${RULE_MAX} addresses at most`, { blink: true }); break;
     case "clear": clearMarks(); break;
   }
 }
@@ -415,8 +415,8 @@ async function change(what, t, at = -1) {
   const asked = t;
   t = t.filter(r => what === "hide" ? !r.hidden && !r.pinned : what === "unhide" ? r.hidden : what === "pin" ? !r.pinned && !r.hidden : r.pinned);
   if (!t.length) {
-    if (what === "hide" && asked.some(r => r.pinned)) hooks.status(NO_HIDE.toLowerCase());
-    else if (what === "pin" && asked.some(r => r.hidden)) hooks.status(NO_PIN.toLowerCase());
+    if (what === "hide" && asked.some(r => r.pinned)) hooks.status(NO_HIDE.toLowerCase(), { blink: true });
+    else if (what === "pin" && asked.some(r => r.hidden)) hooks.status(NO_PIN.toLowerCase(), { blink: true });
     return;
   }
   const emails = t.map(r => r.email), n = t.length, who = n === 1 ? showName(t[0]) : plural(n, "contact");
@@ -440,7 +440,7 @@ async function change(what, t, at = -1) {
 async function remove(t, at = -1) {
   const barred = t.filter(r => r.pinned).length;
   t = t.filter(r => !r.pinned);
-  if (!t.length) { hooks.status(NO_DELETE.toLowerCase()); return; }
+  if (!t.length) { hooks.status(NO_DELETE.toLowerCase(), { blink: true }); return; }
   const emails = t.map(r => r.email), n = t.length, who = n === 1 ? showName(t[0]) : plural(n, "contact");
   const mine = !!st.cur && emails.includes(st.cur);
   const was = await contacts.choices(emails);

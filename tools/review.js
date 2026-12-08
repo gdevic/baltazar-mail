@@ -3108,7 +3108,7 @@ scenario("with several messages selected, Reply, Reply all and Forward answer al
   r.menu = await page.locator("#ctx > div").evaluateAll(es => es.map(e => [e.querySelector("span").textContent, e.classList.contains("off"), e.title]));
   await page.keyboard.press("Escape");
   await page.locator("#list").focus(); await page.keyboard.press("w"); await page.waitForTimeout(300);
-  r.w = { title: await page.locator("#list-title").textContent(), said: await page.locator("#st-msg").textContent() };
+  r.w = { title: await page.locator("#list-title").textContent(), said: await page.locator("#st-msg").textContent(), blinks: await page.locator("#st-msg").evaluate(e => e.classList.contains("blink") && getComputedStyle(e).animationName) };
   // Reply (2): to both senders, under no subject (theirs differ), nothing quoted
   await menuOn(); await pickMenu(page, "Reply (2)");
   await page.waitForSelector("#compose:not(.hidden)");
@@ -3139,7 +3139,7 @@ scenario("with several messages selected, Reply, Reply all and Forward answer al
   expect(!item("Show conversation") && JSON.stringify(item("Run rules (2)...")) === JSON.stringify(["Run rules (2)...", true, "No rule is on"]),
     "Show conversation, which is for one message, is not in the menu, and Run rules is greyed out with no rule on: " + JSON.stringify(r.menu));
   expect(JSON.stringify(item("Create rule from messages (2)...")) === JSON.stringify(["Create rule from messages (2)...", false, "A rule for mail from any of their senders"]), "the rule is made from both: " + JSON.stringify(r.menu));
-  expect(r.w.title === "Inbox" && r.w.said === "w shows one message's conversation; 2 are selected", "w says why it shows nothing: " + JSON.stringify(r.w));
+  expect(r.w.title === "Inbox" && r.w.said === "w shows one message's conversation; 2 are selected" && r.w.blinks === "msg-blink", "w says why it shows nothing, and the status line blinks to be seen: " + JSON.stringify(r.w));
   expect(JSON.stringify(r.reply) === JSON.stringify({ title: "Reply (2)", to: ["Sender 1 <s1@x.com>", "Sender 2 <s2@x.com>"], cc: [], subject: "", quoted: 0, files: [] }), "Reply (2) goes to both senders: " + JSON.stringify(r.reply));
   expect(JSON.stringify(r.all) === JSON.stringify({ title: "Reply all (2)", to: ["Sender 1 <s1@x.com>", "Sender 2 <s2@x.com>"], cc: ["Other <o@x.com>"], subject: "", quoted: 0, files: [] }), "a, Reply all (2), adds whom they copied, once: " + JSON.stringify(r.all));
   expect(r.forward.title === "Forward (2)" && !r.forward.to.length && r.forward.subject === "" && r.forward.fetched === 2 && r.forward.files.length === 2 && /^Subject 1-1\.eml /.test(r.forward.files[0]) && /^Subject 1-2\.eml /.test(r.forward.files[1]) &&

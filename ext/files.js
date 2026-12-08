@@ -51,7 +51,7 @@ export function filesOf(rows, { seen = new Map(), listed = () => true } = {}) {
 //   scope(folderId, subs) -> { ids, name, full, subs } | null, listed(a), who(row) -> { name,
 //   email }, where(row, folderId) -> the subfolder a row is in, or "", date(epoch), openRow(row,
 //   how), isOpen(msgId) -> whether the reader shows that message, menu(x, y, items, onPick),
-//   goTo(row), status(msg, ms), fail(e) }
+//   goTo(row), status(msg, { ms: the request's time }), fail(e) }
 let hooks = null;
 // selected: the cursor's entry; marked: the keys of the selected entries; anchor: where a Shift-click range starts;
 // subs: the Subfolders box is ticked
@@ -134,7 +134,7 @@ async function load(mode, told = mode !== "reload") {
   if (st.marked.size) { const keys = new Set(st.items.map(x => x.key)); for (const k of [...st.marked]) if (!keys.has(k)) st.marked.delete(k); }
   render();
   if (mode === "fresh" && st.selected >= 0) hooks.openRow(st.items[st.selected].row, "auto");
-  if (told) hooks.status(`${sc.name}: ${counted()} from ${plural(new Set(st.items.map(x => x.msgId)).size, "message")}`, r.ms);
+  if (told) hooks.status(`${sc.name}: ${counted()} from ${plural(new Set(st.items.map(x => x.msgId)).size, "message")}`, { ms: r.ms });
 }
 
 function render() {

@@ -51,7 +51,7 @@ export function tile(a) {
 
 // { thumb(msgId, a) -> data URL | null, bytes(msgId, a) -> { bytes, type, filename }, docPages?(docId, start, end, retry),
 //   extractText?(a) -> string, originalUrl?(a) -> url | null, listed(a) -> whether the strip shows it,
-//   attachedHtml(html) -> { html, page: the colours of its darkened page | null }, status(msg), notify(text),
+//   attachedHtml(html) -> { html, page: the colours of its darkened page | null }, status(msg, { blink: what was asked for cannot be done }), notify(text),
 //   menu(x, y, items, onPick), limits: the provider's LIMITS (fetchGap), providerName }
 let hooks = null;
 // The files the viewer steps through, each with the id of the message it belongs to (msgId).
@@ -512,7 +512,7 @@ export async function download(a) {
   } catch {
     // The provider's own link, when it has one: a background tab follows it and saves the original.
     const u = hooks.originalUrl?.(a);
-    if (u) chrome.tabs.create({ url: u, active: false }); else hooks.status("could not fetch the attachment");
+    if (u) chrome.tabs.create({ url: u, active: false }); else hooks.status("could not fetch the attachment", { blink: true });
   }
 }
 
@@ -538,7 +538,7 @@ export function cancelZip() {
 export async function downloadZip(list, name) {
   if (!list.length) return;
   if (list.length === 1) return download(list[0]);
-  if (zipping) { hooks.status("a ZIP file is still being made (Esc cancels it)"); return; }
+  if (zipping) { hooks.status("a ZIP file is still being made (Esc cancels it)", { blink: true }); return; }
   const total = list.reduce((s, a) => s + (a.size || 0), 0);
   if (list.length > ZIP_MAX.files || total > ZIP_MAX.bytes) {
     hooks.notify(`Too much for one ZIP file: ${plural(list.length, "attachment")}, ${sizeStr(total)}. Select at most ${ZIP_MAX.files} attachments and ${Math.round(ZIP_MAX.bytes / 1048576)} MB.`);
@@ -589,6 +589,6 @@ async function openInTab(a) {
     setTimeout(() => URL.revokeObjectURL(u), 60000);
   } catch {
     const u = hooks.originalUrl?.(a);
-    if (u) chrome.tabs.create({ url: u }); else hooks.status("could not fetch the attachment");
+    if (u) chrome.tabs.create({ url: u }); else hooks.status("could not fetch the attachment", { blink: true });
   }
 }

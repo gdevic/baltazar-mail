@@ -52,7 +52,8 @@ const sendsOn = rules => `${rules.length === 1 ? `"${noBidi(rules[0].name)}" sen
   : `${rules.length} of these rules send mail by themselves (${rules.slice(0, 3).map(r => `"${noBidi(r.name)}"`).join(", ")}${rules.length > 3 ? ", ..." : ""}): they forward or reply to the messages they match`}, whenever they come, while Baltazar Mail is open. Switch these rules on?`;
 const SHOWN_MAX = 60;            // names listed on the page of a large selection
 
-// hooks: { menu(x, y, items, onPick), pickFolder(placeholder, onPick(folder)), status(msg),
+// hooks: { menu(x, y, items, onPick), pickFolder(placeholder, onPick(folder)),
+//   status(msg, { blink: what was asked for cannot be done }),
 //   leave() (back to the view Rules was opened from), goTo(row-like { id, folder }) (a message
 //   shown in its folder), date(epoch seconds), trash (the trash bin as markup), folderName(f),
 //   undoable(entry), confirm(text), grammar(anchor, pick(example)) (the language's help, its
@@ -351,7 +352,7 @@ async function switchRules(rules, on) {
   if (!want.length) return;
   const why = r => on ? run.check(r).problems[0]?.text.replace(/^./, c => c.toLowerCase()) : "";
   const stuck = want.filter(why), change = want.filter(r => !why(r));
-  if (!change.length) { hooks.status(stuck.length === 1 ? `${stuck[0].name} cannot be switched on: ${why(stuck[0])}` : `none of these rules can be switched on yet: ${stuck[0].name}: ${why(stuck[0])}`); return; }
+  if (!change.length) { hooks.status(stuck.length === 1 ? `${stuck[0].name} cannot be switched on: ${why(stuck[0])}` : `none of these rules can be switched on yet: ${stuck[0].name}: ${why(stuck[0])}`, { blink: true }); return; }
   const sending = on ? change.filter(r => R.mailsOut(r)) : [];
   if (sending.length && !hooks.confirm(rules.length === 1 ? SEND_ON : sendsOn(sending))) return;
   const entry = await run.switchOn(change.map(r => r.id), on);
@@ -415,7 +416,7 @@ async function act(what) {
   const t = targets(); if (!t.length) return;
   const rules = t.map(x => x.rule), one = t.length === 1 ? rules[0] : null;
   switch (what) {
-    case "rename": if (one) await showRule(false, "name"); else hooks.status("one rule is renamed at a time"); break;
+    case "rename": if (one) await showRule(false, "name"); else hooks.status("one rule is renamed at a time", { blink: true }); break;
     case "toggle": await switchRules(rules, rules.some(r => !r.on)); break;
     case "on": case "off": await switchRules(rules, what === "on"); break;
     case "run": await runNow(t); break;
@@ -433,7 +434,7 @@ async function act(what) {
 async function runNow(t) {
   await flush();
   const rules = t.length === 1 ? [t[0].rule] : t.filter(x => !x.problems.length).map(x => x.rule), out = t.length - rules.length;
-  if (!rules.length) { hooks.status("none of these rules can run yet"); return; }
+  if (!rules.length) { hooks.status("none of these rules can run yet", { blink: true }); return; }
   // a rule that cannot run yet says why before any folder is asked for
   if (rules.every(r => r.when.arrive.length) || (t.length === 1 && t[0].problems.length)) { await runOver(rules, out, null); return; }
   hooks.pickFolder(rules.length === 1 ? "Run it on..." : "Run them on...", f => runOver(rules, out, [{ id: f.id, path: f.name, type: R.typeOf(f) }]));
@@ -445,7 +446,7 @@ async function runOver(rules, out, refs) {
   const left = out ? `\n\n${plural(out, "selected rule")} cannot run yet and ${out === 1 ? "is" : "are"} left out.` : "";
   hooks.status(`rules: looking at ${where}... (Esc stops)`);
   const r = await run.runNow({ ids: rules.map(x => x.id), refs, confirm: said => hooks.confirm(`Run ${who} on ${where} now?\n\n${one ? "It" : "They"} would ${said}.${left}`) });
-  if (r.problem) { hooks.status(r.problem.replace(/^./, c => c.toLowerCase()).replace(/\.$/, "")); return; }
+  if (r.problem) { hooks.status(r.problem.replace(/^./, c => c.toLowerCase()).replace(/\.$/, ""), { blink: true }); return; }
   if (r.stopped) { hooks.status("rules: stopped; nothing was changed"); return; }
   if (r.cancelled) { hooks.status("rules: nothing was changed"); return; }
   const unchecked = r.skipped?.length ? `; ${plural(r.skipped.length, "message")} could not be checked (${r.skipped[0].why})` : "";
@@ -977,7 +978,7 @@ export function onKey(e) {
     case "Enter": case "o": if (!x && !any) return false; e.preventDefault(); showRule(); return true;
     case "x": if (st.cursor >= 0) mark(st.list[st.cursor].rule.id); return true;
     case " ": if (!any) return false; e.preventDefault(); act("toggle"); return true;
-    case "F2": if (!any) return false; e.preventDefault(); if (grouped()) hooks.status("one rule is renamed at a time"); else showRule(false, "name"); return true;
+    case "F2": if (!any) return false; e.preventDefault(); if (grouped()) hooks.status("one rule is renamed at a time", { blink: true }); else showRule(false, "name"); return true;
     case "#": case "Delete": if (!any) return false; e.preventDefault(); act("delete"); return true;
     case "n": { e.preventDefault(); const r = $("ru-new").getBoundingClientRect(); newMenu(r.left, r.bottom); return true; }
   }

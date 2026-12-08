@@ -12,7 +12,7 @@ const $ = id => document.getElementById(id);
 const fmt = a => a?.name ? `${a.name} <${a.email}>` : (a?.email || "");
 const fmtList = l => (l || []).map(fmt).join(", ");
 
-let hooks = null;          // { status, notify, clearNotice, folderByType, settings, saveSetting, onClose, onDiscarded(ids), scheduleSend, draftsChanged(n) (a draft put in Drafts, 1, or taken out, -1, for its count) }
+let hooks = null;          // { status(msg, { blink: what was asked for cannot be done, ms: the request's time }), notify, clearNotice, folderByType, settings, saveSetting, onClose, onDiscarded(ids), scheduleSend, draftsChanged(n) (a draft put in Drafts, 1, or taken out, -1, for its count) }
 // Composer problems share one notice, cleared once the message saves, sends or closes.
 const warn = (text, err) => hooks.notify(text, { key: "compose", err, what: "compose" });
 let saveError = null;      // the error of the last failed draft save, for the notice's report
@@ -100,7 +100,7 @@ function showSuggest(field, items) {
     if (which) {
       await contacts.hide(which);
       const hid = (await contacts.lookup(which))?.hidden;
-      hooks.status(hid ? `${which} is hidden (Contacts › Hidden unhides it)` : `${which} is pinned in Contacts, and a pinned address cannot be hidden`);
+      hooks.status(hid ? `${which} is hidden (Contacts › Hidden unhides it)` : `${which} is pinned in Contacts, and a pinned address cannot be hidden`, { blink: !hid });
       field.input.focus(); field.suggest(true); return;
     }
     const d = e.target.closest("[data-i]"); if (!d) return;
@@ -670,12 +670,12 @@ function insertLink() {
   if (inside && ed.contains(inside)) {
     if (!answer.trim()) { inside.replaceWith(...inside.childNodes); dirty = true; return; }
     const href = linkTarget(answer);
-    if (!href) { hooks.status(`"${answer.trim().slice(0, 60)}" is not a web or mail address`); return; }
+    if (!href) { hooks.status(`"${answer.trim().slice(0, 60)}" is not a web or mail address`, { blink: true }); return; }
     inside.setAttribute("href", href); dirty = true; return;
   }
   if (!answer.trim()) return;
   const href = linkTarget(answer);
-  if (!href) { hooks.status(`"${answer.trim().slice(0, 60)}" is not a web or mail address`); return; }
+  if (!href) { hooks.status(`"${answer.trim().slice(0, 60)}" is not a web or mail address`, { blink: true }); return; }
   exec("createLink", href);
 }
 
@@ -1288,7 +1288,7 @@ async function saveNow(silent = false, { tick = false } = {}) {
     remember(mine, r.message);
     recordFormat(mine.csid, d.html != null);
     if (first && mine.savedId) hooks.draftsChanged(1);
-    if (draft === mine) { hooks.clearNotice("compose"); hooks.status("draft saved", r.ms); }
+    if (draft === mine) { hooks.clearNotice("compose"); hooks.status("draft saved", { ms: r.ms }); }
     return "";
   } catch (e) {
     if (draft !== mine) return "";

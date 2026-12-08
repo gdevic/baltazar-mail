@@ -448,12 +448,18 @@ input.ru-name { display: block; box-sizing: border-box; margin: -3px -5px; paddi
 #status { grid-area: status; display: flex; justify-content: space-between; gap: 16px; padding: 0 10px; font-size: calc(12 * var(--fu)); color: var(--fg2); background: var(--bg2); border-top: 1px solid var(--line); font-family: var(--mono); }
 /* the texts give way to the buttons, and the send countdown keeps the middle of what is left */
 #st-msg, #st-undo { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* said with blink (what was asked for cannot be done), it blinks three times in inverse, as #st-wait does, and
+   then reads as anything else said; the padding gives the inverse room around the words, and the margin keeps
+   them where they were */
+#st-msg { padding: 0 4px; margin: 0 -4px; }
+#st-msg.blink { animation: msg-blink 1s step-end 3; }
+@keyframes msg-blink { from { color: var(--bg2); background: var(--accent); } 50% { color: inherit; background: transparent; } }
 #st-undo { flex: 1; text-align: center; }
 /* what the mail service is waited for, which the status line beside it gives way to: in inverse,
    the bar's background on the accent, after blinking for its first three seconds */
 #st-wait { flex: none; white-space: nowrap; color: var(--bg2); background: var(--accent); padding: 0 4px; animation: wait-blink 1s step-end 3; }
 @keyframes wait-blink { 50% { color: var(--accent); background: transparent; } }
-@media (prefers-reduced-motion: reduce) { #st-wait { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #st-wait, #st-msg.blink { animation: none; } }
 /* the last request's time; a click copies the session's requests */
 /* the quota and the time keep a width of their own, so the Undo and Redo before them stay put as the numbers change */
 #st-quota { flex: none; width: 13ch; text-align: right; white-space: nowrap; color: var(--fg3); }
