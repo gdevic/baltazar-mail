@@ -228,6 +228,22 @@ export function init(h) {
 export function addRecipient(a) { fields.to?.add(a); }
 
 export function isOpen() { return !$("compose").classList.contains("hidden"); }
+// Whether the composer holds the saved message id: the draft it was opened from, or its latest
+// save (each save gives the draft a new message id).
+export function holds(id) { return !!draft && (id === draft.savedId || id === draft.openedFrom); }
+// Saves what was typed in the draft the composer holds, for a delete to take it as it was last
+// written, and answers the id of its latest save. The addresses saved are the chips, as the
+// autosave saves them, so one half typed does not stop the delete. Throws when it cannot be saved.
+export async function saveLatest() {
+  const mine = draft;
+  if (!mine) return null;
+  await saved();
+  if (draft === mine && dirty && hasContent()) {
+    const why = await saveNow(true, { tick: true });
+    if (why) throw new Error(`What was typed in the draft could not be saved first (${why}).`);
+  }
+  return mine.savedId;
+}
 // Changes not yet in Drafts, which closing the tab would lose.
 export function hasUnsaved() { return isOpen() && (dirty || !!saving) && hasContent(); }
 

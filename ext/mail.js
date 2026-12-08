@@ -2461,9 +2461,21 @@ async function setFlagRows(given, flag, value) {
     } };
 }
 
+// The draft the composer holds moves as it was last written, so that undo brings back what was
+// typed: it is saved first, and its row takes the id of that save (each save gives a draft a new
+// id), for the move, the list and undo to follow. Throws, moving nothing, when it cannot be saved.
+async function toLatestDraft(rows) {
+  const m = rows.find(x => compose.holds(x.id)); if (!m) return;
+  const id = await compose.saveLatest();
+  if (!id || id === m.id) return;
+  if (state.marked.delete(m.id)) state.marked.add(id);
+  m.id = id;
+}
+
 // To a folder. Null when every message is in it already.
 async function moveRows(given, dest) {
   const rows = current(given);
+  await toLatestDraft(rows);
   const fallback = state.view.kind === "folder" ? state.view.folderId : null;
   const origins = rows.map(m => ({ id: m.id, from: m.folder?.id ?? fallback, unread: !m.flags?.read }));
   const moving = origins.filter(o => o.from !== dest.id);
@@ -2473,6 +2485,9 @@ async function moveRows(given, dest) {
   const from = Object.fromEntries(moving.filter(o => o.from != null).map(o => [o.id, o.from]));
   const r = await api.move(moving.map(o => o.id), dest.id, { from });
   const okSet = new Set(r.ok), done = moving.filter(o => okSet.has(o.id)), moved = rows.filter(m => okSet.has(m.id));
+  // A draft the composer holds is no longer being written once it is moved (deleted to Trash): the
+  // composer closes with nothing left to save, so no later save brings it back to Drafts.
+  if (r.ok.some(id => compose.holds(id))) compose.close(false);
   // the history's words come from the rows as they were: whether a message was the user's own
   // (Sent, Drafts) decides whom it names
   const said = moved.map(m => ({ ...m }));

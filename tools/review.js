@@ -2482,6 +2482,46 @@ scenario("a discarded draft leaves the Drafts list", async ({ page, calls }, exp
   expect(del === 1 && !rows.includes("Subject 3-1"), "the draft is deleted and gone from the list: " + JSON.stringify({ del, rows: rows.slice(0, 3) }));
 });
 
+// The draft being written, deleted from its row's menu, leaves the composer, and what was typed
+// goes to Trash with it: it is saved first, and the move and its undo take that save. One opened
+// and left unchanged is moved as it is, with no save; another draft deleted meanwhile leaves the
+// composer as it is; and one that cannot be saved first is not deleted.
+scenario("a draft deleted while the composer holds it is saved first and closes the composer", async ({ page, calls, mock }, expect) => {
+  await folder(page, "Draft");
+  const edit = async subject => { await page.locator("#rows .row", { hasText: subject }).first().click(); await page.waitForSelector("#compose:not(.hidden)", { timeout: 15000 }); };
+  const del = async subject => { await page.locator("#rows .row", { hasText: subject }).first().click({ button: "right" }); await page.waitForTimeout(150); await page.locator("#ctx > *", { hasText: /^Delete/ }).click(); };
+  // the mock lists a moved message again, so moves are read from the calls
+  const moves = id => calls.filter(c => c.name === "messages.move" && JSON.stringify(c.envelope).includes(id)).length;
+  const open = () => page.locator("#compose").isVisible();
+  await edit("Subject 3-1");
+  await del("Subject 3-2"); await page.waitForTimeout(1000);
+  const other = { open: await open(), moved: moves("MSG3_2") };
+  let s0 = saves(calls).length;
+  await del("Subject 3-1"); await page.waitForTimeout(1000);
+  const unchanged = { open: await open(), saved: saves(calls).length - s0, moved: moves("MSG3_1") };
+  await edit("Subject 3-3");
+  await page.locator("#c-subject").fill("Subject 3-3 changed");
+  mock.failSaves = 20;
+  await del("Subject 3-3");
+  await page.waitForFunction(() => /saved first/.test(document.getElementById("notice-text").textContent), null, { timeout: 20000 }).catch(() => {});
+  const failed = { open: await open(), subject: await page.inputValue("#c-subject"), moved: moves("MSG3_3") + moves("MSGDRAFT_99"), said: await notice(page) };
+  mock.failSaves = 0;
+  s0 = saves(calls).length;
+  await del("Subject 3-3"); await page.waitForTimeout(1500);
+  const at = calls.findIndex(c => c.name === "messages.move" && JSON.stringify(c.envelope).includes("MSGDRAFT_99"));
+  const save = saves(calls).slice(s0)[0], saveAt = calls.indexOf(save);
+  const changed = { open: await open(), saves: saves(calls).length - s0, subject: msgOf(save)?.message?.headers?.subject, first: saveAt >= 0 && saveAt < at, moved: moves("MSGDRAFT_99"), old: moves("MSG3_3") };
+  await page.locator("#list").focus(); await page.keyboard.press("z"); await page.waitForTimeout(1000);
+  const undone = moves("MSGDRAFT_99") - changed.moved;
+  expect(other.open && other.moved === 1, "another draft deleted leaves the composer open: " + JSON.stringify(other));
+  expect(!unchanged.open && !unchanged.saved && unchanged.moved === 1, "a draft left unchanged is moved as it is, with no save, and the composer closes: " + JSON.stringify(unchanged));
+  expect(failed.open && failed.subject === "Subject 3-3 changed" && !failed.moved && /^Could not delete the messages\. What was typed in the draft could not be saved first/.test(failed.said),
+    "a draft that cannot be saved first is not deleted, and stays in the composer: " + JSON.stringify(failed));
+  expect(!changed.open && changed.saves === 1 && changed.subject === "Subject 3-3 changed" && changed.first && changed.moved === 1 && !changed.old,
+    "what was typed is saved, and that save is what moves to Trash: " + JSON.stringify(changed));
+  expect(undone === 1, "undo moves that save back: " + JSON.stringify({ undone }));
+}, { allow: /save failed|ES-5000|status of 500/ });
+
 scenario("opening a message that no longer exists drops its row quietly", async ({ page, goneElsewhere }, expect) => {
   await page.waitForFunction(() => /^Contacts:/.test(document.getElementById("st-msg").textContent), null, { timeout: 15000 }).catch(() => {});   // its status would cover ours
   goneElsewhere.add("MSG1_2");     // removed elsewhere after the list loaded
