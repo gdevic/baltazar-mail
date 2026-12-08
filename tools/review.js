@@ -2695,6 +2695,30 @@ scenario("a typed address is never replaced by a suggestion that only contains i
     "Enter keeps the typed address or its exact contact, and completes a partial one: " + JSON.stringify(chips));
 });
 
+scenario("pinned contacts head each group of suggestions, but not the list of an empty field", async ({ page }, expect) => {
+  await page.waitForFunction(() => /^Contacts:/.test(document.getElementById("st-msg").textContent), null, { timeout: 15000 }).catch(() => {});   // the build has finished
+  const r = await page.evaluate(async when => {
+    const c = await import("./contacts.js");
+    const me = [{ name: "Me", email: "me@yahoo.com" }];
+    await c.learn([{ headers: { date: String(when), from: [{ name: "Seth Old", email: "seth@old.example" }], to: me } },
+      { headers: { date: String(when), from: [{ name: "Mom", email: "jones@old.example" }], to: me } }]);
+    await c.noteSent([{ name: "Sam New", email: "sam@new.example" }]);
+    await c.pinMany(["seth@old.example", "jones@old.example"]);
+    return { typed: (await c.suggest("s", 1000)).map(a => ({ email: a.email, completes: c.completes("s", a) })), empty: (await c.suggest("", 1000)).map(a => a.email) };
+  }, Math.floor(Date.now() / 1000) - 300 * 86400);
+  const contains = r.typed.findIndex(a => !a.completes), at = e => r.typed.findIndex(a => a.email === e);
+  expect(r.typed[0]?.email === "seth@old.example" && at("sam@new.example") > 0 && contains > 0 && at("jones@old.example") === contains && r.typed.slice(contains).every(a => !a.completes),
+    "a pinned completion comes first, a pinned address that only contains the text first after all completions: " + JSON.stringify(r.typed.map(a => a.email)));
+  expect(r.empty.indexOf("sam@new.example") >= 0 && r.empty.indexOf("sam@new.example") < r.empty.indexOf("seth@old.example"),
+    "with nothing typed the latest mail comes first, pinned or not: " + JSON.stringify(r.empty));
+  await page.locator("#list").focus(); await page.keyboard.press("c"); await page.waitForSelector("#compose:not(.hidden)");
+  await page.locator("#c-to input").type("s");
+  await page.waitForSelector("#c-suggest:not(.hidden)", { timeout: 5000 }).catch(() => {});
+  await page.keyboard.press("Enter");
+  const chips = await page.$$eval("#c-to .chip", els => els.map(e => e.title));
+  expect(JSON.stringify(chips) === JSON.stringify(["Seth Old <seth@old.example>"]), "Enter takes the pinned completion: " + JSON.stringify(chips));
+});
+
 // a new message without a signature, holding only a pasted picture
 scenario("a message holding only a picture is saved when it is closed", async ({ page, calls }, expect) => {
   await page.locator("#list").focus(); await page.keyboard.press("c"); await page.waitForSelector("#compose:not(.hidden)");

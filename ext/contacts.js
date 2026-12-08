@@ -670,7 +670,9 @@ export function completes(query, a) {
 }
 
 // The addresses that match what was typed: the address itself first, then its completions, then
-// those that only contain it, each group by how recently and how often it was written.
+// those that only contain it, the pinned ones first in each group and then by how recently the
+// user wrote to or heard from each. With nothing typed, everyone by the latest mail either way, so
+// a click in an empty field offers the people the user was last in touch with.
 export async function suggest(query, limit = 8, exclude = new Set()) {
   await loadAll();
   const q = (query || "").trim().toLowerCase();
@@ -681,7 +683,8 @@ export async function suggest(query, limit = 8, exclude = new Set()) {
     const rank = !q || e.email === q ? 0 : completes(q, e) ? 1 : e.email.includes(q) ? 2 : -1;
     if (rank >= 0) rows.push({ e, rank });
   }
-  rows.sort((a, b) => a.rank - b.rank || (q ? score(b.e, now) - score(a.e, now) : b.e.last - a.e.last) || (b.e.lastSent || 0) - (a.e.lastSent || 0));
+  const order = q ? (x, y) => ((y.pinned ? 1 : 0) - (x.pinned ? 1 : 0)) || (score(y, now) - score(x, now)) : (x, y) => y.last - x.last;
+  rows.sort((a, b) => (a.rank - b.rank) || order(a.e, b.e) || ((b.e.lastSent || 0) - (a.e.lastSent || 0)));
   return rows.slice(0, limit).map(({ e }) => ({ name: e.name, email: e.email }));
 }
 

@@ -84,7 +84,7 @@ Right-click Contacts to export them to a text file you can edit, or to import on
 
 ## Address suggestions
 
-While writing, and in the search box: the address typed first, then the ones that complete what was typed, then those that merely contain it, each ranked by how recently you wrote to or heard from the person. While writing, Enter, Tab or a comma takes the first suggestion only when it completes what was typed; once a whole address is typed, they keep that address, and Ctrl+Enter always sends what was typed.
+While writing, and in the search box: the address typed first, then the ones that complete what was typed, then those that merely contain it, each with pinned contacts on top and otherwise ranked by how recently you wrote to or heard from the person. A click in an empty To, Cc or Bcc field lists the people you most recently exchanged mail with. While writing, Enter, Tab or a comma takes the first suggestion only when it completes what was typed; once a whole address is typed, they keep that address, and Ctrl+Enter always sends what was typed.
 
 A name typed in the search box offers the people it could mean: picking one shows all mail with them, or completes the address after `from:` or `to:`, while Enter alone still searches for what was typed.
 
