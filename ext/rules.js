@@ -584,7 +584,10 @@ export function normalize(raw, given = {}) {
 }
 
 // ---------- matching ----------
-const fold = s => noBidi(s).normalize("NFC").toLowerCase();
+// Text is compared folded: in any case, and with the letters Unicode keeps for other styles
+// (mathematical bold or italic, fullwidth, circled, ligatures) read as the plain ones (NFKC), since
+// spam dresses words up in them to pass filters. A regular expression reads the text as it is.
+const fold = s => noBidi(s).normalize("NFKC").toLowerCase();
 const patterns = new Map();
 function pattern(source, flags) {
   const key = flags + "/" + source;
@@ -597,7 +600,18 @@ function pattern(source, flags) {
   return patterns.get(key);
 }
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-const globRe = g => pattern("^" + globUnits(g).map(u => u.wild ? ".*" : escapeRe(u.c)).join("") + "$", "is");
+// A wildcard pattern, folded as the text it is tested on: each run of characters between the
+// wildcards as one, so that a letter and an accent written apart compose as they do in the text.
+function globRe(g) {
+  const parts = [];
+  let run = "";
+  for (const u of globUnits(g)) {
+    if (!u.wild) run += u.c;
+    else { parts.push(escapeRe(fold(run)), ".*"); run = ""; }
+  }
+  parts.push(escapeRe(fold(run)));
+  return pattern("^" + parts.join("") + "$", "is");
+}
 // Whether a value (a string) passes a text condition's operator, before its not.
 const TEXT_MAX = 200 * 1024;
 function textTest(c, s) {
@@ -608,7 +622,7 @@ function textTest(c, s) {
     case "is": return t.trim() === fold(c.v).trim();
     case "starts": return t.startsWith(fold(c.v));
     case "ends": return t.trimEnd().endsWith(fold(c.v));
-    case "wild": return !!globRe(c.v)?.test(noBidi(s));
+    case "wild": return !!globRe(c.v)?.test(t);
     case "re": return !!pattern(c.v.p, c.v.i ? "i" : "")?.test(noBidi(s));
     case "in": return c.v.some(x => t.includes(fold(x)));
     case "exists": return !!t.trim();

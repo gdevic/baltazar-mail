@@ -254,6 +254,19 @@ await verdict("a pattern on name and address", rule("from:/^GitHub <noreply@/"),
 await verdict("a wildcard", rule('subject:"[CI] *" from:*noreply*'), row(), true, []);
 await verdict("a list with an address, a domain and a word", rule("from:{a@b.com @github.com} to:{nobody me}"), row(), true, []);
 await verdict("case and accents of the same letters", rule("subject:BUILD from:github"), row(), true, []);
+{
+  // letters in the styles Unicode keeps apart, as spam writes words to pass filters: mathematical
+  // sans-serif bold, and fullwidth
+  const styled = (s, upper, lower) => s.replace(/[A-Za-z]/g, c => String.fromCodePoint((c <= "Z" ? upper - 65 : lower - 97) + c.charCodeAt(0)));
+  const bold = s => styled(s, 0x1D5D4, 0x1D5EE), wide = s => styled(s, 0xFF21, 0xFF41);
+  const spam = row({ headers: { ...row().headers, subject: `Sorry, We Have To ${bold("Suspend")} Your Account`, from: [{ name: `${bold("P")}aym${bold("e")}nt_Declin${bold("e")}d`, email: "alert-205-71059@ubysc.vkv" }] } });
+  await verdict("styled letters read as the plain ones", rule("from:Payment_ from:=payment_declined subject:suspend from:{nobody declined}"), spam, true, []);
+  await verdict("in a wildcard too", rule("from:Paym*Declin* subject:*SUSPEND*account"), spam, true, []);
+  await verdict("a regular expression reads the text as it is", rule("from:/^Payment/i"), spam, false, []);
+  await verdict("fullwidth letters", rule("subject:paypal"), row({ headers: { ...row().headers, subject: `${wide("PayPal")} receipt` } }), true, []);
+  await verdict("a letter of another alphabet stays itself", rule("subject:payment"), row({ headers: { ...row().headers, subject: `Paym${String.fromCodePoint(0x435)}nt` } }), false, []);
+  await verdict("a wildcard's accent written apart", rule(`subject:C${String.fromCodePoint(0x30C)}est*mo`), row({ headers: { ...row().headers, subject: `${String.fromCodePoint(0x10C)}estitamo` } }), true, []);
+}
 await verdict("a folder not resolved", R.normalize({ if: "folder:inbox", then: [{ do: "archive" }] }).rule, row(), false, []);
 await verdict("a folder", rule("folder:inbox"), row(), true, []);
 await verdict("another folder", rule('folder:"Projects/FPGA"'), row(), false, []);
