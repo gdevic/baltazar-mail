@@ -32,7 +32,7 @@ In **Simple**, each condition is a row of three choices: the field, the operator
 
 In **Advanced**, the conditions are written as text. Terms side by side are all needed, `or` gives a choice, `-` or `not` before a term negates it, and parentheses group to any depth: `(from:boss or to:boss) -is:read`. Conditions with groups show in Simple as an outline, and are changed in Advanced.
 
-Text is compared in any case, except by a regular expression written without `i`.
+Text is compared in any case, and styled letters (the bold, italic, fullwidth or circled ones spam uses to slip past filters) read as the plain ones. A regular expression reads the text as it is, in any case only when written with `i`.
 
 ### Fields
 
