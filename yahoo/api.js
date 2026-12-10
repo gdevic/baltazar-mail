@@ -34,6 +34,10 @@ export const PROVIDER = {
   filters: () => "https://mail.yahoo.com/c/n/settings/8",
   settings: () => "https://mail.yahoo.com/c/n/settings/9", settingsTab: "Security and privacy",
 };
+// The folder types a message cannot be moved into, by dragging it there or with the move picker:
+// Drafts, which holds only mail to open and send. Sent is a folder like any other, as in Yahoo's
+// own client, so a message filed elsewhere can go back.
+export const NO_MOVE_INTO = ["DRAFT"];
 // Where the reader and the print page may load message images from: Yahoo's image proxy.
 export const IMAGE_SRC = "https://*.yusercontent.com";
 // The address a picture in a message comes from, as its sender wrote it, so that the client can

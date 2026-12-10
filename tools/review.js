@@ -2142,6 +2142,20 @@ scenario("the undo of a move from a search sends each message back to its own fo
   expect(marked === 2 && back.length === 2 && to("MSG1_1").join() === "1" && to("MSG31_1").join() === "31", "each message moves back to the folder it came from: " + JSON.stringify({ marked, back }));
 });
 
+// Yahoo's Sent is a folder like any other, so a message filed elsewhere can go back; Drafts holds
+// only mail to open and send.
+scenario("Sent takes a dragged message and is offered by the move picker, Drafts neither", async ({ page, calls }, expect) => {
+  const moves = () => calls.filter(c => c.name === "messages.move").flatMap(c => c.envelope.requests.map(r => r.payload.message.folder.id));
+  await page.locator("#rows .row").nth(0).dragTo(folderRow(page, "Draft")); await page.waitForTimeout(400);
+  const toDrafts = moves().length;
+  await page.locator("#rows .row").nth(0).dragTo(folderRow(page, "Sent")); await page.waitForTimeout(600);
+  const toSent = moves();
+  await page.locator("#list").focus(); await page.keyboard.press("v"); await page.waitForSelector("#movebox:not(.hidden)");
+  const targets = await page.locator("#move-list div").allTextContents(); await page.keyboard.press("Escape");
+  expect(toDrafts === 0 && toSent.join() === "2", "a drop on Drafts moves nothing, and one on Sent moves the message there: " + JSON.stringify({ toDrafts, toSent }));
+  expect(targets.includes("Sent") && !targets.includes("Draft"), "the move picker offers Sent and not Drafts: " + JSON.stringify(targets));
+});
+
 scenario("the undo history greys out a move a later move of the same message replaced, naming that one", async ({ page, calls }, expect) => {
   // in a search the moved message stays listed, so it can be moved again
   await page.locator("#search").click(); await page.keyboard.type("Subject"); await page.keyboard.press("Shift+Enter"); await page.waitForTimeout(800);

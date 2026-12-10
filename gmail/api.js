@@ -43,6 +43,9 @@ export const PROVIDER = {
   filters: gmailSettings("filters"),
   settings: gmailSettings("accounts"), settingsTab: "Accounts and Import",
 };
+// The folder types a message cannot be moved into, by dragging it there or with the move picker:
+// Gmail itself puts the Drafts and Sent labels on mail, and refuses either one by hand.
+export const NO_MOVE_INTO = ["DRAFT", "SENT"];
 // Gmail's API returns the sender's own HTML, so remote images load straight from their hosts.
 export const IMAGE_SRC = "https:";
 // The address a picture in a message comes from, as its sender wrote it (see ext/pixels.js): with

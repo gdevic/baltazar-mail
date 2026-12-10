@@ -216,6 +216,9 @@ $("st-lat").onclick = async () => {
   catch { status("could not copy to the clipboard", { blink: true }); }
 };
 const folderType = f => f ? (SYSTEM_ORDER.find(t => f.types?.includes(t)) || null) : null;
+// Whether messages can be moved into a folder, by dragging them there or with the move picker: the
+// edition names the folder types that take none (api.NO_MOVE_INTO).
+const takesMove = f => !api.NO_MOVE_INTO.some(t => f.types?.includes(t));
 // System folders of the primary account (the one holding the mailbox's own Inbox, folder 1 at
 // Yahoo); linked accounts bring an Inbox, Sent and so on of their own.
 const ofPrimary = f => { const acct = state.byId.get("1")?.acctId; return acct == null || f.acctId == null || f.acctId === acct; };
@@ -445,7 +448,7 @@ function renderFolders() {
     el.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); showFolderMenu(f, e.clientX, e.clientY); };
     // a double click opens or closes a folder's subfolders (the first click has opened the folder)
     el.ondblclick = e => { if (twisty && !e.target.closest(".tw")) toggleExpand(f.name); };
-    const droppable = !["DRAFT", "SENT"].includes(folderType(f));
+    const droppable = takesMove(f);
     el.ondragover = e => { if (droppable && e.dataTransfer.types.includes(DRAG_TYPE)) { e.preventDefault(); el.classList.add("drop"); } };
     el.ondragleave = () => el.classList.remove("drop");
     el.ondrop = e => {
@@ -2876,7 +2879,7 @@ function renderMoveList() {
     moveTargets = state.folders.filter(f => !isHidden(f)).filter(f => !filter || folderName(f).toLowerCase().includes(filter)).sort(byName);
   } else {
     const cur = state.view.kind === "folder" ? state.view.folderId : null;
-    moveTargets = state.folders.filter(f => !isHidden(f) && f.id !== cur && !f.types.includes("DRAFT"))
+    moveTargets = state.folders.filter(f => !isHidden(f) && f.id !== cur && takesMove(f))
       .filter(f => !filter || folderName(f).toLowerCase().includes(filter)).sort(byName);
   }
   moveKb = 0;
