@@ -24,7 +24,7 @@ Yahoo Mail, in the edition called Baltazar Mail, and Gmail, in Baltazar Mail for
 
 ### Where do I get it?
 
-The Yahoo edition is in the [Chrome Web Store](https://chromewebstore.google.com/detail/baltazar-mail/kkphbfhheikioedcgnjmeldabekdcnib) and in [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/baltazar-mail/fmfafokapbejponlbknighiecagfcnai). The Gmail edition, and either edition for other Chromium browsers, installs from a ZIP on the [latest release](https://github.com/gdevic/baltazar-mail/releases/latest) page. See [Installing and updating](install.md).
+Both editions are in the Chrome Web Store and in Microsoft Edge Add-ons: Baltazar Mail, for Yahoo ([Chrome Web Store](https://chromewebstore.google.com/detail/baltazar-mail/kkphbfhheikioedcgnjmeldabekdcnib), [Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/baltazar-mail/fmfafokapbejponlbknighiecagfcnai)), and Baltazar Mail for Gmail ([Chrome Web Store](https://chromewebstore.google.com/detail/baltazar-mail-for-gmail/bffamcbmkagdgmjnfjlpmnahpagehana), [Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/baltazar-mail-for-gmail/ipbakmoadhbaoocbgbalhgkohiigbpng)). Other Chromium browsers install either edition from a ZIP on the [latest release](https://github.com/gdevic/baltazar-mail/releases/latest) page. See [Installing and updating](install.md).
 
 ### How do I update a copy installed from a ZIP?
 
@@ -38,7 +38,7 @@ Not when you unzip the new release over the same folder, or when a store updates
 
 ### Why do I have to make a Google client of my own?
 
-Google lets an app reach Gmail only through a client registered with Google, and Baltazar Mail has no server or shared client. Making your own is free, and the sign-in page walks you through it. See [Why a client of your own](gmail-sign-in.md#why-a-client-of-your-own).
+Google lets an app reach Gmail only through a client registered with Google, and Baltazar Mail has no server or shared client, so a copy from a store asks for one too. Making your own is free, and the sign-in page walks you through it. See [Why a client of your own](gmail-sign-in.md#why-a-client-of-your-own).
 
 ### Can I sign in with more than one Google account?
 

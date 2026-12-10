@@ -12,7 +12,7 @@ Google lets an app reach a mailbox only through an OAuth client registered with 
 
 Click **Copy** next to the redirect address, then **Open Google's page**: Google's Personal mode page opens in a new tab. Check that the picture at its top right is the Google account whose mail you want to read; with several accounts in the browser, switch to it there first. Choose **Web application**. The form has two **Add URI** buttons: click the one under **Authorized redirect URIs** and paste the address there; the other, under **Authorized JavaScript origins**, refuses it with "Invalid Origin", so leave that section empty. Accept the terms and click **Continue**. Google then shows the new client: copy its **Client ID** (the client secret is not needed), come back to this tab and click **I have the Client ID**.
 
-The redirect address is the same for every copy installed from a release ZIP or built from the repository, `https://enejfhgeailmbkfpdgfdlajlfhnnbafd.chromiumapp.org/`; a copy from a browser store shows its own.
+Each kind of copy has its own redirect address, the same on every computer: `https://bffamcbmkagdgmjnfjlpmnahpagehana.chromiumapp.org/` for a copy from the Chrome Web Store, `https://ipbakmoadhbaoocbgbalhgkohiigbpng.chromiumapp.org/` for one from Microsoft Edge Add-ons, and `https://enejfhgeailmbkfpdgfdlajlfhnnbafd.chromiumapp.org/` for one installed from a release ZIP or built from the repository.
 
 ## 2. Paste the Client ID
 

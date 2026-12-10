@@ -1,8 +1,10 @@
 # Baltazar Mail
 
 [![Release](https://img.shields.io/github/v/release/gdevic/baltazar-mail)](https://github.com/gdevic/baltazar-mail/releases)
-[![Chrome Web Store](https://img.shields.io/chrome-web-store/v/kkphbfhheikioedcgnjmeldabekdcnib?label=Chrome%20Web%20Store)](https://chromewebstore.google.com/detail/baltazar-mail/kkphbfhheikioedcgnjmeldabekdcnib)
-[![Edge Add-ons](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmicrosoftedge.microsoft.com%2Faddons%2Fgetproductdetailsbycrxid%2Ffmfafokapbejponlbknighiecagfcnai&query=%24.version&prefix=v&label=Edge%20Add-ons&color=ea7233)](https://microsoftedge.microsoft.com/addons/detail/baltazar-mail/fmfafokapbejponlbknighiecagfcnai)
+[![Yahoo: Chrome Web Store](https://img.shields.io/chrome-web-store/v/kkphbfhheikioedcgnjmeldabekdcnib?label=Yahoo%3A%20Chrome%20Web%20Store)](https://chromewebstore.google.com/detail/baltazar-mail/kkphbfhheikioedcgnjmeldabekdcnib)
+[![Yahoo: Edge Add-ons](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmicrosoftedge.microsoft.com%2Faddons%2Fgetproductdetailsbycrxid%2Ffmfafokapbejponlbknighiecagfcnai&query=%24.version&prefix=v&label=Yahoo%3A%20Edge%20Add-ons&color=ea7233)](https://microsoftedge.microsoft.com/addons/detail/baltazar-mail/fmfafokapbejponlbknighiecagfcnai)
+[![Gmail: Chrome Web Store](https://img.shields.io/chrome-web-store/v/bffamcbmkagdgmjnfjlpmnahpagehana?label=Gmail%3A%20Chrome%20Web%20Store)](https://chromewebstore.google.com/detail/baltazar-mail-for-gmail/bffamcbmkagdgmjnfjlpmnahpagehana)
+[![Gmail: Edge Add-ons](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmicrosoftedge.microsoft.com%2Faddons%2Fgetproductdetailsbycrxid%2Fipbakmoadhbaoocbgbalhgkohiigbpng&query=%24.version&prefix=v&label=Gmail%3A%20Edge%20Add-ons&color=ea7233)](https://microsoftedge.microsoft.com/addons/detail/baltazar-mail-for-gmail/ipbakmoadhbaoocbgbalhgkohiigbpng)
 [![Tests](https://github.com/gdevic/baltazar-mail/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/gdevic/baltazar-mail/actions/workflows/tests.yml)
 [![CodeQL](https://github.com/gdevic/baltazar-mail/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/gdevic/baltazar-mail/actions/workflows/codeql.yml)
 [![Docs](https://github.com/gdevic/baltazar-mail/actions/workflows/docs.yml/badge.svg)](https://gdevic.github.io/baltazar-mail/)
@@ -52,14 +54,17 @@ All names, addresses and messages in these screenshots are invented.
 
 ## Install
 
-**Yahoo, from a store:** install Baltazar Mail from the [Chrome Web Store](https://chromewebstore.google.com/detail/baltazar-mail/kkphbfhheikioedcgnjmeldabekdcnib) or from [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/baltazar-mail/fmfafokapbejponlbknighiecagfcnai). Be signed in to mail.yahoo.com in the same browser profile, then click the Baltazar Mail toolbar button.
+**From a store**, which keeps it up to date:
 
-**Gmail, or any Chromium browser (version 147 or later), from a ZIP:**
+- **Baltazar Mail**, for Yahoo, from the [Chrome Web Store](https://chromewebstore.google.com/detail/baltazar-mail/kkphbfhheikioedcgnjmeldabekdcnib) or [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/baltazar-mail/fmfafokapbejponlbknighiecagfcnai). Be signed in to mail.yahoo.com in the same browser profile, then click the Baltazar Mail toolbar button.
+- **Baltazar Mail for Gmail**, from the [Chrome Web Store](https://chromewebstore.google.com/detail/baltazar-mail-for-gmail/bffamcbmkagdgmjnfjlpmnahpagehana) or [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/baltazar-mail-for-gmail/ipbakmoadhbaoocbgbalhgkohiigbpng). The extension opens its tab and guides you through the sign-in ([each step, with pictures](docs/gmail-sign-in.md)).
 
-1. Download `baltazar-mail-gmail-<version>.zip` or `baltazar-mail-yahoo-<version>.zip` from the [latest release](https://github.com/gdevic/baltazar-mail/releases/latest) and unzip it into a folder you will keep.
+**Any Chromium browser (version 147 or later), from a ZIP:**
+
+1. Download `baltazar-mail-yahoo-<version>.zip` or `baltazar-mail-gmail-<version>.zip` from the [latest release](https://github.com/gdevic/baltazar-mail/releases/latest) and unzip it into a folder you will keep.
 2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
-3. Click **Load unpacked** and select the `baltazar-mail-gmail` or `baltazar-mail-yahoo` folder.
-4. Gmail: the extension opens its tab and guides you through the sign-in ([each step, with pictures](docs/gmail-sign-in.md)). Yahoo: be signed in to mail.yahoo.com, then click the toolbar button.
+3. Click **Load unpacked** and select the `baltazar-mail-yahoo` or `baltazar-mail-gmail` folder.
+4. Go on as with a store copy, above.
 
 To update a ZIP copy, unzip the new release over the same folder and click **Reload** on the extensions page. [docs/install.md](docs/install.md) has the details.
 
