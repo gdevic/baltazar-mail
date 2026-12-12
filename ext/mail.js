@@ -1633,10 +1633,48 @@ function showBody(images = bodyImages) {
   bodyImages = images;
   const look = !darkApp() ? "light" : settings.readerOriginal ? "dim" : "dark";
   setFrame(bodyDoc(look === "dark" ? darkenHtml(currentBody.html) : currentBody.html, images, look), look === "dark" ? DARK.bg : "#fff");
-  if (images) watchProxyImages($("r-body"), currentBody);
+  if (images) watchImages($("r-body"), currentBody);
 }
 
-// DIAGNOSTIC, temporary: remove it, with fetchedAt and fromMemory in readBody, once it has answered.
+// The pictures of the open message that could not load (gone at the sender, refused, or a part of
+// the message that could not be had), each handed to noteFailedProxy (the diagnostic below) and
+// then to mendImage. The frame's load event waits for every picture, so those of the message as
+// first shown have failed before it, and a listener added then hears only those that fail later;
+// the others are found when it fires, as the pictures that finished loading with no width. One
+// still loading is left alone, and an SVG with no size of its own has a width all the same.
+// Only while the message's pictures are on: with them off the reader hides every picture, which
+// the frame's policy refuses.
+function watchImages(frame, body) {
+  const failed = img => { noteFailedProxy(img, body); mendImage(img); };
+  frame.addEventListener("load", () => {
+    const doc = frame.contentDocument;
+    if (!doc) return;
+    for (const img of [...doc.images]) if (img.complete && !img.naturalWidth && (img.currentSrc || img.getAttribute("src"))) failed(img);
+    doc.addEventListener("error", e => { if (e.target?.localName === "img") failed(e.target); }, true);
+  }, { once: true });
+}
+
+// A picture that could not load shows in its place what its sender wrote for that case, its alt
+// text, as plain text: many mail programs show that text where they hold pictures back, so senders
+// write it to be read and style it on the picture itself (its font, size and colour). The text
+// keeps that style, all but the picture's box, so it wraps in its column as words do rather than
+// being cut to the picture's size. A picture with no alt text is hidden in its space, so the layout
+// stays as written; either way no broken-image icon shows. Only the frame changes: the message's
+// HTML keeps the picture, so a reply or forward carries it, and a redraw tries it again.
+const IMAGE_BOX = ["width", "height", "min-width", "min-height", "max-width", "max-height", "aspect-ratio"];
+function mendImage(img) {
+  const alt = (img.getAttribute("alt") || "").trim();
+  if (!alt) { img.style.visibility = "hidden"; return; }
+  const text = img.ownerDocument.createElement("span");
+  text.textContent = alt;
+  const style = img.getAttribute("style");
+  if (style) text.setAttribute("style", style);
+  for (const p of IMAGE_BOX) text.style.removeProperty(p);
+  img.replaceWith(text);
+}
+
+// DIAGNOSTIC, temporary: remove it, with its call in watchImages and fetchedAt and fromMemory in
+// readBody, once it has answered.
 // The question: do the links of Yahoo's image proxy expire? Yahoo serves every remote picture in a
 // message through links it signs (<host>.yusercontent.com/mail?url=...&t=...&sig=...), given with
 // the body. The reader keeps opened bodies for the tab's life (readBody), so a message opened again
@@ -1652,22 +1690,18 @@ function showBody(images = bodyImages) {
 // and whether the browser is online. Failures only in bodies kept for long, with old links, while
 // online, mean the links expire; failures in fresh bodies as well are pictures gone at the sender.
 // Filter the mail tab's console on "[kept bodies]" to see them.
-// It watches only while the message's pictures are on: with them off, the frame's policy blocks
-// every picture, which fails the same way. Pictures set by CSS fail without an event and are not
-// seen; nor are links in the Gmail edition, whose pictures come from their senders directly
-// (api.imageOrigin gives every address back as it is there).
-function watchProxyImages(frame, body) {
-  frame.addEventListener("load", () => frame.contentDocument?.addEventListener("error", e => {
-    if (e.target?.tagName !== "IMG") return;
-    const src = e.target.currentSrc || e.target.src;
-    if (api.imageOrigin(src) === src) return;
-    let t = null; try { t = new URL(src).searchParams.get("t"); } catch { /* no address */ }
-    const now = Date.now(), minutes = ms => Math.round(ms / 60000);
-    console.info("[kept bodies] a picture through the image proxy failed to load", {
-      message: body?.message?.id, fromMemory: !!body?.fromMemory, fetchedMinutesAgo: body?.fetchedAt ? minutes(now - body.fetchedAt) : null,
-      linkMinutesOld: Number(t) > 1e9 ? minutes(now - Number(t) * 1000) : null, t, online: navigator.onLine,
-    });
-  }, true), { once: true });
+// It sees the pictures watchImages finds, so only while the message's pictures are on. Pictures
+// set by CSS fail without being seen, and the Gmail edition logs none, since its pictures come
+// from their senders directly (api.imageOrigin gives every address back as it is there).
+function noteFailedProxy(img, body) {
+  const src = img.currentSrc || img.getAttribute("src") || "";
+  if (api.imageOrigin(src) === src) return;
+  let t = null; try { t = new URL(src).searchParams.get("t"); } catch { /* no address */ }
+  const now = Date.now(), minutes = ms => Math.round(ms / 60000);
+  console.info("[kept bodies] a picture through the image proxy failed to load", {
+    message: body?.message?.id, fromMemory: !!body?.fromMemory, fetchedMinutesAgo: body?.fetchedAt ? minutes(now - body.fetchedAt) : null,
+    linkMinutesOld: Number(t) > 1e9 ? minutes(now - Number(t) * 1000) : null, t, online: navigator.onLine,
+  });
 }
 function syncDarkButton() {
   const b = $("r-dark");
@@ -1739,7 +1773,7 @@ async function open(i, how = "user") {
 // A failed fetch is not kept, so the next opening asks again. Each caller gets a copy of its own,
 // since showing, printing and answering a message write into what they are given.
 // fetchedAt (when the body was fetched) and fromMemory (whether this copy came from the cache) are
-// there for the diagnostic of Yahoo's proxied pictures (watchProxyImages), and go with it.
+// there for the diagnostic of Yahoo's proxied pictures (noteFailedProxy), and go with it.
 const bodyCache = new Map(), BODIES = { max: 300, maxBytes: 32 << 20, sizeOf: r => 2 * ((r.html?.length || 0) + (r.text?.length || 0)) };
 const keepsBody = m => !rowTypes(m).some(t => t === "DRAFT" || t === "TRASH" || t === "BULK");
 const fetchBody = id => {

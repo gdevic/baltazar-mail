@@ -1828,6 +1828,27 @@ scenario("Load images goes away once images load, and counts CSS backgrounds", a
   expect(before && !after && bg, "shown, gone after loading, shown for a CSS background: " + JSON.stringify({ before, after, bg }));
 }, { settings: { images: "never" }, allow: /ERR_NAME_NOT_RESOLVED/ });
 
+// Pictures its sender's server no longer has (404, as for a mailing's header taken off its server):
+// the one with alt text shows that text in its place, with the font the sender gave the picture but
+// not its box, the one without is hidden in its space, and no broken picture is left on show. The
+// message itself keeps both, so a reply quotes them.
+scenario("a picture that cannot load shows its alt text, one without leaves no broken icon, and a reply keeps both", async ({ page, mock }, expect) => {
+  await page.route("https://ecp.yusercontent.com/gone/**", r => r.fulfill({ status: 404, contentType: "text/html", body: "<h1>404</h1>" }));
+  mock.patchBody = (id, m, body) => { if (id === "MSG1_2") body.html = '<p>Hello</p><p><img id="named" alt="Telemach eSIM" style="font-size:20px;width:600px;height:97px" src="https://ecp.yusercontent.com/gone/header.jpg"><img id="bare" width="40" height="40" src="https://ecp.yusercontent.com/gone/logo.png"></p>'; };
+  await page.locator("#rows .row").nth(1).click(); await page.waitForTimeout(800);
+  const shown = await page.frameLocator("#r-body").locator("body").evaluate(b => {
+    const alt = [...b.querySelectorAll("span")].find(s => s.textContent === "Telemach eSIM"), bare = b.querySelector("#bare");
+    return { named: !!b.querySelector("#named"), alt: alt && { font: alt.style.fontSize, box: alt.style.width + alt.style.height }, bare: bare && getComputedStyle(bare).visibility,
+      broken: [...b.querySelectorAll("img")].filter(i => i.complete && !i.naturalWidth && getComputedStyle(i).visibility !== "hidden").length };
+  });
+  expect(!shown.named && shown.alt?.font === "20px" && shown.alt.box === "" && shown.bare === "hidden" && !shown.broken,
+    "the alt text in place of the picture, with its font and not its box, the other hidden, nothing broken on show: " + JSON.stringify(shown));
+  await page.locator("#list").focus(); await page.keyboard.press("r"); await page.waitForSelector("#compose:not(.hidden)");
+  await page.waitForTimeout(500);
+  const quoted = await page.evaluate(() => [...document.querySelectorAll("#c-editor .ymq img")].map(i => (i.getAttribute("src") || "").split("/").pop()));
+  expect(quoted.includes("header.jpg") && quoted.includes("logo.png"), "the reply quotes both pictures as the message has them: " + JSON.stringify(quoted));
+}, { allow: /status of 404/ });
+
 scenario("an error in the reader does not stay after leaving", async ({ page, mock }, expect) => {
   mock.handler = async ({ name, uri }) => name === "messages.getBody" && uri.includes("MSG1_2/") ? { error: { code: "EC-5003", message: "Internal error" } } : undefined;
   await page.locator("#rows .row").nth(1).click(); await page.waitForTimeout(600);

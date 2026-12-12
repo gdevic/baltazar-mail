@@ -10,6 +10,7 @@ What Baltazar Mail does, in full. The two editions, for Yahoo Mail™ and for Gm
 - A zoom for the message pane alone, in the reader and the composer, shown for a moment over the pane (+, - and 0, Ctrl+= / Ctrl+- / Ctrl+0 in the composer, or Ctrl+wheel over it).
 - A Starred view across all folders but Spam and Trash.
 - Remote images loaded automatically except in Spam and Trash.
+- A picture that cannot load, one its sender's server no longer has for instance, shows in its place the text its sender wrote for it (its alt text), styled as the sender styled it, or nothing when it has none, never a broken-image icon. A reply or forward still carries the picture itself.
 - A message opened again in the same tab shows at once, without asking the mail service, from the messages the tab has opened; drafts, and mail in Spam and Trash, are fetched each time. Reloading the tab starts afresh.
 
 In a dark theme messages are darkened to match, keeping their colours' hues and leaving images alone; the ☀ button in the message header shows them in their original colours instead.
