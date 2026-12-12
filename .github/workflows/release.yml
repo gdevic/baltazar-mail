@@ -6,6 +6,9 @@
 # The tag must match the version in VERSION, e.g. v0.13.4. A manual run must start from
 # main, and a tag that already exists must point at the commit being built. Those checks come
 # first; nothing is published unless every test suite passes after them (tests.yml).
+# The commit that sets VERSION also renames the Unreleased section of CHANGELOG.md to the
+# version and its date ("## 0.13.4 (2026-01-31)"); the check refuses a version with no section,
+# and the release notes begin with that section, so its page says what the update brings.
 name: Release
 
 on:
@@ -115,7 +118,9 @@ jobs:
         run: |
           tag="$TAG"
           version="$VERSION"
-          cat > notes.md <<NOTES
+          # the version's section of CHANGELOG.md, without its heading (release-check.sh saw it there)
+          awk -v h="## $version" '$0 == h || index($0, h " ") == 1 { on = 1; next } on && /^## / { exit } on' CHANGELOG.md > notes.md
+          cat >> notes.md <<NOTES
           ### Install
           Two extensions, which can be installed side by side: **baltazar-mail-yahoo-$version.zip**, Baltazar Mail, for Yahoo Mail™, and **baltazar-mail-gmail-$version.zip**, Baltazar Mail for Gmail™. Both are also in the browser stores, which keep them up to date: Baltazar Mail in the [Chrome Web Store](https://chromewebstore.google.com/detail/baltazar-mail/kkphbfhheikioedcgnjmeldabekdcnib) and in [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/baltazar-mail/fmfafokapbejponlbknighiecagfcnai), Baltazar Mail for Gmail in the [Chrome Web Store](https://chromewebstore.google.com/detail/baltazar-mail-for-gmail/bffamcbmkagdgmjnfjlpmnahpagehana) and in [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/baltazar-mail-for-gmail/ipbakmoadhbaoocbgbalhgkohiigbpng). The home page is [baltazarstudios.com/baltazar-mail](https://baltazarstudios.com/baltazar-mail/).
           1. Download the ZIP and unzip it into a folder you will keep, such as Documents; it contains one folder, \`baltazar-mail-yahoo\` or \`baltazar-mail-gmail\`.

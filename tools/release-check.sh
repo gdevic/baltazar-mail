@@ -15,5 +15,10 @@ fi
 if at=$(git rev-parse -q --verify "refs/tags/$tag^{commit}"); then
   [ "$at" = "$GITHUB_SHA" ] || fail "Tag $tag already points at $at, not at $GITHUB_SHA"
 fi
+# The release notes begin with the version's section of CHANGELOG.md, "## 1.2.3 (date)", the
+# Unreleased section renamed when VERSION is set, so users can tell what the update brings: it
+# must list at least one change.
+awk -v h="## $version" '$0 == h || index($0, h " ") == 1 { on = 1; next } on && /^## / { exit } on && /^- / { n++ } END { exit !n }' CHANGELOG.md \
+  || fail "CHANGELOG.md lists no changes under ## $version: rename its Unreleased section to ## $version (date)"
 echo "tag=$tag" >> "$GITHUB_OUTPUT"
 echo "version=$version" >> "$GITHUB_OUTPUT"

@@ -66,7 +66,7 @@ All names, addresses and messages in these screenshots are invented.
 3. Click **Load unpacked** and select the `baltazar-mail-yahoo` or `baltazar-mail-gmail` folder.
 4. Go on as with a store copy, above.
 
-To update a ZIP copy, unzip the new release over the same folder and click **Reload** on the extensions page. [docs/install.md](docs/install.md) has the details.
+To update a ZIP copy, unzip the new release over the same folder and click **Reload** on the extensions page. [docs/install.md](docs/install.md) has the details, and [CHANGELOG.md](CHANGELOG.md) says what each release changes.
 
 ## Documentation
 

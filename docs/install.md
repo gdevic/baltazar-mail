@@ -24,7 +24,7 @@ Another browser built on Chromium, version 147 or later, or a release that has n
 
 ## Updating a ZIP copy
 
-A copy installed this way shows an Update button next to the Settings gear when a newer release is out, which opens its download page. To update, put the new release's files into the same folder, replacing the old ones, and click Reload on the extensions page. Windows' Extract All offers a new folder by default, so point it at the folder that contains `baltazar-mail-yahoo` (or `baltazar-mail-gmail`) and confirm replacing the files; macOS's Archive Utility never replaces files, so use `unzip -o baltazar-mail-yahoo-<version>.zip -d <that folder>` in Terminal. Loading the new release from a different folder, or removing the extension, would start over without its settings and Contacts.
+A copy installed this way shows an Update button next to the Settings gear when a newer release is out, which opens its download page; that page begins with what the release changes, and [What's new](https://github.com/gdevic/baltazar-mail/blob/main/CHANGELOG.md) lists it for every release. To update, put the new release's files into the same folder, replacing the old ones, and click Reload on the extensions page. Windows' Extract All offers a new folder by default, so point it at the folder that contains `baltazar-mail-yahoo` (or `baltazar-mail-gmail`) and confirm replacing the files; macOS's Archive Utility never replaces files, so use `unzip -o baltazar-mail-yahoo-<version>.zip -d <that folder>` in Terminal. Loading the new release from a different folder, or removing the extension, would start over without its settings and Contacts.
 
 ## Moving from one copy to another
 

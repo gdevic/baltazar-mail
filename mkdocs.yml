@@ -24,6 +24,7 @@ nav:
   - Security: security.md
   - Privacy: https://github.com/gdevic/baltazar-mail/blob/main/PRIVACY.md
   - Installing and updating: install.md
+  - What's new: https://github.com/gdevic/baltazar-mail/blob/main/CHANGELOG.md
   - Signing in to Gmail: gmail-sign-in.md
   - Gmail setup in text: google-setup.md
   - Features: features.md
