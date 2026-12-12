@@ -895,14 +895,24 @@ export async function body(msgId) {
 const BYTES_KEPT = 48 << 20, PICTURES_KEPT = 32 << 20;
 const urlSize = u => typeof u === "string" ? u.length : 0;
 const bytesCache = new Map();
+// A message's parts read again (60 units), for a part partRefs does not hold: once for all the parts
+// of that message asked for meanwhile, as its inline pictures and thumbnails are asked for together.
+// A body the client kept from an earlier opening (readBody in mail.js) leaves its parts unnoted
+// until then, once newer parts have taken their place.
+const noting = new Map();          // message id -> its parts being read
+function noteParts(msgId) {
+  if (!noting.has(msgId)) noting.set(msgId, call("GET", `/messages/${msgId}`, { query: { format: "full", fields: "payload" }, units: UNITS.whole })
+    .then(m => { for (const p of leaves(m.payload)) if (p.partId != null) notePart(msgId, p, true); })
+    .finally(() => noting.delete(msgId)));
+  return noting.get(msgId);
+}
 export async function partBytes(msgId, a) {
   checkIds([msgId]);
   const key = partKey(msgId, a.partId);
   if (bytesCache.has(key)) return bytesCache.get(key);
   let ref = partRefs.get(key);
   if (!ref || (ref.data == null && !ref.attachmentId && !isMessage(ref.type))) {
-    const m = await call("GET", `/messages/${msgId}`, { query: { format: "full", fields: "payload" }, units: UNITS.whole });
-    for (const p of leaves(m.payload)) if (p.partId != null) notePart(msgId, p, true);
+    await noteParts(msgId);
     ref = partRefs.get(key) || [...partRefs.entries()].find(([k, v]) => k.startsWith(msgId + "/") && a.filename && v.filename === a.filename)?.[1];
     if (!ref) throw new ApiError("attachment not found in the message");
   }

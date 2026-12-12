@@ -63,7 +63,7 @@ A rule that forwards or replies sends that mail through your mail service, as yo
 | The messages a rule's Notify me caught, the newest 100: when, which rule, the message's id and folder, and its sender's name and address and subject | the extension's local storage, until you close the green bar that lists them, and removed by Sign out (Gmail) | so the bar can list them in every mail tab, and after a reload |
 | What the rules keep between sessions: for each folder they watch, the newest time and the ids of the messages already looked at; when each rule last ran and what it did; for 2 days, the ids of the messages moved or labelled, by you or by a rule; for 90 days, the ids of the messages a rule forwarded or replied to; for a year, the addresses a rule replied to and when; the times of the last day's rule sends | the extension's local storage, removed by Sign out (Gmail) | so a rule never takes the same message twice, never answers one twice, and keeps to its limits |
 
-Message contents are not stored, beyond the symbols, names, addresses and subjects listed above; they are fetched from the mail service when you open a message. Removing an extension from the browser deletes all of the above for it.
+Message contents are not stored, beyond the symbols, names, addresses and subjects listed above; they are fetched from the mail service the first time you open a message in the mail tab, and kept only in that tab's memory, so that opening it again needs no request, until the tab closes or reloads. Removing an extension from the browser deletes all of the above for it.
 
 ## What is kept in your mailbox
 

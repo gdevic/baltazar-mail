@@ -1,4 +1,5 @@
 import * as api from "./api.js";
+import { remember, rememberUntil } from "./cache.js";
 import { THEMES, applyTheme, clampContrast } from "./themes.js";
 import * as compose from "./compose.js";
 import * as contacts from "./contacts.js";
@@ -1632,6 +1633,41 @@ function showBody(images = bodyImages) {
   bodyImages = images;
   const look = !darkApp() ? "light" : settings.readerOriginal ? "dim" : "dark";
   setFrame(bodyDoc(look === "dark" ? darkenHtml(currentBody.html) : currentBody.html, images, look), look === "dark" ? DARK.bg : "#fff");
+  if (images) watchProxyImages($("r-body"), currentBody);
+}
+
+// DIAGNOSTIC, temporary: remove it, with fetchedAt and fromMemory in readBody, once it has answered.
+// The question: do the links of Yahoo's image proxy expire? Yahoo serves every remote picture in a
+// message through links it signs (<host>.yusercontent.com/mail?url=...&t=...&sig=...), given with
+// the body. The reader keeps opened bodies for the tab's life (readBody), so a message opened again
+// hours later shows the links of its first fetch; if Yahoo's signatures expire, its pictures would
+// fail where a fresh fetch of the body would show them, and the cache would then need an age limit
+// or a fresh fetch on failure.
+// A picture's error event does not say why it failed: an expired link, a sender's server that no
+// longer has the picture, or no connection look the same, and the extension cannot ask the proxy
+// itself (the page's policy blocks it, and it would be one more request to a sender's tracker). So
+// every proxied picture that fails is logged with what tells those apart: whether the body came
+// from memory and how many minutes ago it was fetched, how old the link is by its t parameter (it
+// looks like a Unix time; the logs of fresh bodies show whether it is the time the link was made),
+// and whether the browser is online. Failures only in bodies kept for long, with old links, while
+// online, mean the links expire; failures in fresh bodies as well are pictures gone at the sender.
+// Filter the mail tab's console on "[kept bodies]" to see them.
+// It watches only while the message's pictures are on: with them off, the frame's policy blocks
+// every picture, which fails the same way. Pictures set by CSS fail without an event and are not
+// seen; nor are links in the Gmail edition, whose pictures come from their senders directly
+// (api.imageOrigin gives every address back as it is there).
+function watchProxyImages(frame, body) {
+  frame.addEventListener("load", () => frame.contentDocument?.addEventListener("error", e => {
+    if (e.target?.tagName !== "IMG") return;
+    const src = e.target.currentSrc || e.target.src;
+    if (api.imageOrigin(src) === src) return;
+    let t = null; try { t = new URL(src).searchParams.get("t"); } catch { /* no address */ }
+    const now = Date.now(), minutes = ms => Math.round(ms / 60000);
+    console.info("[kept bodies] a picture through the image proxy failed to load", {
+      message: body?.message?.id, fromMemory: !!body?.fromMemory, fetchedMinutesAgo: body?.fetchedAt ? minutes(now - body.fetchedAt) : null,
+      linkMinutesOld: Number(t) > 1e9 ? minutes(now - Number(t) * 1000) : null, t, online: navigator.onLine,
+    });
+  }, true), { once: true });
 }
 function syncDarkButton() {
   const b = $("r-dark");
@@ -1695,6 +1731,31 @@ async function open(i, how = "user") {
   const m = state.messages[i];
   if (m) await openMessage(m, how);
 }
+// The bodies of the messages opened in this tab, the most recently opened kept: a message opened
+// again shows at once, asks the mail service nothing (Gmail counts 60 units for each reading), and
+// still opens while the connection is lost. A message's body never changes, so what is kept stays
+// true; what does change, its flags, folder and labels, is taken from its row. Drafts change as they
+// are written, and mail in Spam and Trash is seldom opened twice, so those are fetched each time.
+// A failed fetch is not kept, so the next opening asks again. Each caller gets a copy of its own,
+// since showing, printing and answering a message write into what they are given.
+// fetchedAt (when the body was fetched) and fromMemory (whether this copy came from the cache) are
+// there for the diagnostic of Yahoo's proxied pictures (watchProxyImages), and go with it.
+const bodyCache = new Map(), BODIES = { max: 300, maxBytes: 32 << 20, sizeOf: r => 2 * ((r.html?.length || 0) + (r.text?.length || 0)) };
+const keepsBody = m => !rowTypes(m).some(t => t === "DRAFT" || t === "TRASH" || t === "BULK");
+const fetchBody = id => {
+  const p = api.body(id).then(r => ({ ...r, fetchedAt: Date.now() }));
+  p.catch(() => { if (bodyCache.get(id) === p) bodyCache.delete(id); });
+  return rememberUntil(bodyCache, id, p, BODIES);
+};
+async function readBody(m) {
+  if (!keepsBody(m)) return api.body(m.id);
+  const kept = bodyCache.get(m.id);
+  if (kept !== undefined) remember(bodyCache, m.id, kept, BODIES.max);
+  const r = structuredClone(await (kept ?? fetchBody(m.id)));
+  for (const k of ["flags", "folder", "labelIds"]) if (m[k] !== undefined) r.message[k] = m[k];
+  if (kept !== undefined && !(kept instanceof Promise)) { r.ms = 0; r.fromMemory = true; }
+  return r;
+}
 // m: a row of the list, or of a folder's attachments, whose rows are not in it.
 async function openMessage(m, how = "user") {
   if (how === "user") keptUnread.delete(m.id);
@@ -1705,7 +1766,7 @@ async function openMessage(m, how = "user") {
   status("fetching body...");
   let r;
   // a failure for a message the user has left meanwhile is no news about the one now open
-  try { r = await api.body(m.id); }
+  try { r = await readBody(m); }
   catch (e) {
     if (api.isGone(e)) { messageGone(m.id); return; }
     // with no connection, the message opens once there is one, if it is still the one to show
@@ -2105,7 +2166,7 @@ async function printMessages(ids = state.marked.size ? targetIds() : (currentBod
   for (const id of ids) {
     let r;
     if (currentBody && currentBody.message.id === id) r = currentBody;
-    else { try { r = await api.body(id); r.html = cleanHtml(r.html, r); } catch (e) { handleError(e, "print"); return; } }
+    else { try { const m = byIds([id])[0]; r = await (m ? readBody(m) : api.body(id)); r.html = cleanHtml(r.html, r); } catch (e) { handleError(e, "print"); return; } }
     bodies.push(r);
   }
   // The printed page has one rule for images: they load only if every message's may, and a
@@ -2691,11 +2752,14 @@ async function doArchive(ids) {
 // Undelete moves the reader's message from Trash to Inbox: Trash keeps no record of where a
 // message came from, and Inbox is where it is found again.
 const rowInTrash = m => folderType(state.byId.get(m?.folder?.id)) === "TRASH";
+// The types of the folders a row is in: its own, else the one listed, and in Gmail every label it
+// carries (rows name every folder they are in: labelIds).
+const rowTypes = m => [state.byId.get(m?.folder?.id) || state.byId.get(state.view.folderId), ...(m?.labelIds || []).map(id => state.byId.get(id))].map(folderType);
 // A draft is one wherever it is listed: in Drafts, a search, Starred or a conversation, and under
-// a label it carries beside Drafts (Gmail, whose rows name every folder they are in: labelIds).
-// One in Trash or Spam is mail that was deleted, not a message being written.
+// a label it carries beside Drafts. One in Trash or Spam is mail that was deleted, not a message
+// being written.
 const rowIsDraft = m => {
-  const types = [state.byId.get(m?.folder?.id) || state.byId.get(state.view.folderId), ...(m?.labelIds || []).map(id => state.byId.get(id))].map(folderType);
+  const types = rowTypes(m);
   return types.includes("DRAFT") && !types.includes("TRASH") && !types.includes("BULK");
 };
 // Archive, Move and Spam are for mail that was sent or received: a draft is edited or deleted.
@@ -3858,6 +3922,8 @@ async function start() {
   if (starting) return;
   starting = true;
   clearTimeout(startRetry);
+  // the mailbox started may be another account's (see renewed): the bodies kept are the last one's
+  bodyCache.clear();
   if (startOffline) countTries(0);
   try { await startUp(); } finally { starting = false; }
 }

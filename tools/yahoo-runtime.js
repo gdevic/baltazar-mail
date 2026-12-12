@@ -172,15 +172,9 @@ const { launch, watchdog, viewerKey } = require("./harness");
   await page.screenshot({ path: path.join(__dirname, "..", "out", "starcol.png"), clip: { x: 235, y: 80, width: 465, height: 180 } }).catch(() => {});
   await page.screenshot({ path: path.join(__dirname, "..", "out", "listcols.png"), clip: { x: 235, y: 80, width: 300, height: 120 } }).catch(() => {});
   results.starCol = { call: calls.slice(starBefore).map(c => c.name).filter(n => n !== "mailbox.sync").join(","), on: await page.locator("#rows .row").nth(4).locator(".st.on").count() };
-  // an entry Yahoo lists without a download link stays out of the strip
-  let ghosts = 0;
-  mock.patchBody = (id, message) => { ghosts++; message.attachments.push({ partId: "9", filename: "ghost.bin", size: 10, disposition: "attachment", type: "application", subtype: "octet-stream" }); };
-  await page.locator("#rows .row").nth(1).click(); await page.waitForTimeout(500);
-  mock.patchBody = null;
-
   // attachment previews: two cards, PDF gets a thumbnail, CSV a type tile
-  await page.waitForTimeout(500);
-  results.attach = { ghosts, ghostCards: await page.locator("#r-attach .att-card", { hasText: "ghost.bin" }).count(), cards: await page.locator("#r-attach .att-card").count(), thumbs: await page.locator("#r-attach .att-thumb img").count(), labels: await page.locator("#r-attach .att-thumb").allTextContents(),
+  await page.locator("#rows .row").nth(1).click(); await page.waitForTimeout(1000);
+  results.attach = { cards: await page.locator("#r-attach .att-card").count(), thumbs: await page.locator("#r-attach .att-thumb img").count(), labels: await page.locator("#r-attach .att-thumb").allTextContents(),
     stripBelowBody: await page.evaluate(() => document.getElementById("r-attach").getBoundingClientRect().top >= document.getElementById("r-body").getBoundingClientRect().bottom - 1) };
   const view = async i => { await page.locator("#r-attach .att-card").nth(i).click(); await page.waitForSelector("#viewer:not(.hidden)"); await page.waitForFunction(() => !document.getElementById("v-body").textContent.startsWith("Loading"), null, { timeout: 15000 }); };
   // Playwright's key press waits for the key-up to land in the focused frame, which a preview frame
@@ -258,6 +252,24 @@ const { launch, watchdog, viewerKey } = require("./harness");
   await f.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   await page.waitForSelector("#viewer.hidden", { state: "attached", timeout: 5000 }).catch(() => {});
   results.vClosed = await page.locator("#viewer").isHidden();
+  // An entry Yahoo lists without a download link (a ghost) stays out of the strip, both in a body
+  // just fetched and in one the reader kept. At Yahoo a message's body is the same every time it is
+  // read, and the reader relies on that: it keeps a body it opened for the tab's life and does not
+  // fetch it again. So the mock is the same: the ghost is in every reading of one message for the
+  // rest of the run, Projects' last (MSG31_8), which is read (opening it marks nothing) and which
+  // no other check opens. It is opened, left for another and opened again: its body is fetched once,
+  // carrying the ghost (served), and both times the strip shows the message's files without it.
+  // It comes after the count of source fetches above, since opening a message fetches its source
+  // for a picture Yahoo cannot render, and the reader keeps only the three newest sources.
+  const GHOST = "MSG31_8", ghostRow = page.locator("#rows .row").nth(7);
+  let served = 0;
+  mock.patchBody = (id, message) => { if (id !== GHOST) return; served++; message.attachments.push({ partId: "9", filename: "ghost.bin", size: 10, disposition: "attachment", type: "application", subtype: "octet-stream" }); };
+  const strip = async () => ({ ghostCards: await page.locator("#r-attach .att-card", { hasText: "ghost.bin" }).count(), cards: await page.locator("#r-attach .att-card").count() });
+  await ghostRow.click(); await page.waitForTimeout(500);
+  const fetched = await strip();
+  await page.locator("#rows .row").nth(1).click(); await page.waitForTimeout(500);
+  await ghostRow.click(); await page.waitForTimeout(500);
+  results.ghost = { served, fetches: calls.filter(c => c.name === "messages.getBody" && c.envelope?.requests?.[0]?.uri?.includes(`@.id==${GHOST}/`)).length, fetched, kept: await strip() };
   // another message whose deck is binary: the hex viewer
   mock.deckBinary = true;   // a row no earlier step opened, so its source is fetched fresh
   await page.locator("#rows .row").nth(3).click(); await page.waitForTimeout(600);
@@ -949,7 +961,9 @@ const { launch, watchdog, viewerKey } = require("./harness");
     expect(sg.completed.term === "budget from:s3@x.com " && sg.completed.focus === "search" && sg.otherField && sg.escCloses.closed && sg.escCloses.kept === "sender", "Tab completes the address after from:, other fields offer nobody, Esc closes the list first: " + JSON.stringify(sg));
   }
   expect(results.inlineParts.partInlined && results.inlineParts.fromSource && results.inlineParts.clips.startsWith("00100") && results.inlineParts.spacerHeight <= 2 && results.inlineParts.proxyKept && !results.inlineParts.hiddenFetched, "inline images: " + JSON.stringify(results.inlineParts));
-  expect(results.attach.ghosts > 0 && results.attach.ghostCards === 0 && results.attach.cards === 7 && results.attach.thumbs === 1 && results.attach.stripBelowBody && results.attach.labels.join(",") === "PDF,CSV,ZIP,,DOC,XLS,PPT", "attachment strip: " + JSON.stringify(results.attach));
+  expect(results.ghost.served === 1 && results.ghost.fetches === 1 && [results.ghost.fetched, results.ghost.kept].every(s => s.ghostCards === 0 && s.cards === 7),
+    "an entry listed without a download link stays out of the strip, in the body fetched once and in the one kept: " + JSON.stringify(results.ghost));
+  expect(results.attach.cards === 7 && results.attach.thumbs === 1 && results.attach.stripBelowBody && results.attach.labels.join(",") === "PDF,CSV,ZIP,,DOC,XLS,PPT", "attachment strip: " + JSON.stringify(results.attach));
   expect(/^ui-monospace, Consolas, Menlo, .*monospace$/.test(results.vMono || ""), "renderer monospace stack: " + results.vMono);
   expect(results.vCsv.join(",") === "Z80,2,6502,1" && results.vZip.includes("src/main.c") && results.vImg === 1 && results.vDoc.includes("Jorge Ruiz") && results.vPdf.pages === 2 && results.vPdf.zoomed && results.vPdf.zoomBar && /page 1 of 2/.test(results.vPdf.meta) && results.vZoomHidden && results.vClosed, "viewer: " + JSON.stringify([results.vCsv, results.vZip, results.vImg, results.vDoc, results.vPdf, results.vZoomHidden, results.vClosed]));
   expect(results.vSheet.cells.join(",") === "Item,Cost,Z80,2.5,6502,1.25" && results.vSheet.tabs === 2 && results.vSheet2.join(",") === "Item,Cost,68000,9", "spreadsheet: " + JSON.stringify([results.vSheet, results.vSheet2]));
