@@ -1043,26 +1043,34 @@ export const TEMPLATES = [
 // The list a List-Id names: "Name <id>", or the id alone.
 const listIdOf = v => { const s = String(v || ""), m = s.match(/<([^<>]+)>/); return (m ? m[1] : s).trim(); };
 const listNameOf = v => String(v || "").replace(/<[^<>]*>/, "").replace(/^"|"$/g, "").trim();
+// Where the mail a rule made from messages is for arrives, and what the rule does with it. The
+// user's own (outgoing) arrives in Sent; mail like messages in Spam (spam) arrives there, not in
+// Inbox, and is made to be got rid of, so it goes to Trash; the rest arrives in Inbox, also when
+// the messages were filed in a folder since, and goes to a folder the editor then asks for.
+const madeFor = (outgoing, spam) => outgoing ? { when: { arrive: [{ type: "SENT" }] }, then: [{ do: "move", to: null }] }
+  : spam ? { when: { arrive: [{ type: "BULK" }] }, then: [{ do: "delete" }] } : { when: { arrive: [INBOX] }, then: [{ do: "move", to: null }] };
 // A rule for mail like a message: its mailing list where it came from one, else its sender (the
-// recipient of the user's own mail), moved to a folder the user then chooses.
-export function fromMessage(m, headers = null, { outgoing = false } = {}) {
+// recipient of the user's own mail). outgoing and spam as madeFor takes them.
+export function fromMessage(m, headers = null, { outgoing = false, spam = false } = {}) {
   const list = headerValues(headers || m.headers?.all, "list-id")[0], id = list ? listIdOf(list) : "";
   const who = (outgoing ? m.headers?.to?.[0] : m.headers?.from?.[0]) || {};
   const c = id ? { f: "list", op: "has", v: id } : who.email ? { f: outgoing ? "to" : "from", op: "is", v: String(who.email).toLowerCase() } : null;
   const name = id ? listNameOf(list) || id : noBidi(who.name || who.email || "") || "New rule";
-  return { name, when: { arrive: [outgoing ? { type: "SENT" } : INBOX] }, if: c ? one(c) : null, then: [{ do: "move", to: null }] };
+  const { when, then } = madeFor(outgoing, spam);
+  return { name, when, if: c ? one(c) : null, then };
 }
 // A rule for the mail of people (people: { email, name }, each once, MAX.items at most), chosen in
-// Contacts or the senders of messages selected: new mail in Inbox from them, to be moved to a
-// folder the editor asks for; of several, mail from any of them. outgoing: the user's own mail to
-// them instead, as it arrives in Sent. It is named after them.
-export function fromPeople(people, { outgoing = false } = {}) {
+// Contacts or the senders of messages selected: new mail from them; of several, mail from any of
+// them. outgoing: the user's own mail to them instead. outgoing and spam as madeFor takes them.
+// It is named after them.
+export function fromPeople(people, { outgoing = false, spam = false } = {}) {
   const list = (people || []).filter(p => p?.email).slice(0, MAX.items), shown = p => noBidi(p.name || p.email), email = p => String(p.email).toLowerCase();
   if (!list.length) return TEMPLATES[0].make();
   const f = outgoing ? "to" : "from";
   const c = list.length === 1 ? { f, op: "is", v: email(list[0]) } : { f, op: "in", v: list.map(email) };
   const name = list.length === 1 ? shown(list[0]) : list.length === 2 ? `${shown(list[0])} and ${shown(list[1])}` : `${shown(list[0])} and ${list.length - 1} more`;
-  return { name: line(name, MAX.name), when: { arrive: [outgoing ? { type: "SENT" } : INBOX] }, if: one(c), then: [{ do: "move", to: null }] };
+  const { when, then } = madeFor(outgoing, spam);
+  return { name: line(name, MAX.name), when, if: one(c), then };
 }
 // A rule for what a search finds: its terms, read as the search reads them (so "and" in a search
 // is a word), as the rule's conditions, or the search as text where they do not read as a rule's,

@@ -98,7 +98,7 @@ Rules, under Contacts in the folder list (or `g r`), sort, mark and answer mail 
 
 Conditions are picked as rows in Simple or written in Advanced, in the search language with more, and each rule keeps the one you chose for it; the **?** beside If lists the language with examples, and [rules.md](rules.md) maps every choice. The rules run from the top down, and where two disagree the higher one wins.
 
-Each rule says what it does in a sentence; Test lists what it would act on, changing nothing; Rules › Activity lists what the rules did; and each run can be undone. Start a rule from New rule (common cases), a message or several (all their senders), a search or contacts.
+Each rule says what it does in a sentence; Test lists what it would act on, changing nothing; Rules › Activity lists what the rules did; and each run can be undone. Start a rule from New rule (common cases), a message or several (all their senders), a search or contacts. A rule started from mail in Spam watches Spam, where such mail arrives, and deletes what it matches.
 
 Rules run while Baltazar Mail is open, and a tab that opens checks the mail that came meanwhile (the newest 500 messages, 200 in the Gmail edition, 14 days at most). On server, a link at the right of the Rules toolbar, opens Gmail's or Yahoo's own filters, which run whether Baltazar Mail is open or not.
 

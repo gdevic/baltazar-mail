@@ -3189,6 +3189,8 @@ async function openRules(opts = {}) {
 const refOf = f => ({ id: f.id, path: f.name, type: rules.typeOf(f) });
 // Whether a message is the user's own (in Sent or Drafts), by its folder, else the one viewed.
 const ownMail = m => ["SENT", "DRAFT"].includes(folderType(state.byId.get(m.folder?.id) || state.byId.get(state.view.folderId)));
+// Whether a message is in Spam, the same way: a rule made from it is for spam (see rules.fromMessage).
+const spamMail = m => folderType(state.byId.get(m.folder?.id) || state.byId.get(state.view.folderId)) === "BULK";
 // A rule for mail like a message (its menu's Create rule from message): its mailing list, read from
 // its headers, or its sender.
 async function createRuleFrom(m) {
@@ -3196,20 +3198,21 @@ async function createRuleFrom(m) {
   const outgoing = ownMail(m);
   let headers = m.headers?.all || null;
   if (!headers && !outgoing) { try { headers = await api.headers(m); } catch { headers = null; } }
-  openRules({ make: rules.fromMessage(m, headers, { outgoing }) });
+  openRules({ make: rules.fromMessage(m, headers, { outgoing, spam: !outgoing && spamMail(m) }) });
 }
 // Whom a rule made from several messages (rows) names, each once: the senders of those that came
-// to the user, or where all are the user's own, the people they went to (outgoing).
+// to the user, or where all are the user's own, the people they went to (outgoing). spam: all
+// that came to the user are in Spam.
 function rulePeople(rows) {
   const incoming = rows.filter(m => !ownMail(m)), outgoing = !incoming.length, seen = new Set();
   const people = (outgoing ? rows.map(m => m.headers?.to?.[0]) : incoming.map(m => m.headers?.from?.[0]))
     .filter(p => p?.email && !seen.has(p.email.toLowerCase()) && seen.add(p.email.toLowerCase()));
-  return { people, outgoing };
+  return { people, outgoing, spam: !outgoing && incoming.every(spamMail) };
 }
 // A rule for mail from any of the senders of messages (their menu's Create rule from messages).
 function createRuleFromMany(rows) {
-  const { people, outgoing } = rulePeople(rows);
-  openRules({ make: rules.fromPeople(people, { outgoing }) });
+  const { people, outgoing, spam } = rulePeople(rows);
+  openRules({ make: rules.fromPeople(people, { outgoing, spam }) });
 }
 // The rules that are on, run over a folder's newest mail (refs) or over messages (rows), once the
 // user has seen what they would do. where: what they run over, in words.

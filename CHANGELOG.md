@@ -12,6 +12,7 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 ### Changed
 
 - Yahoo: a message can be moved into Sent, by dragging it there or with Move, as in Yahoo's own web mail, so a sent message filed elsewhere can go back.
+- A rule made from a message in Spam (Create rule from message, or from several) watches Spam and deletes what it matches, instead of watching Inbox, where that mail never arrives, and asking for a folder to move it to.
 
 ### Fixed
 
