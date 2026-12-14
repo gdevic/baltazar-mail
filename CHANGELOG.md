@@ -8,6 +8,7 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 
 - A message opened again in the same mail tab shows at once, without asking the mail service, and still opens while the connection is lost. Drafts, and mail in Spam and Trash, are fetched each time, and reloading the tab starts afresh. In the Gmail edition this also spends less of Gmail's request quota.
 - A picture that cannot load, one its sender's server no longer has for instance, shows in its place the text its sender wrote for it (its alt text), or nothing when it has none, instead of a broken-image icon.
+- A sender or subject cut short in the message list shows whole when the pointer rests on it, so a search result's folder, which follows the subject, can be read in full. One shown whole has no tooltip.
 
 ### Changed
 

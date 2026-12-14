@@ -1253,6 +1253,16 @@ function renderList() {
 let dragging = null;
 document.addEventListener("dragend", () => { dragging?.classList.remove("dragging"); dragging = null; });
 
+// A row's sender or subject cut short by its column shows its whole text on hover, each folder the
+// subject's cell names on a line of its own; one shown whole has no tooltip. Whether a cell is cut
+// is read at the hover, since the column's width and the font size change after the list is drawn.
+$("rows").addEventListener("mouseover", e => {
+  const cell = e.target.closest(".row > .fr, .row > .sb");
+  if (!cell) return;
+  if (cell.scrollWidth <= cell.clientWidth) { cell.removeAttribute("title"); return; }
+  cell.title = noBidi([...cell.childNodes].map(n => n.nodeName === "EM" ? `\n${n.textContent}\n` : n.textContent).join("")).trim().replace(/\n+/g, "\n");
+});
+
 const CLIP = `<svg viewBox="0 0 16 16" aria-label="has attachments"><path d="M10.5 4.5 5.4 9.6a1.6 1.6 0 0 0 2.3 2.3l5.4-5.4a3 3 0 0 0-4.3-4.3L3.4 7.6a4.4 4.4 0 0 0 6.2 6.2l4-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 function paintFlags(el, m) {
