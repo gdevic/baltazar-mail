@@ -17,4 +17,5 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 
 ### Fixed
 
+- With a larger text size, the From, To, Cc and Date labels above a message are wide enough for their words, which broke across two lines.
 - Rules read letters in styled Unicode fonts, such as the bold maths letters spam uses to slip past filters, as the plain letters, so a condition such as `from:Payment` matches them. A regular expression still reads the text as it is.
