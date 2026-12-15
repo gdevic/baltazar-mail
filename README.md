@@ -17,7 +17,7 @@ A fast, ad-free mail client for Yahoo Mail™ and Gmail™, as an extension for 
 
 No server, no analytics, no ads: your mail goes only between your browser and your mail service.
 
-Home page: [baltazarstudios.com/baltazar-mail](https://baltazarstudios.com/baltazar-mail/). User guide and FAQ: [gdevic.github.io/baltazar-mail](https://gdevic.github.io/baltazar-mail/).
+Home page: [baltazarstudios.com/baltazar-mail](https://baltazarstudios.com/baltazar-mail/). User guide and FAQ: [gdevic.github.io/baltazar-mail](https://gdevic.github.io/baltazar-mail/). A blog post with a tour of the features and how the extension protects your mail: [Baltazar Mail: an ad-free mail client for Yahoo Mail and Gmail](https://baltazarstudios.com/baltazar-mail-ad-free-mail-client/).
 
 ![Baltazar Mail in the light theme: folders, two of them dotted for new mail, message list and preview, with photo attachments listed under the message](docs/screenshots/light.png)
 

@@ -9,7 +9,7 @@ No server, no analytics, no ads: your mail goes only between your browser and yo
 
 **Security first.** The browser itself keeps the extension from talking to anything but your mail service. Messages are shown where no script can run, attachments are opened in a sealed sandbox, and the code you install is the plain, reviewed source, built and signed by GitHub. [Security](security.md) says how.
 
-Home page: [baltazarstudios.com/baltazar-mail](https://baltazarstudios.com/baltazar-mail/)
+Home page: [baltazarstudios.com/baltazar-mail](https://baltazarstudios.com/baltazar-mail/). A blog post with a tour of the features and how the extension protects your mail: [Baltazar Mail: an ad-free mail client for Yahoo Mail and Gmail](https://baltazarstudios.com/baltazar-mail-ad-free-mail-client/).
 
 ![Baltazar Mail in the light theme: folders, two of them dotted for new mail, message list and preview, with photo attachments listed under the message](screenshots/light.png)
 
