@@ -2,7 +2,7 @@
 
 What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you will notice, newest first, so you can tell whether an update is worth installing now. A line that names one edition is for that edition alone; the others are for both. Unreleased lists what the next release will bring. The commit history holds every change, with those to the tests and the documentation.
 
-## Unreleased
+## 0.26.1 (2026-12-15)
 
 ### New
 
