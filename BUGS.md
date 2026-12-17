@@ -9,7 +9,7 @@ No critical, high or medium finding is open. What is left is low: rare cases, sm
 ## Low
 
 ### CORE-9. While a message's inline images load, its header sits over the previous message's body
-`renderMessage` in `ext/mail.js` fills the header and shows the old frame before it awaits `inlineImages`. Fix: show a blank frame, or the body without its inline images, first. Confirmed.
+`renderMessage` in `ext/reader.js` fills the header and shows the old frame before it awaits `inlineImages`. Fix: show a blank frame, or the body without its inline images, first. Confirmed.
 
 ### VIEWER-6. Esc and the arrows stop once an HTML attachment has focus
 Left as it is: `ext/viewer.js` shows an HTML attachment in a frame with an empty sandbox, which runs no script and so cannot pass its keys on; letting it would take `allow-same-origin`, which the attachment's frame is kept without. A click on the viewer's bar gives the keys back. Confirmed.
@@ -24,4 +24,4 @@ Left as it is: `ext/viewer.js` shows an HTML attachment in a frame with an empty
 Left as it is: catching it would take a pass over all mail after the first build, which costs requests. Mail a rule files out of Inbox or Sent is handed to Contacts as it is moved (`ext/rulerun.js`, `apply`), so this is mail the user moves by hand. The refresh after a poll reads Sent and Inbox down to its bookmark (`ext/contacts.js`, `sync`), and the build's last pass skips Inbox rows, so a new correspondent's message that arrives after the Inbox pass and is archived or filed before the build ends stays out of Contacts until a Rebuild. Reproduced.
 
 ### TOOL-6. The Contacts page's own zoom has no test
-`settings.contactZoom` (`zoomContact` and `applyLayout` in `ext/mail.js`): Ctrl+wheel and + - 0 over a contact's recent messages. Confirmed.
+`settings.contactZoom` (`zoomContact` in `ext/reader.js`, `applyLayout` in `ext/settingsbox.js`): Ctrl+wheel and + - 0 over a contact's recent messages. Confirmed.

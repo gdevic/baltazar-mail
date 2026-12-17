@@ -241,6 +241,8 @@ const { FX } = require("./gmail-mock.js");
   const archivedSubject = await page.locator("#r-subject").textContent();
   await page.keyboard.press("e");
   await page.waitForFunction(n => document.querySelectorAll("#rows .row").length === n - 1, rowsBefore, { timeout: 5000 });
+  // the row leaves at once; the undo entry comes with Gmail's answer
+  await page.waitForFunction(() => /^archived 1 message/.test(document.getElementById("st-msg").textContent), null, { timeout: 5000 }).catch(() => {});
   results.actions.archive = { call: mods().at(-1), undo: await page.locator('#st-acts [data-act="undo"]').getAttribute("title"), rows: await page.locator("#rows .row").count() };
   await page.keyboard.press("z");
   await page.waitForFunction(n => document.querySelectorAll("#rows .row").length === n, rowsBefore, { timeout: 5000 });
@@ -265,6 +267,8 @@ const { FX } = require("./gmail-mock.js");
   const trashRows = await page.locator("#rows .row").count();
   await page.locator("#list").focus(); await page.keyboard.press("#");
   await page.waitForFunction(n => document.querySelectorAll("#rows .row").length === n - 1, trashRows, { timeout: 5000 }).catch(() => {});
+  // the row leaves at once, and the request follows
+  await page.waitForFunction(() => /^permanently deleted/.test(document.getElementById("st-msg").textContent), null, { timeout: 5000 }).catch(() => {});
   results.actions.forever = { deleted: gmail.calls.some(c => c.path === "/messages/batchDelete"), rows: trashRows - await page.locator("#rows .row").count(), undo: await page.locator('#st-acts [data-act="undo"]').getAttribute("title") };
   // Empty Trash and Mark all read from the folder menus
   page.once("dialog", d => d.accept());
@@ -473,21 +477,24 @@ const { FX } = require("./gmail-mock.js");
   results.newMail = { title: await page.title(), unread: [...gmail.messages.values()].filter(m => m.labelIds.includes("INBOX") && m.labelIds.includes("UNREAD")).length, dotted: dotted.slice(0, 22), listed: await page.locator("#rows .row .sb", { hasText: "Fresh mail" }).count(), history: gmail.calls.filter(c => c.path === "/history").length > 0 };
 
   // Gmail refuses a request for the quota of its minute: the status bar says what is waited for
-  // and how long, an action tried meanwhile says it too, and a click on the time at the right
-  // copies the session's requests and waits, with nothing of the mail in them
+  // and how long, an action made meanwhile shows at once and is sent once the wait is over, and a
+  // click on the time at the right copies the session's requests and waits, with nothing of the
+  // mail in them
   const statusSays = () => page.locator("#st-msg").textContent();
   const starDone = () => page.waitForFunction(() => /^(un)?starred 1 message/.test(document.getElementById("st-msg").textContent), null, { timeout: 15000 }).catch(() => {});
   await page.locator("#rows .row", { hasText: "Fresh mail" }).click();
   await page.waitForTimeout(3000);                 // the message is marked read, and its action is over
   await page.evaluate(() => { window.copied = []; navigator.clipboard.writeText = async t => { window.copied.push(t); }; });
-  gmail.fail = { status: 429, times: 1, body: { error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Quota exceeded", errors: [{ reason: "rateLimitExceeded" }],
-    details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "RATE_LIMIT_EXCEEDED", metadata: { quota_limit_value: "6000", window_start_time: String(Math.floor(Date.now() / 1000) - 54) } }] } } };
+  const quota = () => ({ status: 429, times: 1, body: { error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Quota exceeded", errors: [{ reason: "rateLimitExceeded" }],
+    details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "RATE_LIMIT_EXCEEDED", metadata: { quota_limit_value: "6000", window_start_time: String(Math.floor(Date.now() / 1000) - 54) } }] } } });
+  gmail.fail = quota();
   await page.locator("#list").focus(); await page.keyboard.press("s");
   await page.waitForSelector("#st-wait:not(.hidden)", { timeout: 5000 }).catch(() => {});
   results.waits = { said: await page.locator("#st-wait").textContent() };
   await page.keyboard.press("u");
-  results.waits.busy = await statusSays();
-  await starDone();
+  await page.waitForTimeout(150);
+  Object.assign(results.waits, { meanwhile: await statusSays(), shown: await page.locator("#rows .row", { hasText: "Fresh mail" }).evaluate(e => e.classList.contains("unread")), unsent: gmail.messages.get("m99").labelIds.includes("UNREAD") });
+  await page.waitForFunction(() => /^marked 1 message unread/.test(document.getElementById("st-msg").textContent), null, { timeout: 15000 }).catch(() => {});
   await page.waitForFunction(() => document.getElementById("st-wait").classList.contains("hidden"), null, { timeout: 5000 }).catch(() => {});
   Object.assign(results.waits, { done: await statusSays(), hidden: await page.locator("#st-wait").isHidden(), unread: gmail.messages.get("m99").labelIds.includes("UNREAD") });
   await page.locator("#st-lat").click();
@@ -495,6 +502,22 @@ const { FX } = require("./gmail-mock.js");
   Object.assign(results.waits, { copied: (await page.evaluate(() => window.copied))[0] || "", copiedSaid: await statusSays() });
   await page.locator("#list").focus(); await page.keyboard.press("s");
   await starDone();
+
+  // A delete that waits for Gmail's limit, followed at once by another folder and Inbox again:
+  // Inbox shows the rows it kept, without the message, and its list, asked for once the delete is
+  // sent, does not bring it back
+  await folder("Inbox");
+  await page.locator("#rows .row", { hasText: "Fresh mail" }).click(); await page.waitForTimeout(300);
+  gmail.fail = { ...quota(), match: /^\/messages\/(batchModify|[^/]+\/modify)$/ };
+  await page.locator("#list").focus(); await page.keyboard.press("Delete");
+  await page.waitForSelector("#st-wait:not(.hidden)", { timeout: 5000 }).catch(() => {});
+  await folder("Sent"); await folder("Inbox");
+  const freshListed = () => page.locator("#rows .row", { hasText: "Fresh mail" }).count();
+  results.deleteWait = { waiting: await page.locator("#st-wait").isVisible(), meanwhile: await freshListed() };
+  await page.waitForFunction(() => /^deleted 1 message/.test(document.getElementById("st-msg").textContent), null, { timeout: 15000 }).catch(() => {});
+  Object.assign(results.deleteWait, { done: await statusSays() });
+  await page.waitForTimeout(1500);           // the list asked for once the changes are over
+  Object.assign(results.deleteWait, { after: await freshListed(), trashed: gmail.messages.get("m99").labelIds.includes("TRASH") && !gmail.messages.get("m99").labelIds.includes("INBOX") });
 
   // A sender's style sheet loses the rules that read the message (an attribute selector, :has()),
   // also inside a media query, and a sheet without any stays as written; a string that would end
@@ -601,8 +624,9 @@ const { FX } = require("./gmail-mock.js");
     await page.locator("#folder-list .folder", { hasText: "Inbox" }).first().click();
     const row = page.locator("#rows .row", { hasText: "Labelled" }).first();
     await row.waitFor({ timeout: 8000 }).catch(() => {});
-    await row.click({ modifiers: ["Control"] });
-    await page.locator("#list").focus(); await page.keyboard.press("u");
+    // its menu marks it alone, without opening it
+    await row.click({ button: "right" });
+    await page.locator('#ctx [data-act="unread"]').click();
     await page.waitForFunction(() => /^marked 1 message unread/.test(document.getElementById("st-msg").textContent), null, { timeout: 8000 }).catch(() => {});
     const marked = gmail.messages.get("lab1").labelIds.includes("UNREAD");
     await page.waitForTimeout(6500);   // a check of the mail, every 5 s here
@@ -713,10 +737,13 @@ const { FX } = require("./gmail-mock.js");
   const nm = results.newMail;
   expect(nm.title === `(${nm.unread}) Baltazar Mail for Gmail™` && nm.unread >= 1 && nm.dotted === "data:image/png;base64," && nm.listed === 1 && nm.history, "new mail through history: " + JSON.stringify(nm));
   const wt = results.waits;
-  expect(/^Gmail's request limit is reached, \d+ s more$/.test(wt.said) && /^busy: Gmail's request limit is reached, \d+ s more$/.test(wt.busy) && /^(un)?starred 1 message/.test(wt.done) && wt.hidden && !wt.unread,
-    "the status bar says what Gmail is waited for, an action tried meanwhile says it too and is not done, and the wait ends: " + JSON.stringify({ ...wt, copied: undefined }));
+  expect(/^Gmail's request limit is reached, \d+ s more$/.test(wt.said) && !/busy/.test(wt.meanwhile) && wt.shown && !wt.unsent && /^marked 1 message unread/.test(wt.done) && wt.hidden && wt.unread,
+    "the status bar says what Gmail is waited for, an action made meanwhile shows at once and is sent when the wait is over, and the wait ends: " + JSON.stringify({ ...wt, copied: undefined }));
   expect(/^Baltazar Mail for Gmail™ \d+\.\d+\.\d+\n[^\n]+\nRequests and waits up to \d\d:\d\d:\d\d: \d+ requests, the slowest \d+ ms; \d+ waits, /.test(wt.copied) && /waited +Gmail's request limit is reached/.test(wt.copied) && !/@|Subject|Fresh/.test(wt.copied) && /^copied this session's requests and waits/.test(wt.copiedSaid),
     "a click on the time copies the session's requests and waits, with nothing of the mail in them: " + JSON.stringify([wt.copiedSaid, wt.copied.slice(0, 400)]));
+  const dw = results.deleteWait;
+  expect(dw.waiting && !dw.meanwhile && /^deleted 1 message/.test(dw.done) && !dw.after && dw.trashed,
+    "a delete waiting for Gmail's limit, then another folder and Inbox again: the message stays out of Inbox, and is in Trash once sent: " + JSON.stringify(dw));
   const cs = results.css;
   expect(cs.sheets.length === 2 && !/\[|:has\(/.test(cs.sheets[0]) && /\.keep\b/.test(cs.sheets[0]) && /@media screen \{\s*\.kept-in-media/.test(cs.sheets[0]) && !/<\/style/i.test(cs.sheets[0]) && cs.broke === 0 && cs.kept === "rgb(1, 2, 3)" &&
     cs.sheets[1] === ".plain{color:#123456}/* as written */", "a sender's style sheet keeps only rules that do not read the message: " + JSON.stringify([cs.sheets, cs.broke, cs.kept]));

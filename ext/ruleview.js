@@ -642,7 +642,7 @@ function fresh(f, op = R.FIELDS[f].ops[0], was = null) {
   switch (F.kind) {
     case "size": c.v = 1048576; break;
     case "age": c.v = { n: 30, unit: "d" }; break;
-    case "date": { const d = new Date(); c.v = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; break; }
+    case "date": c.v = R.ymd(Date.now()); break;
     case "folder": c.v = null; break;
     case "status": case "sender": c.v = R.VALUES[F.kind][0]; break;
     default: {

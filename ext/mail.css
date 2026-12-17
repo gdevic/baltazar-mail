@@ -175,7 +175,7 @@ body.dragging iframe { pointer-events: none; }
 #st-acts button { font-family: var(--font); font-size: calc(11 * var(--fu)); line-height: 1; padding: 0 7px; }
 #st-acts button:disabled { opacity: .4; cursor: default; }
 #st-acts #st-hist { padding: 0 4px; font-size: calc(14 * var(--fu)); }
-/* The undo history's list, opened above the status bar's ▾ (mail.js places it): twelve rows of
+/* The undo history's list, opened above the status bar's ▾ (undo.js places it): twelve rows of
    its fifty at most, the rest a scroll away */
 #history { --h-row: calc(24 * var(--fu)); position: fixed; z-index: 25; background: var(--bg2); border: 1px solid var(--line); border-radius: 4px; padding: 4px 0; min-width: 320px; max-width: min(640px, calc(100vw - 8px)); max-height: min(60vh, calc(12 * var(--h-row) + 10px)); overflow-y: auto; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
 #history:focus { outline: none; }

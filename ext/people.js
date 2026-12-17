@@ -22,7 +22,7 @@
 // All mail, Mail from and Mail to are greyed out for a person once it is known that there is no
 // such mail (see ways): never on a guess, so a button that works is never greyed.
 // While the book's first build is under way, a notice above the list says so (hooks.note).
-// The recent messages have a zoom of their own, which mail.js sets on #person as --p-fu
+// The recent messages have a zoom of their own, which settingsbox.js sets on #person as --p-fu
 // (Ctrl+wheel over them, or + - 0); the heading above them does not zoom.
 // What is selected is the marked people (Ctrl-click, Shift-click, x, Ctrl+A), or the row under the
 // cursor when none is marked. Marks are kept by address, so they stay while the filter changes.

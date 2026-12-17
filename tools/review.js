@@ -1013,24 +1013,132 @@ scenario("a contact's menu greys out what its page greys out, also when that is 
   expect(right(r.learned) && right(r.again), "Mail to is greyed out in the menu as on the page, and nothing else is: " + JSON.stringify(r));
 });
 
-scenario("the message menu greys out the toolbar's actions while one runs, and gives them back in place", async (h, expect) => {
+scenario("an action shows at once while the one before it is on its way, nothing is greyed out, and the requests go in order", async (h, expect) => {
   const { page } = h, r = {};
-  const item = act => page.locator(act === "read" ? '#ctx [data-act="read"], #ctx [data-act="unread"]' : `#ctx [data-act="${act}"]`).first().evaluate(e => ({ off: e.classList.contains("off"), why: e.title }));
-  const row = page.locator("#rows .row").first();
-  // a mark read held at Yahoo keeps the app busy: the menu opened meanwhile greys the toolbar's
-  // actions, and gives them back in place once it is done
+  const count = () => page.locator("#rows .row").count();
+  // a mark read held at Yahoo: the row shows it at once, the toolbar and the menu stay as they
+  // were, and a delete made meanwhile removes its row at once and is sent once the mark is done
   let release; const gate = new Promise(ok => { release = ok; });
-  h.mock.handler = async ({ name }) => { if (name === "messages.readFlagUpdate") await gate; return null; };
-  await row.click(); await page.locator("#list").focus(); await page.keyboard.press("u");
-  await page.waitForFunction(() => document.querySelector('#toolbar [data-act="archive"]').disabled, null, { timeout: 3000 }).catch(() => {});
+  const sent = [];
+  h.mock.handler = async ({ name }) => { if (name === "messages.readFlagUpdate" || name === "messages.move") sent.push(name); if (name === "messages.readFlagUpdate") await gate; return null; };
+  const row = page.locator("#rows .row").first();
+  await row.click(); await page.locator("#list").focus();
+  const n = await count(), was = await row.evaluate(e => e.classList.contains("unread"));
+  await page.keyboard.press("u"); await page.waitForTimeout(150);
+  r.shown = (await row.evaluate(e => e.classList.contains("unread"))) !== was;
+  r.toolbar = await page.locator('#toolbar [data-act="archive"]').isDisabled();
   await row.click({ button: "right" }); await page.waitForTimeout(100);
-  r.busy = { archive: await item("archive"), read: await item("read"), reply: await item("reply") };
+  r.menu = await page.locator('#ctx [data-act="archive"]').first().evaluate(e => e.classList.contains("off"));
+  await page.keyboard.press("Escape");
+  await page.locator("#list").focus(); await page.keyboard.press("Delete"); await page.waitForTimeout(150);
+  r.meanwhile = { rows: await count(), sent: [...sent], said: await page.locator("#st-msg").textContent() };
   release();
-  await page.waitForFunction(() => !document.querySelector('#toolbar [data-act="archive"]').disabled, null, { timeout: 5000 }).catch(() => {});
-  r.done = { open: await page.locator("#ctx").isVisible(), archive: await item("archive"), read: await item("read") };
-  const wait = "Waiting for the action under way to finish";
-  expect(r.busy.archive.off && r.busy.archive.why === wait && r.busy.read.off && !r.busy.reply.off && r.done.open && !r.done.archive.off && !r.done.archive.why && !r.done.read.off,
-    "the toolbar's actions are greyed out in the menu while one runs, and come back in the open menu: " + JSON.stringify([r.busy, r.done]));
+  await page.waitForFunction(() => /^deleted 1 message/.test(document.getElementById("st-msg").textContent), null, { timeout: 5000 }).catch(() => {});
+  r.sent = sent.slice(0, 2);
+  expect(r.shown && !r.toolbar && !r.menu && r.meanwhile.rows === n - 1 && r.meanwhile.sent.join() === "messages.readFlagUpdate" && !/busy/.test(r.meanwhile.said) && r.sent.join() === "messages.readFlagUpdate,messages.move",
+    "the mark shows at once, nothing is greyed out, the delete's row goes at once and its move is sent after the mark: " + JSON.stringify({ ...r, n }));
+});
+
+scenario("Delete pressed three times while the first move is held removes three rows at once, and the moves go one after another", async (h, expect) => {
+  const { page } = h;
+  const count = () => page.locator("#rows .row").count();
+  let release; const gate = new Promise(ok => { release = ok; });
+  let moves = 0;
+  h.mock.handler = async ({ name }) => { if (name === "messages.move" && ++moves === 1) await gate; return null; };
+  await page.locator("#rows .row").first().click(); await page.locator("#list").focus();
+  const n = await count();
+  for (let k = 0; k < 3; k++) await page.keyboard.press("Delete");
+  await page.waitForTimeout(200);
+  const meanwhile = { rows: await count(), moves };
+  release();
+  for (let k = 0; k < 50 && moves < 3; k++) await sleep(100);
+  await page.waitForTimeout(300);
+  const after = { rows: await count(), moves, undo: await page.locator('#st-acts [data-act="undo"]').getAttribute("title") };
+  expect(meanwhile.rows === n - 3 && meanwhile.moves === 1 && after.moves === 3 && after.rows === n - 3 && /^Undo: delete/.test(after.undo),
+    "three rows leave at once, and three moves are sent, the second once the first is answered: " + JSON.stringify({ n, meanwhile, after }));
+});
+
+scenario("z pressed while a delete is on its way undoes the delete once it is sent", async (h, expect) => {
+  const { page } = h;
+  const count = () => page.locator("#rows .row").count();
+  let release; const gate = new Promise(ok => { release = ok; });
+  let moves = 0;
+  h.mock.handler = async ({ name }) => { if (name === "messages.move" && ++moves === 1) await gate; return null; };
+  await page.locator("#rows .row").first().click(); await page.locator("#list").focus();
+  const n = await count();
+  await page.keyboard.press("Delete"); await page.waitForTimeout(100);
+  await page.keyboard.press("z"); await page.waitForTimeout(150);
+  const meanwhile = { rows: await count(), moves };
+  release();
+  for (let k = 0; k < 50 && moves < 2; k++) await sleep(100);
+  await page.waitForTimeout(500);
+  const after = { rows: await count(), moves, redo: await page.locator('#st-acts [data-act="redo"]').getAttribute("title") };
+  expect(meanwhile.rows === n - 1 && meanwhile.moves === 1 && after.moves === 2 && after.rows === n && /^Redo: delete/.test(after.redo),
+    "the row leaves at once, and z waits for the delete and then takes it back: " + JSON.stringify({ n, meanwhile, after }));
+});
+
+scenario("z pressed while a delete is on its way that then fails undoes nothing, not the action before it", async (h, expect) => {
+  const { page } = h;
+  const count = () => page.locator("#rows .row").count();
+  const starred = () => page.locator("#rows .row").nth(1).locator(".st.on").count();
+  await page.locator("#rows .row").nth(1).click(); await page.locator("#list").focus();
+  await page.keyboard.press("s");
+  await page.waitForFunction(() => /^starred 1 message/.test(document.getElementById("st-msg").textContent), null, { timeout: 5000 }).catch(() => {});
+  let release; const gate = new Promise(ok => { release = ok; });
+  h.mock.handler = async ({ name }) => { if (name !== "messages.move") return null; await gate; return { error: { code: "EC-5003", message: "Internal error" } }; };
+  await page.locator("#rows .row").first().click(); await page.locator("#list").focus();
+  const n = await count(), before = await starred();
+  await page.keyboard.press("Delete"); await page.waitForTimeout(100);
+  await page.keyboard.press("z"); await page.waitForTimeout(150);
+  const meanwhile = await count();
+  release();
+  await page.waitForFunction(() => /^nothing to undo/.test(document.getElementById("st-msg").textContent), null, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  const after = { rows: await count(), starred: await starred(), said: await page.locator("#st-msg").textContent(), undo: await page.locator('#st-acts [data-act="undo"]').getAttribute("title") };
+  expect(before === 1 && meanwhile === n - 1 && after.rows === n && after.starred === 1 && /^nothing to undo/.test(after.said) && /^Undo: star/.test(after.undo),
+    "the refused delete puts the row back, and z leaves the star made before it: " + JSON.stringify({ n, before, meanwhile, after }));
+});
+
+scenario("a double click on the toolbar's Delete deletes one message", async (h, expect) => {
+  const { page } = h;
+  const count = () => page.locator("#rows .row").count();
+  let moves = 0;
+  h.mock.handler = async ({ name }) => { if (name === "messages.move") moves++; return null; };
+  await page.locator("#rows .row").first().click();
+  const n = await count();
+  await page.locator('#toolbar [data-act="delete"]').dblclick();
+  await page.waitForTimeout(800);
+  const after = { rows: await count(), moves };
+  expect(after.rows === n - 1 && after.moves === 1, "the second click of the double click deletes nothing: " + JSON.stringify({ n, after }));
+});
+
+scenario("a folder opened again shows its rows, cursor and open message while its list is asked for, and keeps the rows that did not change", async (h, expect) => {
+  const { page, mock } = h, r = {};
+  await page.locator("#rows .row").nth(1).click(); await page.waitForTimeout(500);
+  await folder(page, "Sent");
+  // Inbox's list held, and answered with a new message on top of the ones it had
+  let hold = true, release; const gate = new Promise(ok => { release = ok; });
+  mock.handler = async ({ name, uri }) => {
+    if (!hold || name !== "messageGroups.getList" || !/folderId%3A1\b/.test(uri)) return;
+    await gate;
+    const fresh = { ...msg(1, "1"), id: "MSG1_NEW", headers: { ...msg(1, "1").headers, subject: "Brand new", date: String(Math.floor(Date.now() / 1000)) } };
+    return { responses: [{ id: "GetMessageGroupList", httpCode: 200, response: { result: { messages: [fresh, ...Array.from({ length: 8 }, (_, i) => msg(i + 1, "1"))], query: {} } } }] };
+  };
+  await page.locator("#folder-list .folder", { hasText: "Inbox" }).first().click(); await page.waitForTimeout(300);
+  // each row shown while the list is asked for is the same element once the answer is in
+  r.meanwhile = await page.evaluate(() => ({ rows: document.querySelectorAll("#rows .row").length, title: document.getElementById("list-title").textContent,
+    sel: [...document.querySelectorAll("#rows .row")].findIndex(e => e.classList.contains("sel")), reader: document.getElementById("r-subject").textContent,
+    focus: document.activeElement?.id }));
+  await page.evaluate(() => document.querySelectorAll("#rows .row").forEach((el, i) => { el.dataset.kept = String(i); }));
+  release();
+  await page.waitForFunction(() => document.querySelector("#rows .row .sb")?.textContent.startsWith("Brand new"), null, { timeout: 5000 }).catch(() => {});
+  hold = false;
+  r.after = await page.evaluate(() => { const rows = [...document.querySelectorAll("#rows .row")];
+    return { first: rows[0]?.querySelector(".sb")?.textContent, rows: rows.length, kept: rows.slice(1).map(el => el.dataset.kept).join(","), newKept: !!rows[0]?.dataset.kept,
+      sel: document.querySelector("#rows .row.sel .sb")?.textContent }; });
+  expect(r.meanwhile.rows === 8 && r.meanwhile.title === "Inbox" && r.meanwhile.sel === 1 && r.meanwhile.reader === "Subject 1-2" && r.meanwhile.focus === "list"
+    && /^Brand new/.test(r.after.first) && r.after.rows === 9 && r.after.kept === "0,1,2,3,4,5,6,7" && !r.after.newKept && /^Subject 1-2/.test(r.after.sel),
+    "Inbox shows its rows, cursor and message at once, and the refresh adds the new mail in place of nothing else: " + JSON.stringify(r));
 });
 
 scenario("Contacts forgets an address with no mail left, on its page and when its mail is deleted, and undo brings it back", async (h, expect) => {

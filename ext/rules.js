@@ -101,7 +101,7 @@ function newId() {
   return "r-" + [...bytes].map(b => (b % 32).toString(32)).join("");
 }
 // A local calendar day, YYYY-MM-DD.
-const ymd = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+export const ymd = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const midnight = (day, plus = 0) => { const [y, m, d] = day.split("-").map(Number); return new Date(y, m - 1, d + plus).getTime(); };
 // When a message arrived, in ms: the row's date, which both adapters give as epoch seconds.
 export const arrivedAt = m => Number(m?.headers?.date || 0) * 1000;

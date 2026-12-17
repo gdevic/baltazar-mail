@@ -41,12 +41,12 @@ const KEY = { rules: "rules", state: "ruleState", activity: "ruleActivity", note
 const NOTES_MAX = 100;           // messages Notify me lists at most, the newest
 
 // hooks: { account(), signedIn(), folders(), me() (the user's addresses, lowercased, a Set),
-//   setFlagRows, moveRows, labelRows (mail.js's changes to rows), inTurn(fn, { arrival }) (a change
-//   in its turn among the user's; arrival: a run's filing of new mail), undoable(entry),
+//   setFlagRows, moveRows, labelRows (actions.js's changes to rows), inTurn(fn, { arrival }) (a
+//   change in its turn among the user's; arrival: a run's filing of new mail), undoable(entry),
 //   status(msg), statusQuietly(msg), notify(text, opts), about(row) (the history's words for one
-//   message), touchedSince(ids, t) (the ids an action of the user's has changed since t),
-//   quotable(body) (the HTML a forward quotes), images(row, body) (whether the reader would load its
-//   remote pictures), scheduleSend(job), failed(e, what) }
+//   message), touchedSince(ids, t) (the ids an action of the user's has changed since t, or is
+//   changing), quotable(body) (the HTML a forward quotes), images(row, body) (whether the reader
+//   would load its remote pictures), scheduleSend(job), failed(e, what) }
 let hooks = null;
 const watchers = new Set(), noteWatchers = new Set();
 let store = { v: 1, account: "", list: [] }, loading = null;
@@ -672,14 +672,15 @@ async function apply(items, ctx, { trigger, at, sending = true }) {
   const parts = [];
   // a run on new mail files it as it arrives: what is new goes with it (inTurn's arrival)
   if (groups.size) await hooks.inTurn(async () => {
-    // what the user changed up to this turn, the user's action before it included
-    const late = hooks.touchedSince(items.map(i => i.m.id), at);
     // labels, then flags, then moves, which take a message out of the folder its flags were set in
     const order = [...groups.values()].sort((a, b) => ["label", "read", "star", "move"].indexOf(a.kind) - ["label", "read", "star", "move"].indexOf(b.kind));
     for (const g of order) {
-      const left = g.rows.filter(m => !late.has(m.id));
-      for (let i = 0; i < left.length; i += CHUNK) {
-        const rows = left.slice(i, i + CHUNK);
+      for (let i = 0; i < g.rows.length; i += CHUNK) {
+        // what the user changed up to now: before this turn, the action before it included, and
+        // while it runs
+        const part = g.rows.slice(i, i + CHUNK), late = hooks.touchedSince(part.map(m => m.id), at);
+        const rows = part.filter(m => !late.has(m.id));
+        if (!rows.length) continue;
         let c = null;
         try {
           c = g.kind === "move" ? await hooks.moveRows(rows, g.dest)

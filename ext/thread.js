@@ -1,4 +1,4 @@
-// A conversation's messages as a tree, for the conversation view (mail.js): the original on top,
+// A conversation's messages as a tree, for the conversation view (views.js): the original on top,
 // each reply beneath the message it answers, one step further in, and the replies to one message
 // oldest first. A reply hangs from the message its In-Reply-To names when that one is listed;
 // failing that, from the nearest of its References that is (References run oldest first, so it is

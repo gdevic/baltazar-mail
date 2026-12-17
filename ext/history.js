@@ -1,5 +1,5 @@
 // The undo history: one list of what can be taken back, oldest first, at most MAX entries, kept
-// in the page's memory until it is reloaded or closed (mail.js holds it and draws it). An entry
+// in the page's memory until it is reloaded or closed (undo.js holds it and draws it). An entry
 // is done (its change stands) or undone (taken back, ready to be redone). Each entry names what it
 // changed, its touches: keys such as m:<id>:folder, m:<id>:read and m:<id>:star for a message's
 // folder, read flag and star, and c:<address> for a contact as a whole, since a contact's undo

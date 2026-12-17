@@ -1,5 +1,5 @@
 // The composer's symbol picker: 16 fixed symbols, and up to 16 of the user's own, kept in
-// chrome.storage.local: the text symbols found in mail the user exchanges with people (mail.js,
+// chrome.storage.local: the text symbols found in mail the user exchanges with people (reader.js,
 // learnSymbols), and any one pasted on its own in the composer (compose.js).
 
 // Restrained ones only: the faces are the slight ones, and the rest are drawn like text.

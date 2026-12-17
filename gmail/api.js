@@ -897,7 +897,7 @@ const urlSize = u => typeof u === "string" ? u.length : 0;
 const bytesCache = new Map();
 // A message's parts read again (60 units), for a part partRefs does not hold: once for all the parts
 // of that message asked for meanwhile, as its inline pictures and thumbnails are asked for together.
-// A body the client kept from an earlier opening (readBody in mail.js) leaves its parts unnoted
+// A body the client kept from an earlier opening (readBody in reader.js) leaves its parts unnoted
 // until then, once newer parts have taken their place.
 const noting = new Map();          // message id -> its parts being read
 function noteParts(msgId) {

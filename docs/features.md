@@ -12,6 +12,7 @@ What Baltazar Mail does, in full. The two editions, for Yahoo Mail™ and for Gm
 - Remote images loaded automatically except in Spam and Trash.
 - A picture that cannot load, one its sender's server no longer has for instance, shows in its place the text its sender wrote for it (its alt text), styled as the sender styled it, or nothing when it has none, never a broken-image icon. A reply or forward still carries the picture itself.
 - A message opened again in the same tab shows at once, without asking the mail service, from the messages the tab has opened; drafts, and mail in Spam and Trash, are fetched each time. Reloading the tab starts afresh.
+- A folder opened again in the same tab shows the messages it showed last at once, with the highlighted message, the selection, the open message and the place in the list. The tab then brings the list up to date: it adds new mail and leaves the rest of the list in place. Starred, and a search or a conversation you go back to with Esc, do the same. The tab keeps the newest 30 views this way, in its memory only. Trash is always loaded afresh, since Delete there deletes for good.
 
 In a dark theme messages are darkened to match, keeping their colours' hues and leaving images alone; the ☀ button in the message header shows them in their original colours instead.
 
@@ -29,7 +30,7 @@ The invisible pictures that tell a sender you opened a message are taken out of 
 
 ## Mailbox actions
 
-Read/unread, star, archive, move, delete, spam and not spam, on one message or a selection (click, Shift-click for a range, Ctrl-click for single rows), with multi-level undo and redo. A trash icon beside each row's date deletes it without opening it. The reader has its own Delete button, for the open message alone; for a message in Trash it reads Undelete and moves it to Inbox without asking.
+Read/unread, star, archive, move, delete, spam and not spam, on one message or a selection (click, Shift-click for a range, Ctrl-click for single rows), with multi-level undo and redo. Each action shows at once, and the next one can follow without waiting. The requests go to the mail service one at a time, in the order you made them. The tab puts back what the service refuses where it was, and a notice says why. Closing the tab while a change is still to be sent asks first. A trash icon beside each row's date deletes it without opening it. The reader has its own Delete button, for the open message alone; for a message in Trash it reads Undelete and moves it to Inbox without asking.
 
 Right-click a message for these and for Reply, Reply all, Forward, Print, Show conversation and Find all from, with each shortcut shown, and in Trash for Undelete, which moves it to Inbox. A draft has Edit there instead, and is not archived, moved or marked as spam; deleting the draft you are writing saves what you typed first and closes it, so undo brings it back as you left it. Delete in Trash is for good, and asks first.
 
