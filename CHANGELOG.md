@@ -8,6 +8,7 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 
 - A folder you opened before in the same mail tab shows its messages at once, with the message that was highlighted, the selection, the open message and the place in the list, and is then brought up to date. Starred, and a search or a conversation you go back to with Esc, do the same. Trash is always loaded afresh, since Delete there deletes for good.
 - When you delete, archive, move, mark or star messages, or mark them as spam, the list shows the change at once, and the next action no longer waits for the mail service to answer the one before. A second Delete pressed quickly deletes the next message instead of saying "busy". The requests still go one at a time, in the order you made them. The tab puts back a change the mail service refuses, and a notice says why. Closing the tab while a change is still to be sent asks first.
+- When the pointer is on a row's trash icon, an outline shows the whole area that deletes on a click. When the row is one of several selected rows, the outline shows on every selected row, since the click deletes them all.
 
 ## 0.26.1 (2026-12-15)
 

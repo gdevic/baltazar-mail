@@ -214,7 +214,9 @@ body.dragging iframe { pointer-events: none; }
 .row .tr svg, .prow .tr svg, .rrow .tr svg { width: calc(13 * var(--fu)); height: calc(13 * var(--fu)); }
 .row .tr path, .prow .tr path, .rrow .tr path { stroke-width: 1.4; }
 .row:hover .tr, .row.sel .tr, .row.marked .tr, .prow:hover .tr, .prow.sel .tr, .prow.marked .tr, .rrow:hover .tr, .rrow.sel .tr, .rrow.marked .tr { visibility: visible; }
-.row .tr:hover, .prow .tr:hover, .rrow .tr:hover { color: var(--accent); }
+/* the outline marks the whole area that takes the click, which is wider and taller than the icon; on a selected row it shows on every selected row, since the click deletes them all (a pinned contact, which is not deleted, has no trash) */
+.row .tr:hover, .prow .tr:hover, .rrow .tr:hover,
+#rows:has(.row.marked .tr:hover) .row.marked .tr, #p-rows:has(.prow.marked .tr:hover) .prow.marked .tr, #ru-rows:has(.rrow.marked .tr:hover) .rrow.marked .tr { color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; border-radius: 3px; }
 .row .dt { display: flex; align-items: center; justify-content: flex-end; align-self: stretch; gap: calc(5.5 * var(--fu)); color: var(--fg3); font-family: var(--mono); font-size: calc(11 * var(--fu)); }
 .row.unread .fr, .row.unread .sb { color: var(--unread); font-weight: 600; }
 .row .sb mark { background: none; color: var(--accent); }
