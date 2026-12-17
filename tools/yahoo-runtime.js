@@ -218,8 +218,13 @@ const { launch, watchdog, viewerKey } = require("./harness");
   await f.waitForFunction(() => /Jorge Ruiz/.test(document.body.textContent), null, { timeout: 8000 });
   results.vDoc = await f.evaluate(() => document.body.textContent);
   await page.screenshot({ path: path.join(__dirname, "..", "out", "viewer-docx.png") }).catch(() => {});
+  const docWidth = () => f.evaluate(() => document.querySelector("section.docx").getBoundingClientRect().width);
+  const doc0 = await docWidth();
+  await page.click("#v-zin"); await page.waitForTimeout(300);
+  results.vDocZoom = { zoomBar: await page.locator("#v-zoom").isVisible(), zoomed: (await docWidth()) > doc0 * 1.1 };
   await next("budget.xlsx");
   f = await box();
+  results.vSheetZoomHidden = await page.locator("#v-zoom").isHidden();
   results.vSheet = await f.evaluate(() => ({ cells: [...document.querySelectorAll(".grid td")].map(t => t.textContent), tabs: document.querySelectorAll(".tabs button").length }));
   await f.locator(".tabs button", { hasText: "Q2" }).click();
   results.vSheet2 = await f.evaluate(() => [...document.querySelectorAll(".grid td")].map(t => t.textContent));
@@ -238,13 +243,13 @@ const { launch, watchdog, viewerKey } = require("./harness");
   results.rawFetches = Math.max(...Object.values(rawIds.reduce((n, id) => (n[id] = (n[id] || 0) + 1, n), {})));
   results.rawOrigin = rawCalls[0]?.origin;
 
-  // a file nothing can preview: offered as text when its bytes look like text, else as a hex dump
+  // a file nothing can preview: offered as text when its bytes look like text, and always as a hex dump
   mock.convFail = true;
   await page.locator("#v-prev").click();
   await page.waitForFunction(() => document.getElementById("v-name").textContent === "budget.xlsx" && !document.getElementById("v-body").textContent.startsWith("Loading"), null, { timeout: 15000 });
   await next("deck.pptx");
   await page.waitForSelector("#v-raw", { timeout: 15000 });
-  results.vRaw = { textLabel: await page.locator("#v-raw").textContent() };
+  results.vRaw = { textLabel: await page.locator("#v-raw").textContent(), textBin: await page.locator("#v-hex").textContent() };
   await page.locator("#v-raw").click();
   f = await box(); await f.waitForFunction(() => document.querySelector("pre"), null, { timeout: 5000 }).catch(() => {});
   results.vRaw.text = await f.evaluate(() => document.querySelector("pre")?.textContent || "");
@@ -274,9 +279,10 @@ const { launch, watchdog, viewerKey } = require("./harness");
   mock.deckBinary = true;   // a row no earlier step opened, so its source is fetched fresh
   await page.locator("#rows .row").nth(3).click(); await page.waitForTimeout(600);
   await view(6);
-  await page.waitForSelector("#v-raw", { timeout: 15000 });
-  results.vRaw.binLabel = await page.locator("#v-raw").textContent();
-  await page.locator("#v-raw").click();
+  await page.waitForSelector("#v-hex", { timeout: 15000 });
+  results.vRaw.binLabel = await page.locator("#v-hex").textContent();
+  results.vRaw.binText = await page.locator("#v-raw").count();
+  await page.locator("#v-hex").click();
   f = await box(); await f.waitForFunction(() => document.querySelector("pre.hex"), null, { timeout: 5000 }).catch(() => {});
   results.vRaw.hex = await f.evaluate(() => ({ dump: document.querySelector("pre.hex")?.textContent || "", note: document.querySelector(".note")?.textContent || "" }));
   await page.screenshot({ path: path.join(__dirname, "..", "out", "viewer-hex.png") }).catch(() => {});
@@ -965,8 +971,8 @@ const { launch, watchdog, viewerKey } = require("./harness");
     "an entry listed without a download link stays out of the strip, in the body fetched once and in the one kept: " + JSON.stringify(results.ghost));
   expect(results.attach.cards === 7 && results.attach.thumbs === 1 && results.attach.stripBelowBody && results.attach.labels.join(",") === "PDF,CSV,ZIP,,DOC,XLS,PPT", "attachment strip: " + JSON.stringify(results.attach));
   expect(/^ui-monospace, Consolas, Menlo, .*monospace$/.test(results.vMono || ""), "renderer monospace stack: " + results.vMono);
-  expect(results.vCsv.join(",") === "Z80,2,6502,1" && results.vZip.includes("src/main.c") && results.vImg === 1 && results.vDoc.includes("Jorge Ruiz") && results.vPdf.pages === 2 && results.vPdf.zoomed && results.vPdf.zoomBar && /page 1 of 2/.test(results.vPdf.meta) && results.vZoomHidden && results.vClosed, "viewer: " + JSON.stringify([results.vCsv, results.vZip, results.vImg, results.vDoc, results.vPdf, results.vZoomHidden, results.vClosed]));
-  expect(results.vSheet.cells.join(",") === "Item,Cost,Z80,2.5,6502,1.25" && results.vSheet.tabs === 2 && results.vSheet2.join(",") === "Item,Cost,68000,9", "spreadsheet: " + JSON.stringify([results.vSheet, results.vSheet2]));
+  expect(results.vCsv.join(",") === "Z80,2,6502,1" && results.vZip.includes("src/main.c") && results.vImg === 1 && results.vDoc.includes("Jorge Ruiz") && results.vDocZoom.zoomBar && results.vDocZoom.zoomed && results.vPdf.pages === 2 && results.vPdf.zoomed && results.vPdf.zoomBar && /page 1 of 2/.test(results.vPdf.meta) && results.vZoomHidden && results.vClosed, "viewer: " + JSON.stringify([results.vCsv, results.vZip, results.vImg, results.vDoc, results.vDocZoom, results.vPdf, results.vZoomHidden, results.vClosed]));
+  expect(results.vSheet.cells.join(",") === "Item,Cost,Z80,2.5,6502,1.25" && results.vSheet.tabs === 2 && results.vSheet2.join(",") === "Item,Cost,68000,9" && results.vSheetZoomHidden, "spreadsheet: " + JSON.stringify([results.vSheet, results.vSheet2, results.vSheetZoomHidden]));
   expect(results.vSlides.pages === 5 && results.vSlides.text.includes("Slide one") && results.vSlides.clean && results.vSlides.retried && results.vSlides.docId === "DOC8" && results.vKeyForward &&
     !results.vSlides.escaped && results.vSlides.styled === "26.6667px", "converter: " + JSON.stringify(results.vSlides));
   {
@@ -979,8 +985,8 @@ const { launch, watchdog, viewerKey } = require("./harness");
     expect(unexpected.length === 0, "content security policy blocked something the app needs: " + JSON.stringify(unexpected.slice(0, 5)));
   }
   expect(results.vSandbox.origin === "null" && results.vSandbox.cookies === "blocked" && results.vSandbox.chrome === false && results.vSandbox.fetch === "blocked" && !results.vSandbox.reached, "sandbox isolation: " + JSON.stringify(results.vSandbox));
-  expect(results.vRaw.textLabel === "View as text" && results.vRaw.text === "not really a deck" && results.vRaw.textMeta.includes("as text") &&
-    results.vRaw.binLabel === "View as binary" && results.vRaw.hex.dump === "00000000  50 4b 03 04 14 00 00 00  41 42                    PK......AB" &&
+  expect(results.vRaw.textLabel === "View as text" && results.vRaw.textBin === "View as binary" && results.vRaw.text === "not really a deck" && results.vRaw.textMeta.includes("as text") &&
+    results.vRaw.binLabel === "View as binary" && results.vRaw.binText === 0 && results.vRaw.hex.dump === "00000000  50 4b 03 04 14 00 00 00  41 42                    PK......AB" &&
     results.vRaw.hex.note === "10 bytes, shown as offset, hex and ASCII.", "view as text or binary: " + JSON.stringify(results.vRaw));
   {
     const d = results.darkReader;

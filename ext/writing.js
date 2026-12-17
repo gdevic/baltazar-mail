@@ -7,6 +7,7 @@ import { $, plainSubject, settings, state } from "./state.js";
 import { clearNotice, handleError, notify, status } from "./notices.js";
 import { loadFolders } from "./folders.js";
 import { imagesLeft, inlineImages } from "./clean.js";
+import { isMessageFile, readMessage, withPictures } from "./mime.js";
 import { bodyImages, currentBody, messageGone } from "./reader.js";
 import { busy, byIds } from "./actions.js";
 import { showUndo } from "./undo.js";
@@ -79,13 +80,26 @@ function emlName(m, taken) {
   return name;
 }
 
+// A saved draft's body (api.body) as the composer takes it when the draft is opened again. A draft
+// that carries a message (an attached .eml) comes with that message's text after its own, as the
+// reader shows it; its own text is read from its source instead, with its pictures in place, so
+// that a save does not put the attached message's text into the draft as the user's. No part of
+// the attached message is listed as a file of the draft (Yahoo's are left out by ownFiles), so
+// none is sent twice.
+export async function draftBody(id) {
+  const r = await api.body(id);
+  if (!r.attachments.some(isMessageFile)) return r;
+  const own = readMessage(await api.rawMessage(id));
+  return { ...r, html: own.html != null ? withPictures(own.html, own.images) : "", text: own.text, hasHtml: own.html != null };
+}
+
 export async function editDraft(i, { anyway = false } = {}) {
   const m = state.messages[i]; if (!m) return;
   const seq = ++composeSeq;              // a later click on another draft wins
   if (!(await compose.close(true))) return;
   status("loading draft...");
   let r;
-  try { r = await api.body(m.id); } catch (e) { if (api.isGone(e)) messageGone(m.id); else handleError(e, "draft"); return; }
+  try { r = await draftBody(m.id); } catch (e) { if (api.isGone(e)) messageGone(m.id); else handleError(e, "draft"); return; }
   if (seq !== composeSeq) return;
   // Each save replaces the draft, so its inline images and attachments must travel again with
   // it: images as embedded data, attachments as files fetched from the provider. If they cannot

@@ -109,7 +109,7 @@ Right-click Rules to export them to a file or import one. Keep in mailbox, at th
 
 ## Attachments
 
-Attachments are listed under the message and previewed in place: PDF with selectable text and zoom, Word, Excel and other spreadsheets, PowerPoint, older Word, RTF and OpenDocument text and slides through Yahoo's converter, images, text and code, CSV, HTML, attached messages (.eml: their sender, recipients, date and subject over their text), audio, video and ZIP listings. Anything else up to 100 KB can be read as text, or as a hex dump when it is binary.
+Attachments are listed under the message and previewed in place: PDF with selectable text and zoom, Word with zoom, Excel and other spreadsheets, PowerPoint, older Word, RTF and OpenDocument text and slides through Yahoo's converter, images, text and code, CSV, HTML, attached messages (.eml: their sender, recipients, date and subject over their text), audio, video and ZIP listings. Anything else can be viewed as binary, as a hex dump of its first 1 MB, and a file of 100 KB or less that is text can also be viewed as text.
 
 A picture opens whole on a grey checkerboard, as in an image editor, with its size and zoom in the title bar: the mouse wheel zooms it about the pointer (+, - and 0 work too), stopping at its own size on the way, and while it is larger than the pane, dragging moves it.
 

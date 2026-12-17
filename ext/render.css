@@ -21,8 +21,10 @@ table.plain tr:nth-child(even) td { background: color-mix(in srgb, var(--bg2) 33
 #root.pdf { background: #525659; }
 #root.pdf .pdfViewer .page { margin: 10px auto; border: 0; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
 
-/* Word */
+/* Word: what the pages lie on is as wide as the pane, or as the widest page with its margin when
+   that is wider, so a page wider than the pane scrolls to both of its edges. */
 #root.doc { background: #e8e8e8; }
+#root.doc .docx-wrapper { width: max-content; min-width: 100%; box-sizing: border-box; }
 
 /* Spreadsheets */
 #root.sheet { display: flex; flex-direction: column; overflow: hidden; }

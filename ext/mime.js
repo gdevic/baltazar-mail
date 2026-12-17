@@ -1,6 +1,7 @@
-// Minimal MIME reader: pulls one attachment's bytes out of a raw RFC 822 message, and reads an
-// attached message for the viewer. Parts are numbered the IMAP way (1, 2, 2.1, ...), which is how
-// Yahoo's partId counts them.
+// Minimal MIME reader: pulls one attachment's bytes out of a raw RFC 822 message, and reads a
+// message's own text and files: an attached message for the viewer, a reopened draft's own text
+// for the composer. Parts are numbered the IMAP way (1, 2, 2.1, ...), which is how Yahoo's partId
+// counts them.
 
 const latin1 = bytes => {
   let s = "";
@@ -192,6 +193,18 @@ function decodeBody(s, p) {
 // A filename as it is compared: in one Unicode form, trimmed, without regard to case.
 export const norm = n => String(n || "").normalize("NFC").trim().toLowerCase();
 
+// Whether a file of a message, as the adapters list them (type and subtype), is a message it
+// carries: an attached .eml.
+export const isMessageFile = a => String(a?.type || "").toLowerCase() === "message" && String(a?.subtype || "").toLowerCase() === "rfc822";
+// A message's files without the parts of a message it carries: Yahoo lists those as files of the
+// message as well (part 18.2 under the attached message 18), but they are that message's, which
+// names them when it is previewed, and a draft or a forward that took them as its own would send
+// them twice.
+export function ownFiles(list) {
+  const inner = (list || []).filter(a => isMessageFile(a) && a.partId).map(a => `${a.partId}.`);
+  return inner.length ? list.filter(a => !inner.some(p => String(a.partId ?? "").startsWith(p))) : list;
+}
+
 // The part Yahoo calls partId, cross-checked by filename (some servers number differently).
 export function extract(parsed, partId, filename) {
   const { s, parts } = parsed;
@@ -218,4 +231,13 @@ export function readMessage(bytes) {
   const images = own.filter(p => p.cid && p.type.startsWith("image/") && shown.includes(`cid:${p.cid.toLowerCase()}`)).map(p => ({ cid: p.cid, type: p.type, bytes: decodeBody(s, p) }));
   const files = own.filter(p => file(p) && !images.some(i => i.cid === p.cid)).map(p => p.filename || "Untitled");
   return { headers, html: html.length ? html.join("\n") : null, text: text.join("\n"), images, files };
+}
+
+// The HTML of readMessage with the pictures it shows by Content-ID (its images) in place, as
+// data: URLs.
+export function withPictures(html, images) {
+  const b64 = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)); return btoa(s); };
+  const literal = s => s.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&");
+  for (const img of images) html = html.replace(new RegExp("cid:" + literal(img.cid), "gi"), "data:" + img.type + ";base64," + b64(img.bytes));
+  return html;
 }

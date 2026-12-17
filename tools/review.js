@@ -585,7 +585,7 @@ scenario("in a dark theme the viewers take the app's colours, a document's pages
   expect(doc.desk === app.bg && doc.page === "rgb(255, 255, 255)" && doc.scheme === "light", "a Word document's pages stay white on the app's background: " + JSON.stringify(doc));
   await page.click("#v-close");
   // the HTML attachment: darkened as the reader darkens a message, and as written when messages are
-  const html = async () => { await page.locator("#r-attach .att-card").nth(1).click(); await page.waitForSelector("#v-body iframe[sandbox='']", { timeout: 10000 }); const s = await page.locator("#v-body iframe").getAttribute("srcdoc"); await page.click("#v-close"); return s; };
+  const html = async () => { await page.locator("#r-attach .att-card").nth(1).click(); await page.waitForSelector("#v-body iframe[sandbox='allow-same-origin']", { timeout: 10000 }); const s = await page.locator("#v-body iframe").getAttribute("srcdoc"); await page.click("#v-close"); return s; };
   const dark = await html();
   expect(/color-scheme:dark/.test(dark) && !/#ffffff/i.test(dark) && !/color:\s*#000000/i.test(dark) && /Hello/.test(dark), "an HTML attachment is darkened: " + dark.slice(-260));
   await page.click("#r-dark"); await page.waitForTimeout(300);
@@ -610,6 +610,11 @@ scenario("an attached message opens as a message: its sender, recipients, date a
   expect(/^From: Eva <eva@x\.com> To: me@y\.com Date: .+ Subject: Plan Attached: a\.pdf Meet at ten\.$/.test(shown.text) && shown.img === "data:image/png;base64,",
     "its headers over its text, the quoted-printable undone, its picture in place: " + JSON.stringify(shown));
   expect(/default-src 'none'/.test(doc) && !/cid:p1@x/.test(doc), "in the frame that loads nothing but what it holds: " + doc.slice(0, 200));
+  // the viewer's keys work with the focus in the message: Esc there closes the viewer
+  await page.frameLocator("#v-body iframe").locator("body").click();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+  expect(await page.locator("#viewer").isHidden(), "Esc pressed in the attached message closes the viewer");
 });
 
 scenario("a PDF the viewer has to repair is shown without a warning in the console", async ({ page, mock, FX }, expect) => {
@@ -655,7 +660,7 @@ scenario("a file the converter refuses has no preview, with no reason given unle
   const notice = async refusal => {
     answer = refusal;
     await page.locator("#r-attach .att-card", { hasText: "deck.pptx" }).click();
-    await page.waitForSelector("#v-body .v-center #v-dl2", { timeout: 15000 });
+    await page.waitForSelector("#v-body .v-center #v-raw", { timeout: 15000 });
     const text = await page.locator("#v-body .v-center").textContent();
     await page.click("#v-close");
     return text;
@@ -663,8 +668,8 @@ scenario("a file the converter refuses has no preview, with no reason given unle
   await page.locator("#rows .row").nth(1).click(); await page.waitForTimeout(800);
   const refused = await notice(top => ({ id: top.id, httpCode: 400, response: { error: { code: "EC-4001" } } }));
   const locked = await notice(top => ({ id: top.id, httpCode: 200, response: { code: 816, statuscode: 600, pages: {} } }));
-  expect(/^No preview available for this file\. View as text/.test(refused), "a refusal says only that there is no preview: " + refused);
-  expect(/^No preview available for this file \(it is password protected\)\. View as text/.test(locked), "a password-protected file says so: " + locked);
+  expect(/^No preview available for this file\. View as text View as binary$/.test(refused), "a refusal says only that there is no preview, with no Download of its own beside the bar's: " + refused);
+  expect(/^No preview available for this file \(it is password protected\)\. View as text View as binary$/.test(locked), "a password-protected file says so: " + locked);
 });
 
 // ---------- address book ----------

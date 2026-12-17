@@ -9,6 +9,15 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 - A folder you opened before in the same mail tab shows its messages at once, with the message that was highlighted, the selection, the open message and the place in the list, and is then brought up to date. Starred, and a search or a conversation you go back to with Esc, do the same. Trash is always loaded afresh, since Delete there deletes for good.
 - When you delete, archive, move, mark or star messages, or mark them as spam, the list shows the change at once, and the next action no longer waits for the mail service to answer the one before. A second Delete pressed quickly deletes the next message instead of saying "busy". The requests still go one at a time, in the order you made them. The tab puts back a change the mail service refuses, and a notice says why. Closing the tab while a change is still to be sent asks first.
 - When the pointer is on a row's trash icon, an outline shows the whole area that deletes on a click. When the row is one of several selected rows, the outline shows on every selected row, since the click deletes them all.
+- A Word document (.docx) in the attachment viewer opens with its pages as wide as the viewer, as a PDF does, and has the zoom buttons a PDF has: + and - zoom it, and Fit makes its pages as wide as the viewer again. The keys +, - and 0 do the same. A page wider than the viewer scrolls sideways to both of its edges, where its left part was cut off.
+- The attachment viewer's notice for a file it cannot preview, or one too large to preview, has no Download button of its own, since Download is in the viewer's bar.
+- Any file the attachment viewer cannot preview, whatever its size, can be viewed as binary: a hex dump of its first 1 MB. A file of 100 KB or less that is text can also be viewed as text.
+
+### Fixed
+
+- In the attachment viewer, Esc, ← and → work after a click inside an HTML file or an attached message (.eml).
+- A draft that carries an attached message, opened again from Drafts, took that message's text into your own text, and in the Yahoo edition its files as the draft's own, so the sent message showed the text twice and listed those files again. A reopened draft now holds only your own text and files.
+- In the Yahoo edition, the attachments under a message listed the files inside an attached message as well. They are left out, as the attached message's preview names them.
 
 ## 0.26.1 (2026-12-15)
 

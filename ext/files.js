@@ -11,7 +11,7 @@
 
 import { tile, sizeStr, open as preview, download, downloadZip } from "./viewer.js";
 import { esc, noBidi, plural } from "./text.js";
-import { norm } from "./mime.js";
+import { norm, ownFiles } from "./mime.js";
 
 const $ = id => document.getElementById(id);
 const PAGE = 100;               // messages a page of the list reads, unless the provider asks for fewer (hooks.page)
@@ -29,12 +29,13 @@ export const isFile = a => !!a && a.disposition !== "inline" && (!!a.filename ||
 const sameAs = a => a.objectId ? `o:${a.objectId}` : a.filename && a.size ? `n:${norm(a.filename)}:${a.size}` : null;
 
 // The entries for list rows, newest message first: each file with its row, its message's id
-// (msgId) and how many messages carry it (copies). seen holds the entries already listed, so a
-// further page counts its copies against them; listed(a) says whether the provider can fetch a file.
+// (msgId) and how many messages carry it (copies), without the parts of an attached message
+// (ownFiles). seen holds the entries already listed, so a further page counts its copies against
+// them; listed(a) says whether the provider can fetch a file.
 export function filesOf(rows, { seen = new Map(), listed = () => true } = {}) {
   const out = [];
   for (const row of rows || []) {
-    (Array.isArray(row.attachments) ? row.attachments : []).forEach((a, i) => {
+    ownFiles(Array.isArray(row.attachments) ? row.attachments : []).forEach((a, i) => {
       if (!isFile(a) || !listed(a)) return;
       const same = sameAs(a), prev = same && seen.get(same);
       if (prev) { prev.copies++; return; }

@@ -6,7 +6,7 @@
 import { asText, hexDump } from "./bytes.js";
 import { esc, noBidi, plural } from "./text.js";
 import { zipWriter, flatName, uniqueName } from "./zip.js";
-import { readMessage } from "./mime.js";
+import { readMessage, withPictures } from "./mime.js";
 
 const $ = id => document.getElementById(id);
 export const sizeStr = n => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`;
@@ -352,15 +352,30 @@ async function show(i) {
     } else if (k === "html" || k === "message") {
       const { html, page } = hooks.attachedHtml(k === "html" ? await textOf(blob) : messageHtml(readMessage(new Uint8Array(await blob.arrayBuffer()))));
       if (stale()) return;
-      body.innerHTML = `<iframe sandbox="" referrerpolicy="no-referrer" title="${k === "html" ? "HTML" : "Message"}"></iframe>`;
-      const frame = body.querySelector("iframe");
+      // As the reader's frame of a message: cleaned HTML that runs no scripts (no allow-scripts,
+      // and its CSP has no script-src) but shares the app's origin, so the viewer hears the keys
+      // it answers (Esc, ← and →) while the page has the focus.
+      const frame = document.createElement("iframe");
+      frame.setAttribute("sandbox", "allow-same-origin");
+      frame.setAttribute("referrerpolicy", "no-referrer");
+      frame.title = k === "html" ? "HTML" : "Message";
       if (page) frame.style.background = page.bg;
+      frame.addEventListener("load", () => frame.contentDocument?.addEventListener("keydown", e => {
+        if (["Escape", "ArrowLeft", "ArrowRight"].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) onKey(e);
+      }));
       frame.srcdoc = `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">` +
         (page ? `<style>html{background:${page.bg};color-scheme:dark}body{color:${page.fg}}a{color:${page.link}}</style>` : "") + html;
+      body.replaceChildren(frame);
     } else if (k === "zip") {
       await sandboxed(ctx, { kind: "zip", bytes: await blob.arrayBuffer() });
     } else {
-      if (blob.size > 3 * 1048576) { body.innerHTML = center(`Too large to preview (${sizeStr(blob.size)}). <button id="v-dl2">Download</button>`); $("v-dl2").onclick = () => download(a); return; }
+      if (blob.size > 3 * 1048576) {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (stale()) return;
+        body.innerHTML = center(`Too large to preview (${sizeStr(blob.size)}). ${rawButtons(false)}`);
+        hookRaw(ctx, bytes, null);
+        return;
+      }
       await sandboxed(ctx, { kind: "text", text: await textOf(blob), ext });
     }
   } catch (e) {
@@ -368,19 +383,16 @@ async function show(i) {
     // The renderer or the bytes failed: the provider's converter, then its plain text, then give up.
     try { if (!converted && k !== "image" && k !== "audio" && k !== "video" && k !== "zip") return await showConverted(ctx); } catch {}
     if (stale()) return;
-    // A small file nothing could preview can still be read: as text when it looks like text,
-    // otherwise as a hex dump.
+    // A file nothing could preview can still be looked at as it is (rawButtons). A small one's
+    // bytes are fetched now, to tell whether it is text; a larger one's when its dump is asked
+    // for. Any file can be saved with the bar's Download, so the notice has no button of its own
+    // for that.
     let raw = null;
-    if ((a.size || 0) <= RAW_VIEW_MAX) {
-      try { raw = new Uint8Array(await (await fetchBlob(a)).arrayBuffer()); } catch {}
-      if (raw && raw.length > RAW_VIEW_MAX) raw = null;
-    }
+    if ((a.size || 0) <= RAW_VIEW_MAX) { try { raw = new Uint8Array(await (await fetchBlob(a)).arrayBuffer()); } catch {} }
     if (stale()) return;
-    const text = raw && asText(raw);
-    body.innerHTML = center(`No preview available for this file${e instanceof NoPreview ? "" : ` (${esc(e.message)})`}. ` +
-      (raw ? `<button id="v-raw">${text != null ? "View as text" : "View as binary"}</button> ` : "") + `<button id="v-dl2">Download</button>`);
-    $("v-dl2").onclick = () => download(a);
-    if (raw) $("v-raw").onclick = () => showRaw(ctx, raw, text);
+    const text = raw && raw.length <= RAW_VIEW_MAX ? asText(raw) : null;
+    body.innerHTML = center(`No preview available for this file${e instanceof NoPreview ? "" : ` (${esc(e.message)})`}. ${rawButtons(text != null)}`);
+    hookRaw(ctx, raw, text);
   }
 }
 
@@ -391,25 +403,34 @@ function messageHtml(m) {
   const h = m.headers, when = h.date && !isNaN(Date.parse(h.date)) ? new Date(h.date).toLocaleString() : h.date || "";
   const row = (name, v) => v ? `<div><b>${name}:</b> ${esc(noBidi(v))}</div>` : "";
   const head = `<div style="font:13px sans-serif;padding-bottom:8px;margin-bottom:12px;border-bottom:1px solid #8888">${row("From", h.from)}${row("To", h.to)}${row("Cc", h.cc)}${row("Date", when)}${row("Subject", h.subject)}${m.files.length ? row("Attached", m.files.join(", ")) : ""}</div>`;
-  const b64 = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)); return btoa(s); };
-  const literal = s => s.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&");
-  let text = m.html ?? `<div style="white-space:pre-wrap">${esc(m.text)}</div>`;
-  for (const img of m.images) text = text.replace(new RegExp("cid:" + literal(img.cid), "gi"), "data:" + img.type + ";base64," + b64(img.bytes));
-  return head + text;
+  return head + withPictures(m.html ?? `<div style="white-space:pre-wrap">${esc(m.text)}</div>`, m.images);
 }
 
-const RAW_VIEW_MAX = 100 * 1024;
-async function showRaw(ctx, raw, text) {
+// A file shown as it is: any file as a hex dump of its first HEX_MAX bytes (View as binary), and
+// one of RAW_VIEW_MAX or less that is text as text as well (View as text).
+const RAW_VIEW_MAX = 100 * 1024, HEX_MAX = 1048576;
+const rawButtons = isText => `<span>${isText ? '<button id="v-raw">View as text</button> ' : ""}<button id="v-hex">View as binary</button></span>`;
+function hookRaw(ctx, bytes, text) {
+  if (text != null) $("v-raw").onclick = () => showRaw(ctx, bytes, text);
+  $("v-hex").onclick = () => showRaw(ctx, bytes, null);
+}
+// bytes: the file's, or null for a dump that fetches them; text: the file as text, or null for
+// its dump. Control characters in text show as a middle dot.
+async function showRaw(ctx, bytes, text) {
   const { a, body, stale, meta } = ctx;
   body.innerHTML = center("Loading...");
   meta(text != null ? "as text" : "as binary");
   try {
     if (text != null) await sandboxed(ctx, { kind: "text", text: text.replace(/[\x00-\x08\x0b\x0e-\x1a\x1c-\x1f\x7f]/g, "\u00b7"), ext: "txt" });
-    else await sandboxed(ctx, { kind: "text", text: hexDump(raw), ext: "txt", source: "hex", size: raw.length });
+    else {
+      const all = bytes || new Uint8Array(await (await fetchBlob(a)).arrayBuffer());
+      if (stale()) return;
+      const shown = all.subarray(0, HEX_MAX);
+      await sandboxed(ctx, { kind: "text", text: hexDump(shown), ext: "txt", source: "hex", size: all.length, shown: shown.length });
+    }
   } catch (e) {
     if (stale()) return;
-    body.innerHTML = center(`Could not show the file (${esc(e.message)}). <button id="v-dl2">Download</button>`);
-    $("v-dl2").onclick = () => download(a);
+    body.innerHTML = center(`Could not show the file (${esc(e.message)}).`);
   }
 }
 

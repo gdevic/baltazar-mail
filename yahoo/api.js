@@ -2,7 +2,7 @@
 // lives here; nothing else in the client knows the wire format. See docs/yahoo-api.md.
 // The Gmail extension's adapter (gmail/api.js) has the same exports.
 
-import { listParts, extract, topHeaders } from "./mime.js";
+import { listParts, extract, topHeaders, ownFiles } from "./mime.js";
 import { sniffImage, dataUrl } from "./bytes.js";
 import { remember, failure, freshFailure, recent, RETRY_FAILED } from "./cache.js";
 import { clean, fieldAtom } from "./query.js";
@@ -368,8 +368,9 @@ export async function body(msgId) {
   }]);
   const res = first(r);
   if (!res?.message) throw new ApiError("body: message not returned", r[0]);
-  // Attachment metadata lives on the message; simpleBody carries it only for some messages.
-  const attachments = res.message.attachments?.length ? res.message.attachments : (res.simpleBody?.attachments || []);
+  // Attachment metadata lives on the message; simpleBody carries it only for some messages. The
+  // parts of an attached message are left out (ownFiles).
+  const attachments = ownFiles(res.message.attachments?.length ? res.message.attachments : (res.simpleBody?.attachments || []));
   return { message: res.message, html: res.simpleBody?.html || "", text: typeof res.simpleBody?.text === "string" ? res.simpleBody.text : "", attachments, ms: r.ms };
 }
 

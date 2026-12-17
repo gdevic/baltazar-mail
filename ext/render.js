@@ -108,6 +108,9 @@
   }
 
   // ---------- Word (.docx): docx-preview ----------
+  // The pages open as a PDF does, the widest page with its margin as wide as the pane, and Fit (0)
+  // makes them so again. + and - zoom them about the middle of the pane, within the range PDF.js
+  // has for a PDF. The pages' width is measured once, before any zoom.
   async function renderDocx(bytes) {
     await loadScript("vendor/jszip.min.js");
     await loadScript("vendor/docx-preview.min.js");
@@ -115,6 +118,21 @@
     await globalThis.docx.renderAsync(new Blob([bytes]), wrap, wrap, { inWrapper: true, ignoreLastRenderedPageBreak: true, useBase64URL: true, renderComments: false, experimental: true });
     root.className = "doc";
     root.replaceChildren(wrap);
+    const desk = wrap.querySelector(".docx-wrapper");
+    const pages = Math.max(0, ...[...wrap.querySelectorAll("section.docx")].map(s => s.offsetWidth));
+    const width = pages + (desk ? parseFloat(getComputedStyle(desk).paddingLeft) + parseFloat(getComputedStyle(desk).paddingRight) : 0);
+    if (!pages) return;
+    let scale = 1;
+    const fit = () => root.clientWidth / width;
+    const set = s => { wrap.style.zoom = scale = Math.min(5, Math.max(0.25, s)); };
+    zoom = dir => {
+      const fx = (root.scrollLeft + root.clientWidth / 2) / root.scrollWidth, fy = (root.scrollTop + root.clientHeight / 2) / root.scrollHeight;
+      set(dir ? scale * (dir > 0 ? 1.2 : 1 / 1.2) : fit());
+      root.scrollLeft = (fx * root.scrollWidth) - (root.clientWidth / 2);
+      root.scrollTop = (fy * root.scrollHeight) - (root.clientHeight / 2);
+    };
+    set(fit());
+    post({ type: "zoomable" });
   }
 
   // ---------- Spreadsheets: SheetJS, one tab per sheet ----------
@@ -214,7 +232,8 @@
     return rows;
   }
 
-  function renderText({ text, ext, source, size, provider = "the mail service" }) {
+  // A hex dump (source "hex") of a file of size bytes shows its first shown bytes.
+  function renderText({ text, ext, source, size, shown = size, provider = "the mail service" }) {
     root.className = "";
     if (ext === "csv" || ext === "tsv") {
       const first = text.split(/\r?\n/, 1)[0];
@@ -228,7 +247,7 @@
     if (ext === "json") { try { text = JSON.stringify(JSON.parse(text, (k, v, at) => typeof v === "number" && at?.source ? JSON.rawJSON(at.source) : v), null, 2); } catch {} }
     const label = source === "extracted" ? `Text extracted by ${provider}; layout, images and formatting are not shown. Download for the original.`
       : source === "stored" ? `Text as stored by ${provider}.`
-      : source === "hex" ? `${Number(size) || 0} bytes, shown as offset, hex and ASCII.` : "";
+      : source === "hex" ? (Number(shown) < Number(size) ? `The first ${sizeStr(shown)} of ${sizeStr(size)}, shown as offset, hex and ASCII.` : `${Number(size) || 0} bytes, shown as offset, hex and ASCII.`) : "";
     root.innerHTML = (label ? note(label) : "") + "<pre></pre>";
     root.querySelector("pre").textContent = text || "(no text)";
     if (source === "hex") root.querySelector("pre").className = "hex";

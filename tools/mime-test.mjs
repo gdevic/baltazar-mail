@@ -1,5 +1,5 @@
 // Attachment names as mail clients write them, through ext/mime.js. node tools/mime-test.mjs
-import { listParts, extract, topHeaders, readMessage } from "../ext/mime.js";
+import { listParts, extract, topHeaders, readMessage, ownFiles, withPictures } from "../ext/mime.js";
 
 let fail = 0;
 const ok = (cond, what) => { if (!cond) { fail++; console.log("FAIL", what); } };
@@ -87,6 +87,8 @@ ok(name(`attachment`) === "", "no name");
   ok(m.html === '<p>café <img src="cid:p1@x"></p><p>end</p>' && m.text === "plain", "its HTML read in its charset, and its plain text: " + JSON.stringify([m.html, m.text]));
   ok(m.images.length === 1 && m.images[0].cid === "p1@x" && m.images[0].type === "image/png" && m.images[0].bytes.length === 4, "the picture its HTML shows: " + JSON.stringify(m.images.map(i => [i.cid, i.type, i.bytes.length])));
   ok(JSON.stringify(m.files) === '["a.pdf","old.eml"]', "its files, the message it carries among them, and not that message's own text: " + JSON.stringify(m.files));
+  const shown = withPictures(m.html, m.images);
+  ok(shown === '<p>café <img src="data:image/png;base64,iVBORw=="></p><p>end</p>', "its HTML with its picture in place: " + shown);
   const plain = readMessage(new TextEncoder().encode("Subject: Hi\r\n\r\njust text\r\n"));
   ok(plain.html === null && plain.text === "just text\r\n" && !plain.files.length, "a message of plain text alone: " + JSON.stringify(plain));
 }
@@ -100,6 +102,14 @@ for (const disposition of ["inline", "attachment"]) {
     '--M\r\nContent-Type: text/html; name="page.htm"\r\nContent-Disposition: attachment; filename="page.htm"\r\n\r\n<p>file</p>\r\n--M--\r\n'));
   ok(m.html === '<p>Postovani <img src="cid:slika.bmp"></p>' && m.images.length === 1 && m.images[0].cid === "slika.bmp" && JSON.stringify(m.files) === '["R1.PDF","page.htm"]',
     `a named HTML root of a related group (${disposition}) is the text: ` + JSON.stringify([m.html, m.images.map(i => i.cid), m.files]));
+}
+// The files of a message without the parts of a message it carries, which Yahoo lists as well
+{
+  const f = (partId, filename, type = "text", subtype = "plain") => ({ partId, filename, type, subtype });
+  const list = [f("2", "a.pdf", "application", "pdf"), f("18", "fwd.eml", "message", "rfc822"), f("18.2", "agenda.txt"), f("180", "b.txt"), f("22", "agenda.txt")];
+  ok(JSON.stringify(ownFiles(list).map(a => a.partId)) === '["2","18","180","22"]', "an attached message's parts are left out, and nothing else: " + JSON.stringify(ownFiles(list).map(a => a.partId)));
+  const plain = [f("2", "a.txt"), f("3", "b.txt")];
+  ok(ownFiles(plain) === plain, "a list with no attached message is the same list");
 }
 console.log(fail ? `${fail} FAIL` : "PASS");
 process.exit(fail ? 1 : 0);
