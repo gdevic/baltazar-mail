@@ -442,7 +442,7 @@ const folders = [
   expectEnd(zoom.compose.zoom === "0.9" && zoom.compose.size === "13" && zoom.composeUp.badge === "110%" && zoom.composeUp.zoom === "1.1" && zoom.composeUp.size === "13" && zoom.composeReset === "1",
     "the composer opens at the message zoom and Ctrl+= / Ctrl+0 change it: " + JSON.stringify(zoom));
   expectEnd(rdel.actions === "Reply Reply all Forward Print | Delete" && rdel.deleted.rows === rdel.before - 1 && /^Undo: delete "[^"]*" from /.test(rdel.deleted.undo) && 
-    rdel.inTrash.label === "Undelete" && rdel.inTrash.rows === 8 && rdel.restored.rows === 7 && /^Undo: restore "[^"]*" (from|to) .+ to Inbox \(z\)/.test(rdel.restored.undo), "the reader's Delete and Undelete: " + JSON.stringify(rdel));
+    rdel.inTrash.label === "Undelete" && rdel.inTrash.rows === 8 && rdel.restored.rows === 7 && /^Undo: restore to Inbox: "[^"]*" (from|to) .+ \(z\)/.test(rdel.restored.undo), "the reader's Delete and Undelete: " + JSON.stringify(rdel));
   expectEnd((menuActs.toolbar === "Archive Move... Spam | Delete | Mark read Star" || menuActs.toolbar === "Archive Move... Spam | Delete | Mark unread Star") && menuActs.status === "Undo Redo ▾",
     "toolbar order, and Undo, Redo and the undo history in the status bar: " + JSON.stringify([menuActs.toolbar, menuActs.status]));
   expectEnd(menuActs.reply.title === "Reply" && menuActs.replyAll === "Reply all" && menuActs.reply.to.includes(menuActs.rowFrom) && menuActs.find.term === `from:${menuActs.rowFrom}`,

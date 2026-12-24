@@ -42,7 +42,7 @@ With several selected, Reply and Reply all write one message to all their sender
 
 Undo and Redo at the right of the status bar do the same in every view, Contacts included, and their tooltips say what each would take; ▾ beside them, or `y`, opens the undo history above them, twelve entries tall and scrolling for the rest.
 
-The history names each action, what it did to which messages or contacts and when (`delete "Budget report" from Alex`, `archive 3 messages: "Budget report", "Lunch?", ...`), newest first, each with Undo; an action undone stays in its place, struck through, with Redo (↓ and ↑ and Enter, or a click). Any of them can be taken back or done again alone, out of order, unless a later action changed the same thing since (a message's folder, its read flag or its star, or a contact as a whole): its Undo or Redo is greyed out then, and its tooltip names the one to take first.
+The history names each action, what it did to which messages or contacts and when (`delete "Budget report" from Alex`, `move to Projects: "Meeting notes" from Alex`, `archive 3 messages: "Budget report", "Lunch?", ...`), newest first, each with Undo; an action undone stays in its place, struck through, with Redo (↓ and ↑ and Enter, or a click). Any of them can be taken back or done again alone, out of order, unless a later action changed the same thing since (a message's folder, its read flag or its star, or a contact as a whole): its Undo or Redo is greyed out then, and its tooltip names the one to take first.
 
 Messages waiting to be sent are listed on top, each with Cancel. A new action of yours clears what could be redone; Contacts forgetting an address by itself clears only an undone change to that same address.
 

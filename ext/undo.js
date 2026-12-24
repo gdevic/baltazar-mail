@@ -55,15 +55,17 @@ export function paintUndo() {
   $("st-hist").disabled = !send && !hist.entries.length;
 }
 
-// What the undo history says of the messages an action changed: one by its subject and the person
-// its row names (the sender, or the recipient of the user's own mail), several by their count and
-// the first two subjects. verb and tail go before and after them: mark ... as spam.
+// What the undo history says of the messages an action changed, the outcome first, as the list cuts
+// a long entry at its end: one message by its subject and the person its row names (the sender, or
+// the recipient of the user's own mail), several by their count and the first two subjects. verb
+// and tail are the outcome's words: mark as spam: "Subject" from Name, or mark 2 messages as spam:
+// "Subject", "Subject".
 export function aboutMessages(msgs, n, verb, tail = "") {
   const subject = m => `"${plainSubject(m.headers?.subject)}"`;
   if (n === 1 && msgs[0]) {
     const m = msgs[0], own = ownMail(m);
     const p = (own ? m.headers?.to?.[0] : m.headers?.from?.[0]) || {}, who = noBidi(p.name || p.email || "");
-    return `${verb} ${subject(m)}${who ? ` ${own ? "to" : "from"} ${who}` : ""}${tail}`;
+    return `${verb}${tail && `${tail}:`} ${subject(m)}${who ? ` ${own ? "to" : "from"} ${who}` : ""}`;
   }
   const some = msgs.slice(0, 2).map(subject);
   return `${verb} ${plural(n, "message")}${tail}${some.length ? `: ${some.join(", ")}${n > some.length ? ", ..." : ""}` : ""}`;

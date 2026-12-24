@@ -2250,7 +2250,7 @@ scenario("a click on an entry of the undo history undoes it in its place, and a 
   await page.waitForFunction(() => document.querySelectorAll("#history .h-row.undone:not(.working)").length === 2, null, { timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(600);
   const two = await historyRows(page), lines = await page.locator("#history hr").count(), open = await page.locator("#history").isVisible();
-  expect(listed.length === 2 && listed[0].what === 'mark "Subject 1-3" from Sender 3 read' && listed[1].what === 'mark "Subject 1-1" from Sender 1 read' && listed.every(r => r.act === "Undo"),
+  expect(listed.length === 2 && listed[0].what === 'mark read: "Subject 1-3" from Sender 3' && listed[1].what === 'mark read: "Subject 1-1" from Sender 1' && listed.every(r => r.act === "Undo"),
     "two marks, newest first, each with Undo: " + JSON.stringify(listed));
   expect(one.length === 2 && one[0].what === listed[0].what && one[0].undone && one[0].act === "Redo" && one[1].what === listed[1].what && !one[1].undone && one[1].act === "Undo",
     "the clicked row is undone where it was, and the other is as it was: " + JSON.stringify(one));
@@ -2306,7 +2306,7 @@ scenario("the undo history greys out a move a later move of the same message rep
   await page.waitForFunction(() => document.querySelector("#history .h-row.undone:not(.working)"), null, { timeout: 5000 }).catch(() => {});
   const freed = await historyRows(page);
   const archive = listed[0]?.what || "", who = archive.slice(`archive "${subject}" `.length);
-  expect(rows > 1 && moves.join() === "1,1" && listed.length === 2 && archive.startsWith(`archive "${subject}" from `) && !listed[0].off && listed[1].what === `move "${subject}" ${who} to Projects` && listed[1].off && listed[1].act === "Undo" &&
+  expect(rows > 1 && moves.join() === "1,1" && listed.length === 2 && archive.startsWith(`archive "${subject}" from `) && !listed[0].off && listed[1].what === `move to Projects: "${subject}" ${who}` && listed[1].off && listed[1].act === "Undo" &&
     listed[1].tip === `Undo “${archive}” first`, "the first move is greyed out, its tooltip naming the second: " + JSON.stringify({ subject, rows, moves, listed }));
   expect(refused.said === `undo “${archive}” first` && refused.moves === 0, "Enter on it says why, and moves nothing: " + JSON.stringify(refused));
   expect(freed.length === 2 && freed[0].what === archive && freed[0].undone && freed[0].act === "Redo" && freed[1].what.startsWith("move") && !freed[1].off && !freed[1].undone, "once the second move is undone, in its place, the first is free: " + JSON.stringify(freed));
@@ -3482,7 +3482,7 @@ scenario("a rule made from a message waits for its folder, cannot be switched on
     "its switch does not switch it on, and says why: " + JSON.stringify(r.stuck));
   expect(r.ready.sentence === "When new mail arrives in Inbox, if it is from s1@x.com, move it to Projects." && r.ready.rows[0][1] && !r.ready.rows[0][2] && /^Undo: change rule "Sender 1" \(z\)$/.test(r.ready.undo), "with its folder it can run, and stays off for the user to switch on: " + JSON.stringify(r.ready));
   expect(/^1 message of the 8 messages in Inbox matches\.$/i.test(r.tested.said) && r.tested.rows === 1 && r.tested.moved === 0, "Test lists the match and changes nothing: " + JSON.stringify(r.tested));
-  expect(/^Run "Sender 1" on Inbox now\?\n\nIt would move 1 message to Projects\.$/.test(r.ran.asked) && r.ran.moved === 1 && /MSG1_1/.test(r.ran.call) && /^Undo: rule "Sender 1": "Subject 1-1" from Sender 1: move to Projects \(z\)$/.test(r.ran.undo),
+  expect(/^Run "Sender 1" on Inbox now\?\n\nIt would move 1 message to Projects\.$/.test(r.ran.asked) && r.ran.moved === 1 && /MSG1_1/.test(r.ran.call) && /^Undo: rule "Sender 1": move to Projects: "Subject 1-1" from Sender 1 \(z\)$/.test(r.ran.undo),
     "Run now asks with what it would do, and is one undo entry: " + JSON.stringify(r.ran));
   expect(JSON.stringify(r.activity) === JSON.stringify([["moved to Projects", "Subject 1-1", false]]) && JSON.stringify(r.undone.activity) === "[true]" && r.undone.back === 2, "Activity lists the move, and strikes it out once undone: " + JSON.stringify([r.activity, r.undone]));
 }, { settings: { pollSec: 600 } });
@@ -3518,7 +3518,7 @@ scenario("the message menu marks and stars each way there is a message to switch
   expect(JSON.stringify(r.was) === "[true,false]" && ["Move (2)...|v", "Mark read (1)|u", "Mark unread (1)|", "Star (2)|s", "Print (2)|p"].every(l => r.mixed.includes(l)) && !r.mixed.some(l => l.startsWith("Unstar")),
     "one unread and one read: both ways, each counting its own, and the count before the dots: " + JSON.stringify([r.was, r.mixed]));
   expect(JSON.stringify(r.unread) === "[true,true]" && r.same.includes("Mark read (2)|u") && !r.same.some(l => l.startsWith("Mark unread")), "Mark unread (1) marks the read one, and only Mark read is left: " + JSON.stringify([r.unread, r.same]));
-  expect(r.said === "marked 1 message unread" && /^Undo: mark "Subject 1-2"/.test(r.undo), "and it changes the one message it counted: " + JSON.stringify([r.said, r.undo]));
+  expect(r.said === "marked 1 message unread" && /^Undo: mark unread: "Subject 1-2"/.test(r.undo), "and it changes the one message it counted: " + JSON.stringify([r.said, r.undo]));
   expect(JSON.stringify(r.read) === "[false,false]", "u marks read while one is unread: " + JSON.stringify(r.read));
   expect(r.printed.length === 1 && /Subject 1-3/.test(r.printed[0]), "Print prints the row that was clicked: " + JSON.stringify(r.printed.map(t => t.slice(0, 80))));
   expect(r.trash.indexOf("Undelete|") >= 0 && r.trash.indexOf("Undelete|") === r.trash.indexOf("Delete...|Del") - 1 && r.tip === "Move it to Inbox" && JSON.stringify(r.undeleted) === '["1"]', "in Trash the menu undeletes, to Inbox, and Delete has the dots of a line that asks: " + JSON.stringify([r.trash, r.tip, r.undeleted]));

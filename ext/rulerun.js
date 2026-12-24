@@ -716,7 +716,7 @@ async function apply(items, ctx, { trigger, at, sending = true }) {
       kinds.set(key, (kinds.get(key) || 0) + p.c.ok.length);
     }
     const said = [...kinds].map(([key, k]) => { const [kind, to] = key.split(/:(.*)/s); return PART[kind](one ? 0 : k, to); }).join(", ");
-    entry = { label: `${rulesWords(ruleList.length ? ruleList : [...hits])}: ${one ? `${hooks.about(one)}: ` : ""}${said}`, count: msgs.size, touches: [...new Set(done.flatMap(p => p.c.touches || []))],
+    entry = { label: `${rulesWords(ruleList.length ? ruleList : [...hits])}: ${said}${one ? `: ${hooks.about(one)}` : ""}`, count: msgs.size, touches: [...new Set(done.flatMap(p => p.c.touches || []))],
       // a run on new mail is the app's own; one the user or an assistant asked for is theirs
       auto: trigger === "arrive",
       undo: async () => { const out = []; for (const p of [...done].reverse()) out.push(await p.c.undo()); await markUndone(run, true); return out.flat(); },

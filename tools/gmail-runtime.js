@@ -706,11 +706,11 @@ const { FX } = require("./gmail-mock.js");
   expect(a.spam.call?.addLabelIds?.join() === "SPAM" && a.spam.call.removeLabelIds.join() === "INBOX" && /as spam/.test(a.spam.undo) && a.trash.call?.addLabelIds?.join() === "TRASH" && a.trash.rows === 7, "spam and trash are label moves: " + JSON.stringify([a.spam, a.trash]));
   expect(a.forever.deleted && a.forever.rows === 1, "delete from Trash is for good: " + JSON.stringify(a.forever));
   const fo = results.folderOps;
-  expect(a.undelete.label === "Undelete" && a.undelete.call?.addLabelIds?.join() === "INBOX" && a.undelete.call.removeLabelIds.join() === "TRASH" && a.undelete.rowsAfter === a.undelete.rows - 1 && /^Undo: restore "[^"]*" (from|to) .+ to Inbox \(z\)/.test(a.undelete.undo), "undelete from the reader: " + JSON.stringify(a.undelete));
+  expect(a.undelete.label === "Undelete" && a.undelete.call?.addLabelIds?.join() === "INBOX" && a.undelete.call.removeLabelIds.join() === "TRASH" && a.undelete.rowsAfter === a.undelete.rows - 1 && /^Undo: restore to Inbox: "[^"]*" (from|to) .+ \(z\)/.test(a.undelete.undo), "undelete from the reader: " + JSON.stringify(a.undelete));
   expect(fo.emptied && fo.trashCount === "" && /^marked Projects read/.test(fo.markRead.status) && fo.markRead.unreadLeft === 0, "empty Trash and mark all read: " + JSON.stringify([fo.emptied, fo.trashCount, fo.markRead]));
   const ru = results.rules;
   expect(ru.labels.includes("Label_4") && ru.labels.includes("Label_1") && !ru.labels.includes("INBOX") && ru.asked === 0 && JSON.stringify(ru.activity) === JSON.stringify([["move", ru.folder], ["label", "Travel"]]) &&
-    ru.undo === `Undo: rule "Dev list": "Dev digest" from Dev: label Travel, move to ${ru.folder} (z)` && ru.undone.includes("INBOX") && !ru.undone.includes("Label_4") && !ru.undone.includes("Label_1"),
+    ru.undo === `Undo: rule "Dev list": label Travel, move to ${ru.folder}: "Dev digest" from Dev (z)` && ru.undone.includes("INBOX") && !ru.undone.includes("Label_4") && !ru.undone.includes("Label_1"),
     "a rule files a list's new mail by its List-Id with no message asked for again, and one undo takes the label and the move back: " + JSON.stringify(ru));
   expect(fo.renamed.labels.includes("Work") && fo.renamed.labels.includes("Work/FPGA") && !fo.renamed.labels.includes("Projects") && fo.renamed.names.includes("Work") && fo.renamed.names.includes("FPGA") && fo.renamed.names.includes("Zeta") && fo.deleted, "folders created, renamed with the subfolder, deleted: " + JSON.stringify(fo.renamed) + " " + fo.deleted);
   const am = results.allMail;
