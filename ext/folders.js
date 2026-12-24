@@ -8,7 +8,7 @@ import { $, APP, DRAG_TYPE, STARRED, STARRED_MAX, STARRED_Q, SYSTEM_ORDER, acctO
   folderByType, folderName, folderType, inboxId, isHidden, leafName, managed, ofPrimary, parentPath,
   saveSettings, state, subfolders, takesMove } from "./state.js";
 import { handleError, notify, status } from "./notices.js";
-import { draftsHidden, loadList, renderList } from "./list.js";
+import { draftsHidden, loadList, renderList, showListCount } from "./list.js";
 import { forgetRows, goToMessage, openFiles, openFolder, openRules, openStarred, refOf,
   runRules } from "./views.js";
 import { clearReader } from "./reader.js";
@@ -391,7 +391,7 @@ export function updateFolderCounts() {
     el.classList.toggle("fresh", !!(n || inside));
     el.querySelector(".nd")?.setAttribute("title", n ? `${plural(n, "new message")} since you last looked at it` : inside ? "New mail in a folder inside" : "");
   }
-  updateTitle();
+  updateTitle(); showListCount();
   // the tab's dot, and what is new kept for a reload, as the counts now are (bumpFolder's too)
   setNewMail(away && fresh.size > 0);
   keepNew();

@@ -155,7 +155,7 @@ export async function loadList(mode = "fresh", focusId = null, { told = mode !==
   if (refreshed) settles();
   const shownRows = state.messages.length, elseN = state.elseN, elseStr = elseCount(elseN);
   if (told && v.kind === "conversation") status(`${plural(shownRows, "message")} in the conversation`, { ms: r.ms });
-  else if (told) status(`${name}: ${shownRows} messages${v.scope && elseN ? `, ${elseStr} more in other folders` : ""}${r.truncated ? ` (a term matched over ${CAP} messages; only the newest ${CAP} were combined)` : ""}`, { ms: r.ms });
+  else if (told) status(`${name}: ${plural(shownRows, "message")}${state.more ? " loaded" : ""}${v.scope && elseN ? `, ${elseStr} more in other folders` : ""}${r.truncated ? ` (a term matched over ${CAP} messages; only the newest ${CAP} were combined)` : ""}`, { ms: r.ms });
 }
 
 // The rows of view v from the provider: { r: its answer, elseFound: how many matches a scoped
@@ -454,6 +454,18 @@ export function updateToolbar() {
   toolButton.read.textContent = readWay(rows) ? "Mark read" : "Mark unread";
   toolButton.star.textContent = starWay(rows) ? "Star" : "Unstar";
   toolButton.spam.textContent = spamLabel(ids, rows);
-  $("list-count").textContent = `${state.messages.length}${state.more ? "+" : ""}` + (state.marked.size ? ` · ${state.marked.size} selected` : "");
+  showListCount();
   syncAria();
+}
+
+// The count in the list's header. A folder's is the one the folder pane keeps, of all its mail and
+// not only the rows loaded: "1 unread of 57", or "57 messages" with nothing unread; while more
+// pages remain, how many are loaded follows: "8,135 messages · 100 loaded". A search or a
+// conversation has no such total, nor has a folder not counted yet, so theirs is of the rows:
+// "12 messages", or "100+ messages" while more pages remain. An empty list says so in its place.
+export function showListCount() {
+  const v = state.view, f = v.kind === "folder" ? state.byId.get(v.folderId) : null, n = state.messages.length;
+  const count = f?.total ? (f.unread ? `${f.unread.toLocaleString()} unread of ${f.total.toLocaleString()}` : plural(f.total, "message")) + (state.more ? ` · ${n.toLocaleString()} loaded` : "")
+    : state.more ? `${n.toLocaleString()}+ messages` : n ? plural(n, "message") : "";
+  $("list-count").textContent = count + (state.marked.size ? ` · ${state.marked.size.toLocaleString()} selected` : "");
 }

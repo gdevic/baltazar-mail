@@ -13,6 +13,7 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 - The attachment viewer's notice for a file it cannot preview, or one too large to preview, has no Download button of its own, since Download is in the viewer's bar.
 - Any file the attachment viewer cannot preview, whatever its size, can be viewed as binary: a hex dump of its first 1 MB. A file of 100 KB or less that is text can also be viewed as text.
 - A window too narrow for three columns, about 900 pixels at the normal text size, shows the messages above the preview, so the list keeps its subjects and dates. It shows three columns again once it is wide enough, and your choice in Settings stays as it is.
+- The count above the message list says what it counts: "1 unread of 57", or "57 messages" when nothing is unread. In a folder it covers all the mail there, where it counted only the messages loaded so far, such as "100+", and while there is more to load it says how many are loaded: "8,135 messages · 100 loaded", as the status line does. A search or a conversation shows how many messages it found.
 
 ### Fixed
 

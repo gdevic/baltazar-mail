@@ -130,7 +130,8 @@ body.dragging iframe { pointer-events: none; }
 #list { grid-area: list; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #list:focus { outline: none; }
 #list-rule { margin: 0 auto 0 8px; align-self: center; }
-#list-head { display: flex; justify-content: space-between; padding: 3px 10px; color: var(--fg2); border-bottom: 1px solid var(--line); background: var(--bg2); font-size: calc(12 * var(--fu)); }
+#list-head { display: flex; flex-wrap: wrap; gap: 0 8px; padding: 3px 10px; color: var(--fg2); border-bottom: 1px solid var(--line); background: var(--bg2); font-size: calc(12 * var(--fu)); }
+#list-count { margin-left: auto; }
 #toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 6px; border-bottom: 1px solid var(--line); background: var(--bg2); }
 #toolbar .sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--line); }
 #toolbar button { font-size: calc(12 * var(--fu)); padding: 1px 7px; }
