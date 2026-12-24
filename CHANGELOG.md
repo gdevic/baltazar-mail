@@ -17,6 +17,7 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 - The undo history says what was done before it names the message, as in `mark as spam: "Budget report" from Alex`, so a long subject no longer hides it. The tooltips of Undo and Redo and the status line say it the same way.
 - The keyboard help (`?`) lists the shortcuts in groups, such as Message list, Actions, Go to and Rules, each with a short line, in two columns where the window has room. Its long paragraphs about attachments, Contacts, rules and a slow mail service are in the user guide, which the help links to.
 - A search in one folder no longer writes that folder's name on every match, as the heading above the list already names it. A match in one of its subfolders names the subfolder alone, `Buy` instead of `Shopping/Buy`, and a search of all mail names the folder of every match.
+- Trash and Spam are never bold in the folder list, and the number beside each is always the total of its messages. It was the number of unread messages when there were any, so deleting a message without opening it turned Trash bold and could make its number drop to 1.
 
 ### Fixed
 

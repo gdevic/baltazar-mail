@@ -40,7 +40,7 @@ export function renderFolders() {
   const frag = document.createDocumentFragment();
   const add = (f, depth, twisty, label = folderName(f).split("/").pop()) => {
     const el = document.createElement("div");
-    el.className = "folder" + (f.unread ? " unread" : "") + (folderType(f) ? " sys" : "") +
+    el.className = "folder" + (folderType(f) ? " sys" : "") +
       ((state.view.kind === "folder" ? state.view.folderId : state.view.kind === "files" ? state.view.of : null) === f.id ? " active" : "");
     el.dataset.id = f.id;
     el.style.paddingLeft = `${8 + depth * 12}px`;
@@ -384,8 +384,11 @@ export function updateFolderCounts() {
   for (const el of $("folder-list").querySelectorAll(".folder")) {
     if (el.dataset.id === STARRED) { el.querySelector(".ct").textContent = state.starredCount == null ? "" : state.starredCount >= STARRED_MAX && !state.starredExact ? `${STARRED_MAX}+` : (state.starredCount || ""); continue; }
     const f = state.byId.get(el.dataset.id); if (!f) continue;
-    el.querySelector(".ct").textContent = f.unread ? f.unread : (f.total || "");
-    el.classList.toggle("unread", !!f.unread);
+    // bold and the unread count are for mail still to be read; in Trash and Spam none is waiting,
+    // so those two are never bold and always show their total
+    const unread = outOfMail(f) ? 0 : f.unread;
+    el.querySelector(".ct").textContent = unread || f.total || "";
+    el.classList.toggle("unread", !!unread);
     // new mail: its own, or a closed parent's for the folders inside it
     const n = fresh.get(f.id) || 0, inside = !n && !!el.querySelector('.tw[data-tw="closed"]') && [...fresh.keys()].some(id => (state.byId.get(id)?.name || "").startsWith(f.name + "/"));
     el.classList.toggle("fresh", !!(n || inside));

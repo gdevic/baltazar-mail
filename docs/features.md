@@ -50,6 +50,8 @@ Messages waiting to be sent are listed on top, each with Cancel. A new action of
 
 ## Folders
 
+The number beside a folder counts its unread mail, in bold, or all its messages when none is unread. Trash and Spam are never bold and always show their total.
+
 Right-click a folder to show its attachments (first, since it only looks), mark it all read, create a subfolder, rename, move or delete it (only when it and its subfolders are empty); right-click Trash or Spam to empty it. What cannot apply is greyed out, with the reason as its tooltip: Run rules while no rule is on, Mark all read when nothing is unread, Delete while the folder or a subfolder holds mail, Empty when there is nothing to empty.
 
 The Folders heading above your own folders creates top-level folders and opens or closes the first level of subfolders; a double click opens or closes one folder. Subfolders of Inbox are shown under Inbox, as Yahoo™ files them.

@@ -1702,8 +1702,10 @@ scenario("a folder delete Yahoo refuses while its list lags is tried again", asy
 
 scenario("Mark all read on Spam falls back when Yahoo's task changes nothing, and shows at once", async (h, expect) => {
   const { page } = h, ops = folderServer(h);
-  h.folders.find(f => f.id === "6").unread = 2;
+  Object.assign(h.folders.find(f => f.id === "6"), { unread: 2, total: 5 });
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await page.waitForTimeout(900);
+  const row = await folderRow(page, "Spam").evaluate(e => [e.classList.contains("unread"), e.querySelector(".ct").textContent]);
+  expect(JSON.stringify(row) === '[false,"5"]', "Spam with unread mail is not bold and shows its total: " + JSON.stringify(row));
   h.mock.markNone = true;
   // Yahoo's counts trail the change: the folder list keeps saying 2 unread
   const keep = h.folders.find(f => f.id === "6");
@@ -1711,9 +1713,10 @@ scenario("Mark all read on Spam falls back when Yahoo's task changes nothing, an
   const before = h.calls.length;
   await menuOf(page, folderRow(page, "Spam")); await pickMenu(page, "Mark all read"); await page.waitForTimeout(3500);
   const perMessage = h.calls.slice(before).filter(c => c.name === "messages.readFlagUpdate" && !/async=true/.test(JSON.stringify(c.envelope))).length;
-  const bold = await folderRow(page, "Spam").evaluate(e => e.classList.contains("unread"));
+  await menuOf(page, folderRow(page, "Spam"));
+  const done = await page.locator('#ctx [data-act="mark-read"]').evaluate(e => e.classList.contains("off"));
   expect(perMessage > 0, "the unread messages are marked one by one: " + JSON.stringify(ops));
-  expect(!bold, "Spam shows read at once");
+  expect(done, "Spam has nothing unread at once: Mark all read is greyed out");
 }, { settings: { pollSec: 600 } });
 
 scenario("double-clicking a folder opens and closes its subfolders", async ({ page }, expect) => {
