@@ -3612,11 +3612,11 @@ scenario("a message's menu is for the message wherever it is listed: in a search
   await page.waitForSelector("#compose:not(.hidden)", { timeout: 8000 }).catch(() => {});
   r.edit = { open: await page.locator("#compose").isVisible(), subject: await page.inputValue("#c-subject").catch(() => "") };
   const has = (m, ...labels) => labels.every(l => m.includes(l)), lacks = (m, ...labels) => !labels.some(l => m.includes(l));
-  expect(has(r.received.m, "Reply", "Archive", "Spam", "Find all from", "About sender...", "Create rule from message...", "Run rules...") && lacks(r.received.m, "Edit") && r.received.who === "Sender 1 <s1@x.com>",
+  expect(has(r.received.m, "Reply", "Archive", "Spam", "Find all from Sender 1", "About sender...", "Create rule from message...", "Run rules...") && lacks(r.received.m, "Edit") && r.received.who === "Sender 1 <s1@x.com>",
     "a received message has what it has in its folder: " + JSON.stringify(r.received));
-  expect(has(r.sent.m, "Reply", "Archive", "Find all to", "About recipient...") && lacks(r.sent.m, "Find all from", "About sender...", "Edit") && r.sent.who === "Sender 2 <s2@x.com>",
+  expect(has(r.sent.m, "Reply", "Archive", "Find all to Sender 2", "About recipient...") && !r.sent.m.some(l => l.startsWith("Find all from")) && lacks(r.sent.m, "About sender...", "Edit") && r.sent.who === "Sender 2 <s2@x.com>",
     "a message the user sent names its recipient, not the user: " + JSON.stringify(r.sent));
-  expect(JSON.stringify(r.draft.m) === JSON.stringify(["Edit", "---", "Delete", "---", "Mark read", "Star", "---", "Show conversation", "Find all to", "About recipient...", "---", "Print"]),
+  expect(JSON.stringify(r.draft.m) === JSON.stringify(["Edit", "---", "Delete", "---", "Mark read", "Star", "---", "Show conversation", "Find all to Sender 3", "About recipient...", "---", "Print"]),
     "a draft is edited, and is not answered, archived, moved, marked as spam or run through rules: " + JSON.stringify(r.draft));
   expect(r.e.text === "a draft is not archived" && r.e.blinks && r.spam.text === "a draft is not marked as spam" && r.spam.blinks && r.moved === 0, "e and ! on a draft say why they do nothing, and move nothing: " + JSON.stringify([r.e, r.spam, r.moved]));
   expect(JSON.stringify(r.both.m) === JSON.stringify(["Delete (2)", "---", "Mark read (2)", "Star (2)", "---", "Print (2)"]), "a received message and a draft together have only what is for both: " + JSON.stringify(r.both));

@@ -149,6 +149,7 @@ body.dragging iframe { pointer-events: none; }
 .folder.drop { background: var(--sel); box-shadow: inset 0 0 0 1px var(--sel-line); }
 #ctx { position: fixed; z-index: 20; background: var(--bg2); border: 1px solid var(--line); border-radius: 4px; padding: 4px 0; min-width: 180px; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
 #ctx div { display: flex; justify-content: space-between; gap: 24px; padding: 3px 14px; cursor: pointer; }
+#ctx [data-act="find"] > span { max-width: calc(260 * var(--fu)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* a sender's name can be any length */
 #ctx kbd { font: inherit; color: var(--fg3); }
 #ctx div:hover { background: var(--sel); }
 #ctx div.off { color: var(--fg3); cursor: default; }

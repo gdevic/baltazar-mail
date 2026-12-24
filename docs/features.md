@@ -34,7 +34,7 @@ Read/unread, star, archive, move, delete, spam and not spam, on one message or a
 
 `v` or Move asks for the folder, and you can also drag rows onto a folder. Mark read marks the selected messages unread when all of them are read, and star takes the stars off when all of them have one.
 
-Right-click a message for these and for Reply, Reply all, Forward, Print, Show conversation and Find all from, with each shortcut shown, and in Trash for Undelete, which moves it to Inbox. A draft has Edit there instead, and is not archived, moved or marked as spam; deleting the draft you are writing saves what you typed first and closes it, so undo brings it back as you left it. Delete in Trash is for good, and asks first.
+Right-click a message for these and for Reply, Reply all, Forward, Print, Show conversation and Find all from, which names the sender (for mail you sent, Find all to and its recipient), with each shortcut shown, and in Trash for Undelete, which moves it to Inbox. A draft has Edit there instead, and is not archived, moved or marked as spam; deleting the draft you are writing saves what you typed first and closes it, so undo brings it back as you left it. Delete in Trash is for good, and asks first.
 
 With several selected, Reply and Reply all write one message to all their senders or to everyone on them, and Forward attaches them all.
 

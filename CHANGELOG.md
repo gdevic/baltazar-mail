@@ -18,6 +18,7 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 - The keyboard help (`?`) lists the shortcuts in groups, such as Message list, Actions, Go to and Rules, each with a short line, in two columns where the window has room. Its long paragraphs about attachments, Contacts, rules and a slow mail service are in the user guide, which the help links to.
 - A search in one folder no longer writes that folder's name on every match, as the heading above the list already names it. A match in one of its subfolders names the subfolder alone, `Buy` instead of `Shopping/Buy`, and a search of all mail names the folder of every match.
 - Trash and Spam are never bold in the folder list, and the number beside each is always the total of its messages. It was the number of unread messages when there were any, so deleting a message without opening it turned Trash bold and could make its number drop to 1.
+- Find all from in a message's menu names the sender, as in `Find all from Alex Morgan`, and Find all to, for mail you sent, names the recipient.
 
 ### Fixed
 

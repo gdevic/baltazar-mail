@@ -35,7 +35,7 @@ export function showContextMenu(x, y) {
   // The clicked row's conversation (of one message, and not in a conversation, which it is
   // already), and the person's mail and card.
   const near = [...((state.view.kind === "conversation" || several) ? [] :[["conversation", "Show conversation", "w"]]),
-    ...(who ? [["find", outgoing ? "Find all to" : "Find all from", "", whoTitle], ["about", outgoing ? "About recipient..." : "About sender...", "", whoTitle]] : [])];
+    ...(who ? [["find", `Find all ${outgoing ? "to" : "from"} ${who.name || who.email}`, "", whoTitle], ["about", outgoing ? "About recipient..." : "About sender...", "", whoTitle]] : [])];
   const rule = several ? [`Create rule from messages${n}...`, `A rule for ${rulePeople(rows).outgoing ? "your mail to any of their recipients" : "mail from any of their senders"}`]
     : ["Create rule from message...", "A rule for mail like this: from its mailing list, or its sender"];
   const more = [...near, ...(drafts ? [] : [...(near.length ? [null] : []), ["rule", rule[0], "", rule[1]], ["rules", `Run rules${n}...`, "", "Run the rules that are on over these messages; they say what they would do first"]])];
