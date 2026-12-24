@@ -11,7 +11,7 @@ import * as ruleview from "./ruleview.js";
 import { parse, check } from "./query.js";
 import { plural } from "./text.js";
 import { arrange } from "./thread.js";
-import { $, PAGE, STARRED, STARRED_Q, folderName, folderType, inboxId, isHidden, plainSubject,
+import { $, STARRED, STARRED_Q, folderName, folderType, inboxId, isHidden, plainSubject,
   sameAcct, state, subfolders } from "./state.js";
 import { handleError, notify, status } from "./notices.js";
 import { renderFolders, showNew } from "./folders.js";
@@ -97,11 +97,8 @@ function leaveView() {
   if (state.loading) return;
   const old = memoryOf(state.view), folderId = state.view.kind === "folder" ? state.view.folderId : null;
   const mem = { cursorId: state.messages[state.selected]?.id ?? null, marked: [...state.marked], openId: state.openId, scrollTop: $("rows").scrollTop };
-  // a folder or Starred keeps its first page, and the rows below it as far as the cursor and the
-  // open message, so that its refresh asks for no more than it needs to show where the user was
-  const deep = Math.max(PAGE, state.selected + 1, state.messages.findIndex(m => m.id === state.openId) + 1);
-  const rows = key && state.messages.length > deep ? state.messages.slice(0, deep) : state.messages;
-  if (folderType(state.byId.get(folderId)) !== "TRASH") Object.assign(mem, { rows, more: state.more || rows.length < state.messages.length, elseN: state.elseN, folderId });
+  // every row loaded is kept, so that the list comes back as long as it was, where it was scrolled to
+  if (folderType(state.byId.get(folderId)) !== "TRASH") Object.assign(mem, { rows: state.messages, more: state.more, elseN: state.elseN, folderId });
   if (key) viewMemory.set(key, mem); else state.view.memory = mem;
   keptViews.delete(old);
   if (mem.rows) keptViews.add(mem);
