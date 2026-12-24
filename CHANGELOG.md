@@ -18,6 +18,7 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 - In the attachment viewer, Esc, ← and → work after a click inside an HTML file or an attached message (.eml).
 - A draft that carries an attached message, opened again from Drafts, took that message's text into your own text, and in the Yahoo edition its files as the draft's own, so the sent message showed the text twice and listed those files again. A reopened draft now holds only your own text and files.
 - In the Yahoo edition, the attachments under a message listed the files inside an attached message as well. They are left out, as the attached message's preview names them.
+- A picture that its sender's mail program put into the text without a usable address, as iPhone Mail can, no longer shows a broken-image icon. The text its sender gave it, often its file name, shows in its place, and the picture itself is among the attachments under the message.
 
 ## 0.26.1 (2026-12-15)
 

@@ -119,12 +119,15 @@ export function showBody(images = bodyImages) {
   if (images) watchImages($("r-body"), currentBody);
 }
 
-// The pictures of the open message that could not load (gone at the sender, refused, or a part of
-// the message that could not be had), each handed to noteFailedProxy (the diagnostic below) and
-// then to mendImage. The frame's load event waits for every picture, so those of the message as
-// first shown have failed before it, and a listener added then hears only those that fail later;
-// the others are found when it fires, as the pictures that finished loading with no width. One
-// still loading is left alone, and an SVG with no size of its own has a width all the same.
+// The pictures of the open message that could not load (gone at the sender, refused, a part of the
+// message that could not be had, or with no address), each handed to noteFailedProxy (the diagnostic
+// below) and then to mendImage. A picture has no address when its sender's was one that means
+// nothing outside their own device (iPhone Mail can write blob:applewebdata:...), which the mail
+// service or cleanHtml takes out. The frame's load event waits for every picture, so those of the
+// message as first shown have failed before it, and a listener added then hears only those that
+// fail later; the others are found when it fires, as the pictures that finished loading with no
+// width, which one with no address counts as. One still loading is left alone, and an SVG with no
+// size of its own has a width all the same.
 // Only while the message's pictures are on: with them off the reader hides every picture, which
 // the frame's policy refuses.
 function watchImages(frame, body) {
@@ -132,7 +135,7 @@ function watchImages(frame, body) {
   frame.addEventListener("load", () => {
     const doc = frame.contentDocument;
     if (!doc) return;
-    for (const img of [...doc.images]) if (img.complete && !img.naturalWidth && (img.currentSrc || img.getAttribute("src"))) failed(img);
+    for (const img of [...doc.images]) if (img.complete && !img.naturalWidth) failed(img);
     doc.addEventListener("error", e => { if (e.target?.localName === "img") failed(e.target); }, true);
   }, { once: true });
 }
