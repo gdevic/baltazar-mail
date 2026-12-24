@@ -77,6 +77,10 @@ Large promotional tile (1400 x 560): `promo-large.png`
 
 Screenshots (1280 x 800), in this order: `screenshots/light.png`, `screenshots/viewer.png`, `screenshots/rules.png`, `screenshots/dark.png`, `screenshots/contacts.png`, `screenshots/attachments.png`, `screenshots/settings.png`. The Chrome Web Store takes five at most: leave out `screenshots/contacts.png` and `screenshots/settings.png` there.
 
+Video, in the YouTube video URL field on Edge and the promo video field on the Chrome Web Store: https://www.youtube.com/watch?v=6GOG74DJBQA
+
+Microsoft requires ads to be turned off on the video.
+
 Search terms (7 terms, 16 words): yahoo mail; yahoo mail client; email client; webmail; ad-free email; dark mode email; pdf attachment viewer
 
 ## Notes for certification
