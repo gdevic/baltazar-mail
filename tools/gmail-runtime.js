@@ -591,16 +591,18 @@ const { FX } = require("./gmail-mock.js");
     gmail.addMessage({ id: "both1", labels: ["INBOX", "Label_5"], subject: "Both", from: "\"Agent\" <agent@x.com>", cc: "", html: "<p>Your seat.</p>", inline: [],
       date: Math.floor(Date.now() / 1000) - 10 ** 7, files: [{ name: "ticket.txt", type: "text/plain", bytes: Buffer.from("seat 12A") }] });
     const travel = page.locator("#folder-list .folder", { hasText: "Travel" }).first();
-    const lists = from => gmail.calls.slice(from).filter(c => c.path === "/messages" && c.method === "GET").map(c => c.q);
+    // the searches for files alone: a check of Inbox for the rules, which list its new mail, can
+    // come among them
+    const searches = from => gmail.calls.slice(from).filter(c => c.path === "/messages" && c.method === "GET" && /\bhas:attachment\b/.test(c.q?.q)).map(c => c.q);
     const c0 = gmail.calls.length;
     await travel.click({ button: "right" });
     await menu("files", 800);
     f.empty = await page.locator("#f-rows .list-empty").textContent().catch(() => "");
-    f.q0 = lists(c0)[0];
+    f.q0 = searches(c0)[0];
     const c1 = gmail.calls.length;
     await page.locator("#f-subs-box").click();
     await page.waitForSelector("#f-rows .frow", { timeout: 5000 }).catch(() => {});
-    f.q1 = lists(c1)[0]?.q;
+    f.q1 = searches(c1)[0]?.q;
     f.bodies = gmail.calls.slice(c0).filter(c => /^\/messages\/[^/]+$/.test(c.path) && c.q?.fields === "id,threadId,labelIds,snippet,internalDate,sizeEstimate,payload").length;
     f.rows = await page.locator("#f-rows .frow .fn").allTextContents();
     f.tiles = await page.locator("#f-rows .frow .ft").allTextContents();
