@@ -109,7 +109,7 @@ Rules run while Baltazar Mail is open, and a tab that opens checks the mail that
 
 Only you switch a rule on, once it can run: every rule starts off, and a change to what it does switches it off. One that forwards or replies sends at most 10 messages an hour and 50 a day. Several rules, selected as messages are, can be switched, run, moved, exported and deleted together.
 
-Right-click Rules to export them to a file or import one. Keep in mailbox, at the end of that menu (in Settings, Keep the rules in mailbox), keeps the rules in a draft of your mailbox that Baltazar Mail does not show, so your other computers with it checked take them up; checking it takes the rules the draft holds, if there is one, and unchecked, the draft stays for the others.
+Right-click Rules to export them to a file or import one. Imported rules come in switched off, except those you already have on. Keep in mailbox, at the end of that menu (in Settings, Keep the rules in mailbox), keeps the rules in a draft of your mailbox that Baltazar Mail does not show, so your other computers with it checked take them up; checking it takes the rules the draft holds, if there is one, and unchecked, the draft stays for the others.
 
 ## Attachments
 

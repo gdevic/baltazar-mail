@@ -62,6 +62,7 @@ Styles:
 - A style can still pick an image by what it sees of the page it is shown in: the window's width, a dark or light theme, the kind of pointer, what the pointer is over, the direction of the text and the message's own structure. In the Gmail extension such an image comes from the sender's server, which learns that much (PRIVACY.md says so).
 - A printed message is kept in its own section, so its styles cannot change the printed header.
 - A reply or forward carries none of the sender's style sheets, which would otherwise apply to your own text too. What they give the quoted message is written into its elements, worked out in a frame that runs and loads nothing.
+- The composer keeps the pictures it holds back under attribute names of its own. Those names are dropped from any message, paste or draft put into it, so a sender cannot use them to change a link, a picture or a style as the message is sent.
 
 ### Attachments
 
@@ -82,7 +83,7 @@ The Gmail extension builds what it sends with its own RFC 822 writer, from the c
 
 - A rule acts through the app's own actions: each run is one entry of the undo history and is listed in Rules › Activity.
 - Delete moves to Trash; no rule deletes for good.
-- A rule is on only if it can run. Every rule you create starts off, and a change to what a rule does switches it off.
+- A rule is on only if it can run. Every rule you create starts off, and a change to what a rule does switches it off. A rule read from a rules file comes in off, unless the rule of that id is on already and does the same.
 - A condition that does not read, or reads as nothing, and a rule with no condition at all, keep the rule off; none becomes a rule for every message.
 - A rule's regular expressions, and every text they are matched against, are bounded in length.
 - A folder a rule names is found by its id only in the account the rule was made in. From another account, or a rules file of another, it is found only by its kind (Inbox, Spam) or its name, so a rule never files mail into an unrelated folder that happens to have the same id.

@@ -19,6 +19,7 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 - A search in one folder no longer writes that folder's name on every match, as the heading above the list already names it. A match in one of its subfolders names the subfolder alone, `Buy` instead of `Shopping/Buy`, and a search of all mail names the folder of every match.
 - Trash and Spam are never bold in the folder list, and the number beside each is always the total of its messages. It was the number of unread messages when there were any, so deleting a message without opening it turned Trash bold and could make its number drop to 1.
 - Find all from in a message's menu names the sender, as in `Find all from Alex Morgan`, and Find all to, for mail you sent, names the recipient.
+- Rules you import from a file come in switched off, and a notice says how many, so you can read them before you switch them on. A rule you already have on stays on if the file's copy does the same. Before, only rules that forward or reply came in switched off.
 
 ### Fixed
 
@@ -28,6 +29,7 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 - A picture that its sender's mail program put into the text without a usable address, as iPhone Mail can, no longer shows a broken-image icon. The text its sender gave it, often its file name, shows in its place, and the picture itself is among the attachments under the message.
 - In a narrow window, the buttons above a message no longer break inside words, its addresses stay beside From, To and Cc, and the app's name and New message stay on one line. A narrow message list gives the subject more room and the sender less.
 - A large picture opened in the attachment viewer showed an empty checkerboard until the browser had decoded it. The viewer now says that it is loading, with the file's size, until the picture is ready.
+- A sender could write a message so that your reply or forward of it, or a rule's forward, went out with a different link, picture or text than the composer showed you. It now goes out as shown.
 
 ## 0.26.1 (2026-12-15)
 

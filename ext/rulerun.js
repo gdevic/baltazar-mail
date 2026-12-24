@@ -207,10 +207,10 @@ export async function exportText(ids = null) {
   return R.fileText(ids ? store.list.filter(r => ids.includes(r.id)) : store.list, { account: hooks.account(), provider: api.PROVIDER?.id || "" });
 }
 // A file read in: merged (the file's rules in place of those with their ids, and added) or in place
-// of the list (replace, refused when a rule in it does not read). A rule that cannot run here (a
-// folder it names is not found) comes in off, as every such rule is; so does one that forwards or
-// replies, which only the user switches on, unless the same rule is on here already. Answers
-// { counts, errors, off (rules on in the file that cannot run here), sends, entry } or { fatal }.
+// of the list (replace, refused when a rule in it does not read). Every rule comes in off, as only
+// the user switches one on, unless the same rule is on here and does the same (R.does). Answers
+// { counts, errors, off (rules on in the file that cannot run here, as one whose folder is not
+// found), waits (the others that came in off though on in the file), entry } or { fatal }.
 export async function importText(text, { replace = false, name = "the file" } = {}) {
   const f = R.parseFile(text);
   if (f.fatal) return { fatal: f.fatal };
@@ -229,23 +229,24 @@ export async function takeKept(list, at = null) {
   return (await takeIn(list.slice(0, R.MAX.rules), { replace: true, name: "the rules kept in the mailbox", sameAccount: true, keep: true, at })).entry;
 }
 // Rules read in (raws, each still to be normalized), merged into the list or in place of it (see
-// importText; keep: see takeKept). Answers { counts, off, sends, entry }.
+// importText; keep: see takeKept). Answers { counts, off, waits, entry }.
 async function takeIn(raws, { replace, name, sameAccount, keep = false, at = null }) {
   await load();
-  let off = 0, sends = 0;
+  let off = 0, waits = 0;
   const incoming = raws.map(raw => {
     const { rule, problems } = R.normalize(raw, opts({ sameAccount }));
+    const here = store.list.find(r => r.id === rule.id), onHere = !!here?.on && R.does(here) === R.does(rule);
     if (raw.on !== false && problems.length) off++;
-    else if (keep && R.mailsOut(rule)) { const here = store.list.find(r => r.id === rule.id); rule.on = !problems.length && !!here?.on && R.does(here) === R.does(rule); }
-    else if (rule.on && R.mailsOut(rule) && !store.list.some(r => r.on && r.id === rule.id && R.sameRule({ ...r, made: 0 }, { ...rule, made: 0 }))) { rule.on = false; sends++; }
+    else if (keep && R.mailsOut(rule)) rule.on = !problems.length && onHere;
+    else if (!keep && rule.on && !onHere) { rule.on = false; waits++; }
     return rule;
   });
   const before = store.list.slice(), m = R.merge(before, incoming, { replace });
-  if (!m.touched.length && !m.reordered) return { counts: m.counts, off, sends, entry: null };
+  if (!m.touched.length && !m.reordered) return { counts: m.counts, off, waits, entry: null };
   await setList(() => m.list, { at });
   const was = new Map(before.map(r => [r.id, r])), now = new Map(m.list.map(r => [r.id, r]));
   const pick = from => Object.fromEntries(m.touched.map(id => [id, from.get(id) || null]));
-  return { counts: m.counts, off, sends, entry: {
+  return { counts: m.counts, off, waits, entry: {
     label: replace ? `replace rules with ${name}` : `merge ${name}`, count: m.touched.length, touches: [...m.touched.map(id => `r:${id}`), "r:order"],
     undo: () => setList(l => restore(l, pick(was), before.map(r => r.id))), redo: () => setList(l => restore(l, pick(now), m.list.map(r => r.id))) } };
 }

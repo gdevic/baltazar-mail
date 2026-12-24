@@ -80,8 +80,8 @@ function importContacts(replace) {
 // The sidebar's Rules row has the same menu: Export writes the rules to a JSON file (rules.js), a
 // backup the user is not expected to read; Import and merge takes the file's rules in place of
 // those with the same id and adds the rest; Import and replace makes the list the file's, so it asks
-// first. Each can be undone as one step. A rule whose folders are not found comes in off. The
-// rules selected in Rules can be exported on their own (ids).
+// first. Each can be undone as one step. A rule comes in off unless the same rule is on here
+// (rulerun.js, importText). The rules selected in Rules can be exported on their own (ids).
 export async function exportRules(ids = null) {
   try {
     const text = await rulerun.exportText(ids), name = `baltazar-rules-${rules.ymd(Date.now())}.json`;
@@ -101,7 +101,7 @@ function importRules(replace) {
     const c = r.counts, said = [[c.added, "added"], [c.changed, "changed"], [c.removed, "removed"]].filter(x => x[0]).map(x => `${x[0].toLocaleString()} ${x[1]}`).join(", ");
     const what = `${replace ? "replaced the rules with" : "merged"} ${named}: ${said || "nothing to change, the rules already say what it says"}`;
     const extra = [r.off ? `${plural(r.off, "rule")} came in switched off: ${r.off === 1 ? "it needs" : "they need"} something fixed first (as a folder not here), which the ! on ${r.off === 1 ? "its row" : "each row"} says; then switch ${r.off === 1 ? "it" : "them"} on.` : "",
-      r.sends ? `${plural(r.sends, "rule")} that ${r.sends === 1 ? "forwards or replies came" : "forward or reply came"} in switched off: switch ${r.sends === 1 ? "it" : "them"} on in Rules once ${r.sends === 1 ? "it says" : "they say"} what you want.` : "",
+      r.waits ? `${plural(r.waits, "rule")} came in switched off, as only you switch a rule on: switch ${r.waits === 1 ? "it" : "them"} on in Rules once ${r.waits === 1 ? "it says" : "they say"} what you want.` : "",
       r.errors.length ? `${plural(r.errors.length, "entry")} could not be read.` : ""].filter(Boolean).join(" ");
     if (extra) notify(`${what[0].toUpperCase()}${what.slice(1)}. ${extra}`, { info: true }); else status(what);
     if (ruleview.isShown()) ruleview.reload();

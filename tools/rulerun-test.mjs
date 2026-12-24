@@ -181,10 +181,19 @@ const EVERY = "-from:nobody@none.invalid";
   const fwd = { id: "r-fwd00001", name: "Forward", on: true, when: { arrive: [INBOX] }, if: EVERY, then: [{ do: "forward", to: ["x@outside.com"], files: true }] };
   const file = JSON.stringify({ format: "baltazar-mail-rules", version: 1, account: "me@y.com", rules: [fwd, { ...fwd, id: "r-fwd00002", name: "Again" }] });
   const r = await run.importText(file);
-  check("a rule from a file that forwards comes in off", [r.sends, (await run.list()).map(x => x.rule.on)], [2, [false, false]]);
+  check("a rule from a file that forwards comes in off", [r.waits, (await run.list()).map(x => x.rule.on)], [2, [false, false]]);
   await run.switchOn(["r-fwd00001"], true);
   const again = await run.importText(file);
-  check("unless the same rule is on here already", [again.sends, (await run.list()).map(x => x.rule.on)], [1, [true, false]]);
+  check("unless the same rule is on here already", [again.waits, (await run.list()).map(x => x.rule.on)], [1, [true, false]]);
+}
+{
+  const { run } = await fresh();
+  const file = more => JSON.stringify({ format: "baltazar-mail-rules", version: 1, account: "me@y.com", rules: [{ ...STAR, id: "r-star0001", on: true, ...more }] });
+  const state = async r => [r.waits, (await run.list()).map(x => [x.rule.name, x.rule.on])];
+  check("a rule from a file that only marks mail comes in off too", await state(await run.importText(file())), [1, [["Boss", false]]]);
+  await run.switchOn(["r-star0001"], true);
+  check("one on here stays on under a new name", await state(await run.importText(file({ name: "The boss" }))), [0, [["The boss", true]]]);
+  check("and is off once the file has it do something else", await state(await run.importText(file({ then: [{ do: "delete" }] }))), [1, [["Boss", false]]]);
 }
 {
   const { run } = await fresh();

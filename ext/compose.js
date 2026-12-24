@@ -1004,6 +1004,7 @@ const KEEP_CLASSES = new Set(["ymq", "ymsig"]);
 const CSS_ATTRS = ["style", "fill", "stroke", "mask", "clip-path", "filter", "marker-start", "marker-mid", "marker-end", "cursor"];
 const IMAGE_ATTRS = ["src", "srcset", "poster", "background", "href", "xlink:href", ...CSS_ATTRS];
 const HELD = "data-held-";
+const heldName = a => HELD + a.replace(":", "-");
 function holdImages(root) {
   for (const el of root.querySelectorAll("*")) {
     for (const a of IMAGE_ATTRS) {
@@ -1012,7 +1013,7 @@ function holdImages(root) {
         : a === "srcset" ? true
         : a === "href" || a === "xlink:href" ? el.namespaceURI === "http://www.w3.org/2000/svg" && el.localName !== "a"
         : !/^(data:|cid:)/i.test(v.trim());
-      if (loads) { el.setAttribute(HELD + a.replace(":", "-"), v); el.removeAttribute(a); }
+      if (loads) { el.setAttribute(heldName(a), v); el.removeAttribute(a); }
     }
   }
 }
@@ -1022,7 +1023,7 @@ function holdImages(root) {
 const HELD_MARK = "data-held";
 function releaseImages(root) {
   for (const el of root.querySelectorAll("*")) for (const a of IMAGE_ATTRS) {
-    const k = HELD + a.replace(":", "-"), v = el.getAttribute(k);
+    const k = heldName(a), v = el.getAttribute(k);
     if (v != null) { el.setAttribute(a, v); el.removeAttribute(k); el.setAttribute(HELD_MARK, ""); }
   }
 }
@@ -1087,10 +1088,14 @@ function insertSafe(html) { exec("insertHTML", editorSafe(html, { images: draft.
 
 // The cleaned HTML is written out in a document with no window: moved into the app's own page, a
 // picture would be fetched at once, before the editor or a rule's send has held it.
+// own: the HTML is the editor's own, put back after a send that did not go, with what it holds
+// back. In any other HTML the names of held attributes (HELD) are its writer's: releaseImages would
+// turn them into links, pictures and styles that nobody saw or cleaned, so they are dropped.
+const HELD_NAMES = IMAGE_ATTRS.map(heldName);
 let inert = null;
-function editorSafe(html, { images = true } = {}) {
+function editorSafe(html, { images = true, own = false } = {}) {
   const frag = globalThis.DOMPurify.sanitize(inertHtml(html), { RETURN_DOM_FRAGMENT: true, SANITIZE_NAMED_PROPS: true,
-    FORBID_TAGS: ["style", "link", "meta", "form", "input", "button", "textarea", "select", "option"], FORBID_ATTR: ["id", "name", "ping"] });
+    FORBID_TAGS: ["style", "link", "meta", "form", "input", "button", "textarea", "select", "option"], FORBID_ATTR: ["id", "name", "ping", ...(own ? [] : HELD_NAMES)] });
   for (const el of frag.querySelectorAll("[class]")) {
     const keep = [...el.classList].filter(c => KEEP_CLASSES.has(c));
     if (keep.length) el.className = keep.join(" "); else el.removeAttribute("class");
@@ -1377,7 +1382,7 @@ async function reopenFrom(snap) {
   $("c-subject").value = snap.d.subject;
   setMode(snap.html);
   applyDefaultFont();
-  if (snap.html) $("c-editor").innerHTML = editorSafe(snap.editorHtml || "");
+  if (snap.html) $("c-editor").innerHTML = editorSafe(snap.editorHtml || "", { own: true });
   else $("c-text").value = snap.ownText ?? "";
   renderFiles();
   $("compose").classList.remove("hidden");

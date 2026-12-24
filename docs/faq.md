@@ -78,7 +78,7 @@ Every rule starts switched off, and a change to what a rule does switches it off
 
 ### How do I take my rules to another computer?
 
-Right-click Rules and export them to a file, then import that file on the other computer. Or check Keep in mailbox at the end of the same menu on both computers, and they keep the same rules.
+Right-click Rules and export them to a file, then import that file on the other computer. Imported rules come in switched off, so switch on the ones you want there. Or check Keep in mailbox at the end of the same menu on both computers, and they keep the same rules.
 
 ### Why did the new-mail dot stop updating?
 

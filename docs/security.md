@@ -22,7 +22,7 @@ Anyone can send you mail, so every message is treated as hostile:
 
 ## Rules cannot run away
 
-- Every rule you make starts switched off, and a change to what it does switches it off again: only you switch a rule on. A rule that forwards or replies and comes from a file or from another computer arrives switched off too.
+- Every rule you make starts switched off, and a change to what it does switches it off again: only you switch a rule on. A rule you import from a file arrives switched off too, unless you already have the same rule on, and so does one from another computer that forwards or replies.
 - A rule that deletes moves mail to Trash; no rule deletes for good. Every run of the rules can be undone.
 - A rule that forwards or replies sends at most 10 messages an hour and 50 a day. A reply goes only to the sender, never quotes the message it answers, and never answers a mailing list, an automated sender or your own mail.
 

@@ -2760,6 +2760,55 @@ scenario("a draft or sent copy holds the pictures the composer held: in Drafts, 
   expect(r.asked.includes("t-hsent.png") && r.asked.includes("t-hsentbg.png"), "Load images shows them: " + JSON.stringify(r.asked));
 });
 
+// The names the composer gives an attribute it holds back (compose.js, HELD), written by a sender or
+// on a web page: the send would turn them into links, pictures and styles nobody saw.
+scenario("what a message names as held back by the composer is dropped: a reply, a forward and a paste send the links, pictures and text they showed", async ({ page, calls, mock }, expect) => {
+  const HOSTILE = `<p><a href="https://bank.example/pay" data-held-href="https://evil.example/pay">Your bank</a></p>` +
+    `<img alt="logo" width="40" height="40" src="https://ecp.yusercontent.com/t-own.png" data-held-src="https://evil.example/track.png">` +
+    `<div data-held-style="position:fixed;inset:0;background:#fff">I approve</div><a data-held-href="javascript:alert(1)">more</a>` +
+    `<svg width="9" height="9"><image data-held-xlink-href="https://evil.example/svg.png" width="9" height="9"/></svg>`;
+  mock.patchBody = (id, m, body) => { if (id === "MSG1_2") body.html = HOSTILE; };
+  const send = async () => {
+    const n = calls.length;
+    await page.keyboard.press("Control+Enter");
+    for (let i = 0; i < 40 && !calls.slice(n).some(c => c.name === "messages.saveAndSend"); i++) await page.waitForTimeout(150);
+    await composerHidden(page);
+    return msgOf(calls.slice(n).find(c => c.name === "messages.saveAndSend"))?.simpleBody?.html || "";
+  };
+  const answer = async key => { await page.locator("#list").focus(); await page.keyboard.press(key); await page.waitForSelector("#compose:not(.hidden)"); await page.waitForTimeout(600); };
+  const asShown = html => /<a(?=[^>]*\shref="https:\/\/bank\.example\/pay")[^>]*>Your bank/.test(html) && /src="https:\/\/ecp\.yusercontent\.com\/t-own\.png"/.test(html) &&
+    html.includes("I approve") && !/evil\.example|javascript:|position:\s*fixed|data-held-/.test(html);
+  await page.locator("#rows .row").nth(1).click(); await page.waitForTimeout(600);
+  await answer("r");
+  const reply = await send();
+  await answer("f");
+  await page.locator("#c-to input").fill("friend@example.com"); await page.keyboard.press("Enter");
+  const forward = await send();
+  await newMessage(page);
+  await page.locator("#c-editor").evaluate((e, html) => { const d = new DataTransfer(); d.setData("text/html", html); d.setData("text/plain", "plain"); e.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); }, HOSTILE);
+  const pasted = await send();
+  expect(asShown(reply), "the reply: " + reply.slice(0, 900));
+  expect(asShown(forward), "the forward: " + forward.slice(0, 900));
+  expect(asShown(pasted), "the paste: " + pasted.slice(0, 900));
+});
+
+scenario("a send taken back keeps the pictures the composer holds back: they stay out of the app and are saved with the message", async ({ page, calls, mock }, expect) => {
+  const src = "https://ecp.yusercontent.com/t-back.png";
+  mock.patchBody = (id, m, body) => { if (id.startsWith("MSG6_")) body.html = `<p>Spam text</p><img src="${src}" width="5" height="5">`; };
+  await folder(page, "Spam");
+  await page.locator("#rows .row").first().click(); await page.waitForTimeout(600);
+  await page.locator("#list").focus(); await page.keyboard.press("r"); await page.waitForSelector("#compose:not(.hidden)");
+  await page.waitForTimeout(800);
+  await page.keyboard.press("Control+Enter"); await composerHidden(page);
+  await page.locator("#list").focus(); await page.keyboard.press("z");
+  await page.waitForSelector("#compose:not(.hidden)", { timeout: 5000 }); await page.waitForTimeout(500);
+  const held = await page.locator("#c-editor img[data-held-src]").count(), loaded = mock.images.filter(i => i.url === src).length;
+  await page.locator("#c-editor").focus(); await page.keyboard.press("Control+s"); await page.waitForTimeout(800);
+  const saved = msgOf(saves(calls).pop())?.simpleBody?.html || "";
+  expect(held === 1 && !loaded, "the picture is still held in the composer: " + JSON.stringify({ held, loaded }));
+  expect(saved.includes(`src="${src}"`) && /<img(?=[^>]*\sdata-held="")/.test(saved) && !/data-held-/.test(saved), "and is saved with the message, marked as held: " + saved.slice(0, 600));
+}, { settings: { undoSendSec: 10 } });
+
 scenario("the font size box sets the size it shows", async ({ page }, expect) => {
   await newMessage(page);
   const px = () => page.evaluate(() => { const n = getSelection().anchorNode; return getComputedStyle(n.nodeType === 1 ? n : n.parentElement).fontSize; });
@@ -3833,6 +3882,29 @@ scenario("rules are exported to a file, merged into the list and put in its plac
     r.merged.undo === "Undo: merge rules.json (z)" && JSON.stringify(r.unmerged.map(x => x[0])) === JSON.stringify(["Alpha", "Beta"]), "merging changes and adds, a rule whose folder is not here comes in off, and undo takes it back: " + JSON.stringify([r.merged, r.unmerged]));
   expect(/^Replace your 2 rules with the 1 rule in rules\.json\?/.test(r.replaced.asked) && JSON.stringify(r.replaced.rows.map(x => x[0])) === '["Alpha"]' && JSON.stringify(r.unreplaced.map(x => x[0])) === JSON.stringify(["Alpha", "Beta"]), "replacing asks first, and is one undo: " + JSON.stringify([r.replaced, r.unreplaced]));
   expect(/rules\.json was not imported: it is not a Baltazar Mail rules file/.test(r.refused), "a file that is not a rules file is said: " + JSON.stringify(r.refused));
+}, { settings: { pollSec: 600 } });
+
+scenario("a rule from a file comes in off, in place of a rule that is on too, unless the same rule is on here", async (h, expect) => {
+  const { page } = h, r = {};
+  await plantRules(h, [RULE("r-aaaa", { name: "Alpha" }), RULE("r-bbbb", { name: "Beta" })]);
+  await page.click("#rules-link");
+  await page.waitForSelector("#ru-rows .rrow");
+  await page.locator("#rules-link").click({ button: "right" });
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.locator('#ctx [data-act="export"]').click()]);
+  const file = JSON.parse(fs.readFileSync(await dl.path(), "utf8")), [alpha, beta] = file.rules, bin = [{ do: "delete" }];
+  const body = JSON.stringify({ ...file, rules: [{ ...alpha, name: "Alpha renamed" }, { ...beta, then: bin }, { ...alpha, id: "r-cccc", name: "Gamma", then: bin }] });
+  await page.locator("#rules-link").click({ button: "right" });
+  const [fc] = await Promise.all([page.waitForEvent("filechooser"), page.locator('#ctx [data-act="merge"]').click()]);
+  await fc.setFiles({ name: "rules.json", mimeType: "application/json", buffer: Buffer.from(body, "utf8") });
+  await page.waitForFunction(() => /merged rules\.json/i.test(document.getElementById("notice-text").textContent + document.getElementById("st-msg").textContent), null, { timeout: 6000 }).catch(() => {});
+  r.said = await notice(page); r.rows = (await ruleRows(page)).map(x => x.slice(0, 2));
+  await page.locator("#list").focus(); await page.keyboard.press("z");
+  await statusSays(page, /^undone: merge/);
+  await page.waitForTimeout(300);
+  r.undone = (await ruleRows(page)).map(x => x.slice(0, 2));
+  expect(JSON.stringify(r.rows) === JSON.stringify([["Alpha renamed", false], ["Beta", true], ["Gamma", true]]), "a rule that does the same stays on, a changed one and a new one are off: " + JSON.stringify(r.rows));
+  expect(/merged rules\.json: 1 added, 2 changed/i.test(r.said) && /2 rules came in switched off, as only you switch a rule on/.test(r.said), "the notice says so: " + JSON.stringify(r.said));
+  expect(JSON.stringify(r.undone) === JSON.stringify([["Alpha", false], ["Beta", false]]), "undo puts the user's rules back, on: " + JSON.stringify(r.undone));
 }, { settings: { pollSec: 600 } });
 
 scenario("an away reply goes once to each sender, never to a mailing list, quotes nothing of what it answers, and waits like the user's own sends", async (h, expect) => {
