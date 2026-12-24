@@ -289,13 +289,20 @@ export function renderList() {
   updateToolbar();
 }
 
+// The folder a search's row names. The list's heading names the folder searched, so a match in
+// that folder names none, and one in a subfolder gives the name from the searched folder on.
+function matchFolder(m) {
+  const s = state.view.scope, name = m.folder?.name || "";
+  if (s?.id && m.folder?.id === s.id) return "";
+  return s?.full && name.startsWith(`${s.full}/`) ? name.slice(s.full.length + 1) : name;
+}
 // What a row shows: its star, its paperclip, who, the subject (with the folder where the view
 // spans folders) and the date. ctx: what the view shows of every row (renderList).
 function rowHtml(m, { outgoing, conversation, showFolder }) {
-  const h = m.headers || {}, who = outgoing ? h.to?.[0] : h.from?.[0], starred = !!m.flags?.flagged;
+  const h = m.headers || {}, who = outgoing ? h.to?.[0] : h.from?.[0], starred = !!m.flags?.flagged, where = showFolder ? matchFolder(m) : "";
   return `<span class="st${starred ? " on" : ""}" title="Star / unstar (s)">${starred ? "★" : "☆"}</span><span class="fl">${fileCount(m) ? CLIP : ""}</span>` +
     `<span class="fr" data-email="${attr(who?.email || "")}">${esc(who?.name || who?.email || "")}</span>` +
-    `<span class="sb">${conversation ? `<em class="lead">${esc(m.folder?.name || "")}</em>` : ""}${subjectHtml(h.subject)}${showFolder ? `<em>${esc(m.folder?.name || "")}</em>` : ""}</span>` +
+    `<span class="sb">${conversation ? `<em class="lead">${esc(m.folder?.name || "")}</em>` : ""}${subjectHtml(h.subject)}${where ? `<em>${esc(where)}</em>` : ""}</span>` +
     `<span class="dt"><span class="tr" title="Delete (Del)">${TRASH_ICON}</span>${fmtDate(h.date)}</span>`;
 }
 // The row element el made to show message m at place i, each part written only where it differs.

@@ -56,7 +56,7 @@ The Folders heading above your own folders creates top-level folders and opens o
 
 ## Search
 
-Search is scoped to the open folder and its subfolders, listing only their matches; one line below them counts the matches in other folders (Spam and Trash aside) and searches all mail with a click, as the scope chip does. Each match names its folder after its subject. A sender or subject the column cuts short, in any list of messages, shows whole when the pointer rests on it, with the folder on a line of its own.
+Search is scoped to the open folder and its subfolders, listing only their matches; one line below them counts the matches in other folders (Spam and Trash aside) and searches all mail with a click, as the scope chip does. A match in a subfolder names that subfolder after its subject, and a search of all mail names the folder of every match; a match in the folder you searched names none, as the heading above the list does. A sender or subject the column cuts short, in any list of messages, shows whole when the pointer rests on it, with the folder on a line of its own.
 
 Words must all match; `AND`, `OR`, `NOT` (or a leading `-`), parentheses, quoted phrases and the fields `from:` `to:` `subject:` `has:attachment` `is:starred` `is:read` `is:unread` `after:` `before:` refine it. The `?` in the search box explains the syntax.
 
