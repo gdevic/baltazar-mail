@@ -21,6 +21,7 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 - In the Yahoo edition, the attachments under a message listed the files inside an attached message as well. They are left out, as the attached message's preview names them.
 - A picture that its sender's mail program put into the text without a usable address, as iPhone Mail can, no longer shows a broken-image icon. The text its sender gave it, often its file name, shows in its place, and the picture itself is among the attachments under the message.
 - In a narrow window, the buttons above a message no longer break inside words, its addresses stay beside From, To and Cc, and the app's name and New message stay on one line. A narrow message list gives the subject more room and the sender less.
+- A large picture opened in the attachment viewer showed an empty checkerboard until the browser had decoded it. The viewer now says that it is loading, with the file's size, until the picture is ready.
 
 ## 0.26.1 (2026-12-15)
 

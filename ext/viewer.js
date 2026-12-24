@@ -217,6 +217,7 @@ function close() {
 }
 
 const center = html => `<div class="v-center">${html}</div>`;
+const loading = a => center(`Loading${a.size ? ` ${sizeStr(a.size)}` : ""}...`);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // An SVG is drawn once into a bitmap and shown as that. As an image it runs nothing and loads
@@ -323,7 +324,7 @@ async function show(i) {
   meta("");
   $("v-prev").disabled = $("v-next").disabled = items.length < 2;
   const body = $("v-body");
-  body.innerHTML = center("Loading...");
+  body.innerHTML = loading(a);
   const stale = () => seq !== shown || !isOpen();
   const ctx = { a, k, body, stale, meta };
   const bytes = async () => (await fetchBlob(a)).arrayBuffer();
@@ -339,13 +340,17 @@ async function show(i) {
     if (k === "image") {
       const drawn = ext === "svg" ? await rasterized(blob) : null;
       if (stale()) return;
-      body.innerHTML = `<div class="v-canvas"><img class="v-img" alt="" draggable="false"></div>`;
-      const img = body.querySelector("img");
+      // Loading shows until the browser has decoded the picture, which takes a while for a large one.
+      const canvas = document.createElement("div");
+      canvas.className = "v-canvas";
+      canvas.innerHTML = `<img class="v-img" alt="" draggable="false">`;
+      const img = canvas.firstChild;
       img.src = drawn ? objectUrl(drawn.blob) : objectUrl(blob, MIME[ext]);
       if (drawn) img.srcset = `${img.src} ${drawn.density}x`;
       await img.decode();
       if (stale()) return;
-      picture(img.parentNode, img, meta);
+      body.replaceChildren(canvas);
+      picture(canvas, img, meta);
     } else if (k === "audio" || k === "video") {
       body.innerHTML = center(`<${k} controls autoplay></${k}>`);
       body.querySelector(k).src = objectUrl(blob, MIME[ext]);
@@ -418,7 +423,7 @@ function hookRaw(ctx, bytes, text) {
 // its dump. Control characters in text show as a middle dot.
 async function showRaw(ctx, bytes, text) {
   const { a, body, stale, meta } = ctx;
-  body.innerHTML = center("Loading...");
+  body.innerHTML = loading(a);
   meta(text != null ? "as text" : "as binary");
   try {
     if (text != null) await sandboxed(ctx, { kind: "text", text: text.replace(/[\x00-\x08\x0b\x0e-\x1a\x1c-\x1f\x7f]/g, "\u00b7"), ext: "txt" });
