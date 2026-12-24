@@ -248,59 +248,114 @@
 </div>
 <div id="help" class="hidden">
   <div id="help-box">
-    <b>Keyboard shortcuts</b>
-    <table>
-      <tr><td>j / k, ↓ / ↑</td><td>next / previous message</td></tr>
-      <tr><td>Home / End</td><td>first / last loaded message</td></tr>
-      <tr><td>Enter, o</td><td>open selected message (in Drafts: edit the draft; in a folder's attachments: open the attachment over its message)</td></tr>
-      <tr><td>w</td><td>show the conversation of the highlighted message, as right-click › Show conversation does: its messages in every folder but Spam and Trash, each reply beneath the message it answers (one message at a time)</td></tr>
-      <tr><td>c</td><td>new message</td></tr>
-      <tr><td>r / a / f</td><td>reply / reply all / forward the open message, or with several selected, all of them in one message</td></tr>
-      <tr><td>Ctrl+Enter</td><td>send (held for the undo-send delay; z cancels)</td></tr>
-      <tr><td>Ctrl+S</td><td>save the message being written as a draft (it is also saved by itself)</td></tr>
-      <tr><td>Esc</td><td>close the composer (its draft is kept), the viewer, a dialog, menu or card; stop a ZIP download or a run of the rules; clear the search, then the selection; leave a folder's attachments for its messages, and Contacts, Rules or a conversation for where it was opened</td></tr>
-      <tr><td>Enter, Tab, comma</td><td>in To / Cc / Bcc: complete the address (↓ / ↑ pick a suggestion; Backspace in an empty field removes the last one)</td></tr>
-      <tr><td>Del, Backspace</td><td>in the message being written: remove the selected inline picture</td></tr>
-      <tr><td>/</td><td>search (Esc clears). A name typed there offers the people it could mean: ↓ / ↑ and Enter, or Tab for the first, pick one; Enter alone searches for what was typed</td></tr>
-      <tr><td>g i / g s / g t / g d / g b / g a</td><td>Inbox / Sent / Trash / Drafts / Spam / Archive</td></tr>
-      <tr><td>g *</td><td>Starred (all folders)</td></tr>
-      <tr><td>g c</td><td>Contacts (type to filter; ↓ / ↑ move, Enter shows all mail with the person)</td></tr>
-      <tr><td>c / s / h / F2 / Del / x</td><td>in Contacts, with the list focused: write to the selected people / pin or unpin them / hide or unhide them / rename the person / delete them / select or deselect (Ctrl-click, Shift-click; Ctrl+A selects everyone listed). z undoes a hide, a pin, a rename or a delete</td></tr>
-      <tr><td>g r</td><td>Rules (↓ / ↑ move, Enter goes into the rule's editor, Esc back to the list and then out of Rules)</td></tr>
-      <tr><td>n / Space / F2 / Del</td><td>in Rules, with the list focused: new rule / switch the rules selected on or off / rename the rule / delete the rules selected. Alt+↑ / Alt+↓ move them up or down the list, which is the order the rules run in, and Alt+Home / Alt+End to its top or bottom. z undoes any change to a rule, and a rule's run</td></tr>
-      <tr><td>x / Ctrl+A</td><td>in Rules: select the rule under the cursor, or every rule, as Ctrl-click and Shift-click do; the rules selected are switched, moved, run, exported and deleted together. Esc selects none</td></tr>
-      <tr><td>/ then Enter</td><td>Search this folder and its subfolders; a line below counts the hits in other folders</td></tr>
-      <tr><td>/ then Shift+Enter</td><td>Search all mail</td></tr>
-      <tr><td colspan="2" class="help-sub">Search syntax: click <b>?</b> at the right end of the search box. A rule's conditions take the same language and more: the <b>?</b> beside a rule's If lists it all.</td></tr>
-      <tr><td>g f</td><td>focus folder list (type to filter, Enter to open)</td></tr>
-      <tr><td>← / →</td><td>move the keyboard between the folders, the list and the open message, where ↓ / ↑ then scroll the message</td></tr>
-      <tr><td>Tab, Shift+Tab</td><td>stop at the folder list, the open message and each of its attachments too (Enter or Space previews an attachment, Ctrl+Space selects it). In the folder list ↓ / ↑, Home and End move through the folders; Enter opens or closes a folder's subfolders, or shows its messages when it has none; Shift+Enter always shows them; Esc goes back to the messages</td></tr>
-      <tr><td>x</td><td>select / deselect message (Ctrl-click, Shift-click for ranges); in a folder's attachments, the attachment</td></tr>
-      <tr><td>Ctrl+A</td><td>select all loaded</td></tr>
-      <tr><td>e</td><td>archive</td></tr>
-      <tr><td>#, Del</td><td>delete (to Trash; permanent if already in Trash); Backspace also deletes</td></tr>
-      <tr><td>v</td><td>move to folder (or drag rows onto a folder)</td></tr>
-      <tr><td>u</td><td>mark read, or unread when every selected message is read</td></tr>
-      <tr><td>s</td><td>star, or unstar when every selected message is starred</td></tr>
-      <tr><td>!</td><td>mark as spam (in Spam: not spam, back to Inbox)</td></tr>
-      <tr><td>z / Shift+Z</td><td>undo / redo, also Ctrl+Z / Ctrl+Y, or Undo and Redo at the right of the status bar, whose tooltips say what they will take (multi-level)</td></tr>
-      <tr><td>y</td><td>undo history, also ▾ beside Undo and Redo in the status bar: every action, newest first, each with Undo, or with Redo once undone, when it stays in its place struck through (↓ / ↑ and Enter, or a click). Any entry can be taken alone unless a later one changed the same thing since (a message's folder, read flag or star, or a contact); its Undo or Redo is greyed out then, and its tooltip names the one to take first. Messages waiting to be sent are on top, each with Cancel</td></tr>
-      <tr><td>R</td><td>refresh current list</td></tr>
-      <tr><td>n</td><td>load next 100 messages</td></tr>
-      <tr><td>i</td><td>load remote images in open message</td></tr>
-      <tr><td>+ / -, 0</td><td>zoom the message pane in / out, back to normal; also Ctrl+wheel over it. In the composer: Ctrl+= / Ctrl+- / Ctrl+0. In Contacts they zoom the person's recent messages instead, which keep a size of their own</td></tr>
-      <tr><td>← / →</td><td>in the attachment viewer: previous / next attachment (+ / - / 0 zoom it; the wheel zooms a picture and a drag moves it; Esc closes it)</td></tr>
-      <tr><td>p</td><td>print the open message, or all selected messages as one document</td></tr>
-      <tr><td>t</td><td>toggle light / dark</td></tr>
-      <tr><td>,</td><td>settings</td></tr>
-      <tr><td>?</td><td>this help</td></tr>
-    </table>
-    <p>Actions apply to the selected messages, or to the highlighted one if none are selected. Right-click a message for the same actions.</p>
-    <p>Right-click a folder, or Starred, and choose Show attachments to list every attachment of its mail in place of its messages; click an attachment to see its message, or its type badge to open the attachment as well, and press Esc to go back to the messages. Tick Subfolders to include the attachments of its subfolders; the folder keeps that choice on this computer.</p>
-    <p>Right-click an attachment under a message, or in a folder's attachments, to preview or download it, or to download them all in one ZIP file, or only the selected ones: Ctrl-click to select them, and in a folder's attachments also Shift-click, x or Ctrl+A. A ZIP file holds at most 100 files and 100 MB.</p>
-    <p>Contacts lists everyone in your mail under People, Others and Hidden: select people to write to them, see their mail, or pin, hide, rename or delete them; right-click Contacts to export or import the list.</p>
-    <p>Rules file, mark, forward and answer mail by themselves as it arrives in their folders, or only when you run them, as each rule's When says (Run now in a rule, on its folders or on a folder you choose when it has none, or right-click a folder or messages › Run rules, which say what they would do first). Right-click a message › Create rule from message starts one for mail like it, right-click contacts › Create rule starts one for mail from them, and a search's Make a rule starts one from the search. Every rule starts switched off, and is switched on only once it can run (the ! on its row says what it still needs); a change to what a rule does switches it off, for you to read before switching it on, and one that forwards or replies asks first. A rule's conditions are chosen as rows in Simple, or written in Advanced in the search language with more, and each rule keeps the one you chose for it (its <b>?</b>, or F1 in the text, lists it all, and under the text it says how it reads); grouped conditions are written in Advanced. The rules run from the top down, and where two disagree the higher one wins. Test shows what a rule would act on, changing nothing; Activity lists what the rules did. Notify me lists the messages it caught in a green bar above the list, in every Baltazar Mail tab, until you close it. Rules run while Baltazar Mail is open, and check the mail that came meanwhile when it opens. Right-click Rules to export them to a file or import one.</p>
-    <p>When your mail service makes the app wait, the status bar says what for and how long. If the app seems slow, click the time at the right end of the status bar: it copies a list of this session's requests, how long each took and what was waited for, to send with a report. The list holds no message, address or subject.</p>
+    <div class="lh-title">Keyboard shortcuts <span>Esc closes this</span></div>
+    <div id="help-keys">
+      <table>
+        <tr><th colspan="2">Message list</th></tr>
+        <tr><td><kbd>↓</kbd> <kbd>↑</kbd></td><td>next, previous message (also <kbd>j</kbd> <kbd>k</kbd>)</td></tr>
+        <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>first, last loaded message</td></tr>
+        <tr><td><kbd>Enter</kbd></td><td>open the message, or edit the draft (also <kbd>o</kbd>)</td></tr>
+        <tr><td><kbd>w</kbd></td><td>show its conversation</td></tr>
+        <tr><td><kbd>x</kbd> <kbd>Ctrl-click</kbd></td><td>select or deselect it</td></tr>
+        <tr><td><kbd>Shift-click</kbd></td><td>select a range</td></tr>
+        <tr><td><kbd>Ctrl+A</kbd></td><td>select all loaded messages</td></tr>
+        <tr><td><kbd>n</kbd></td><td>load more messages</td></tr>
+        <tr><td><kbd>Shift+R</kbd></td><td>refresh the list</td></tr>
+        <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>go to the folders, the list or the message</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>deselect, or go back to the view before</td></tr>
+      </table>
+      <table>
+        <tr><th colspan="2">Actions</th></tr>
+        <tr><td><kbd>r</kbd> <kbd>a</kbd> <kbd>f</kbd></td><td>reply, reply all, forward</td></tr>
+        <tr><td><kbd>e</kbd></td><td>archive</td></tr>
+        <tr><td><kbd>Del</kbd> <kbd>#</kbd></td><td>delete, for good in Trash (also <kbd>Backspace</kbd>)</td></tr>
+        <tr><td><kbd>v</kbd></td><td>move to a folder</td></tr>
+        <tr><td><kbd>u</kbd></td><td>mark read or unread</td></tr>
+        <tr><td><kbd>s</kbd></td><td>star or unstar</td></tr>
+        <tr><td><kbd>!</kbd></td><td>mark as spam, or as not spam in Spam</td></tr>
+        <tr><td><kbd>p</kbd></td><td>print</td></tr>
+        <tr><td><kbd>z</kbd> <kbd>Shift+Z</kbd></td><td>undo, redo (also <kbd>Ctrl+Z</kbd> <kbd>Ctrl+Y</kbd>)</td></tr>
+        <tr><td><kbd>y</kbd></td><td>undo history</td></tr>
+      </table>
+      <table>
+        <tr><th colspan="2">Open message</th></tr>
+        <tr><td><kbd>↓</kbd> <kbd>↑</kbd></td><td>scroll it, once <kbd>→</kbd> has gone to it</td></tr>
+        <tr><td><kbd>+</kbd> <kbd>-</kbd> <kbd>0</kbd></td><td>zoom in, out, back to normal</td></tr>
+        <tr><td><kbd>i</kbd></td><td>load its remote images</td></tr>
+        <tr><td><kbd>Tab</kbd></td><td>go to its attachments</td></tr>
+        <tr><td><kbd>Enter</kbd></td><td>preview the attachment</td></tr>
+        <tr><td><kbd>Ctrl+Space</kbd></td><td>select the attachment</td></tr>
+      </table>
+      <table>
+        <tr><th colspan="2">Attachment viewer</th></tr>
+        <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>previous, next attachment</td></tr>
+        <tr><td><kbd>+</kbd> <kbd>-</kbd> <kbd>0</kbd></td><td>zoom in, out, back to normal</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>close it</td></tr>
+      </table>
+      <table>
+        <tr><th colspan="2">Go to</th></tr>
+        <tr><td><kbd>g i</kbd> <kbd>g s</kbd> <kbd>g d</kbd></td><td>Inbox, Sent, Drafts</td></tr>
+        <tr><td><kbd>g a</kbd> <kbd>g b</kbd> <kbd>g t</kbd></td><td>Archive, Spam, Trash</td></tr>
+        <tr><td><kbd>g *</kbd></td><td>Starred</td></tr>
+        <tr><td><kbd>g c</kbd> <kbd>g r</kbd></td><td>Contacts, Rules</td></tr>
+        <tr><td><kbd>g f</kbd></td><td>the folder list; type to filter it</td></tr>
+      </table>
+      <table>
+        <tr><th colspan="2">Folder list</th></tr>
+        <tr><td><kbd>↓</kbd> <kbd>↑</kbd></td><td>next, previous folder</td></tr>
+        <tr><td><kbd>Enter</kbd></td><td>open the folder, or show its subfolders</td></tr>
+        <tr><td><kbd>Shift+Enter</kbd></td><td>open a folder that has subfolders</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>go back to the messages</td></tr>
+      </table>
+      <table>
+        <tr><th colspan="2">Search</th></tr>
+        <tr><td><kbd>/</kbd></td><td>go to the search box</td></tr>
+        <tr><td><kbd>Enter</kbd></td><td>search this folder and its subfolders</td></tr>
+        <tr><td><kbd>Shift+Enter</kbd></td><td>search all mail</td></tr>
+        <tr><td><kbd>↓</kbd> <kbd>↑</kbd> <kbd>Tab</kbd></td><td>pick a suggested person</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>clear the search</td></tr>
+      </table>
+      <table>
+        <tr><th colspan="2">Writing</th></tr>
+        <tr><td><kbd>c</kbd></td><td>new message</td></tr>
+        <tr><td><kbd>Ctrl+Enter</kbd></td><td>send; <kbd>z</kbd> cancels it while it waits</td></tr>
+        <tr><td><kbd>Ctrl+S</kbd></td><td>save the draft now</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>close it and keep the draft</td></tr>
+        <tr><td><kbd>Enter</kbd> <kbd>Tab</kbd> <kbd>,</kbd></td><td>complete the address in To, Cc or Bcc</td></tr>
+        <tr><td><kbd>Del</kbd></td><td>delete the selected picture</td></tr>
+        <tr><td><kbd>Ctrl+=</kbd> <kbd>Ctrl+-</kbd></td><td>zoom in, out (normal size: <kbd>Ctrl+0</kbd>)</td></tr>
+      </table>
+      <table>
+        <tr><th colspan="2">Contacts</th></tr>
+        <tr><td><kbd>Enter</kbd></td><td>show all mail with the person</td></tr>
+        <tr><td><kbd>c</kbd></td><td>write to the selected people</td></tr>
+        <tr><td><kbd>s</kbd></td><td>pin or unpin</td></tr>
+        <tr><td><kbd>h</kbd></td><td>hide or unhide</td></tr>
+        <tr><td><kbd>F2</kbd> <kbd>Del</kbd></td><td>rename, delete</td></tr>
+        <tr><td><kbd>x</kbd> <kbd>Ctrl+A</kbd></td><td>select one, everyone listed</td></tr>
+      </table>
+      <table>
+        <tr><th colspan="2">Rules</th></tr>
+        <tr><td><kbd>Enter</kbd></td><td>edit the rule; <kbd>Esc</kbd> goes back to the list</td></tr>
+        <tr><td><kbd>n</kbd></td><td>new rule</td></tr>
+        <tr><td><kbd>Space</kbd></td><td>switch on or off</td></tr>
+        <tr><td><kbd>F2</kbd> <kbd>Del</kbd></td><td>rename, delete</td></tr>
+        <tr><td><kbd>Alt+↑</kbd> <kbd>Alt+↓</kbd></td><td>move up, down the list</td></tr>
+        <tr><td><kbd>Alt+Home</kbd> <kbd>Alt+End</kbd></td><td>move to the top, the bottom</td></tr>
+        <tr><td><kbd>x</kbd> <kbd>Ctrl+A</kbd></td><td>select one, every rule</td></tr>
+      </table>
+      <table>
+        <tr><th colspan="2">Baltazar Mail</th></tr>
+        <tr><td><kbd>t</kbd></td><td>switch between light and dark</td></tr>
+        <tr><td><kbd>,</kbd></td><td>Settings</td></tr>
+        <tr><td><kbd>?</kbd></td><td>this help</td></tr>
+      </table>
+    </div>
+    <div class="lh-notes">
+      <p>Actions apply to the selected messages, or to the highlighted one if none are selected. Right-click a message for the same actions.</p>
+      <p>The <b>?</b> in the search box lists what a search can say, and the <b>?</b> beside a rule's If does so for its conditions.</p>
+      <p>The <a href="https://gdevic.github.io/baltazar-mail/features/" target="_blank" rel="noopener">user guide</a> describes every feature.</p>
+    </div>
   </div>
 </div>
 <script src="vendor/purify.min.js"></script>

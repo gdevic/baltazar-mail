@@ -7,7 +7,7 @@ What Baltazar Mail does, in full. The two editions, for Yahoo Mail™ and for Gm
 - Three-column or stacked layout with resizable panes. A window too narrow for three columns shows the stacked layout until it is wide enough again.
 - Sixteen palettes, eight light and eight dark in a range of hues and mostly in light and dark pairs (two of them plain black and white), and a contrast slider.
 - One text size setting that scales the whole interface and the message, and a row height setting.
-- A zoom for the message pane alone, in the reader and the composer, shown for a moment over the pane (+, - and 0, Ctrl+= / Ctrl+- / Ctrl+0 in the composer, or Ctrl+wheel over it).
+- A zoom for the message pane alone, in the reader and the composer, shown for a moment over the pane (+, - and 0, Ctrl+= / Ctrl+- / Ctrl+0 in the composer, or Ctrl+wheel over it). In Contacts these zoom the person's recent messages, which keep a size of their own.
 - A Starred view across all folders but Spam and Trash.
 - Remote images loaded automatically except in Spam and Trash.
 - A picture that cannot load, one its sender's server no longer has for instance, shows in its place the text its sender wrote for it (its alt text), styled as the sender styled it, or nothing when it has none, never a broken-image icon. A reply or forward still carries the picture itself.
@@ -31,6 +31,8 @@ The invisible pictures that tell a sender you opened a message are taken out of 
 ## Mailbox actions
 
 Read/unread, star, archive, move, delete, spam and not spam, on one message or a selection (click, Shift-click for a range, Ctrl-click for single rows), with multi-level undo and redo. Each action shows at once, and the next one can follow without waiting. The requests go to the mail service one at a time, in the order you made them. The tab puts back what the service refuses where it was, and a notice says why. Closing the tab while a change is still to be sent asks first. A trash icon beside each row's date deletes it without opening it. The reader has its own Delete button, for the open message alone; for a message in Trash it reads Undelete and moves it to Inbox without asking.
+
+`v` or Move asks for the folder, and you can also drag rows onto a folder. Mark read marks the selected messages unread when all of them are read, and star takes the stars off when all of them have one.
 
 Right-click a message for these and for Reply, Reply all, Forward, Print, Show conversation and Find all from, with each shortcut shown, and in Trash for Undelete, which moves it to Inbox. A draft has Edit there instead, and is not archived, moved or marked as spam; deleting the draft you are writing saves what you typed first and closes it, so undo brings it back as you left it. Delete in Trash is for good, and asks first.
 
@@ -81,7 +83,7 @@ Every address in your own mail, learned from the message headers (never the mess
 
 Contacts, at the bottom of the folder list (or `g c`), lists them under **People** (whom you have written to, or pinned), **Others** and **Hidden** (never suggested; automated senders start there); type to filter. A person's page has Write, All mail, Mail from and Mail to, and their latest messages.
 
-Right-click a person, or several, to copy their addresses, create a rule for their mail, pin, hide or delete them, or rename one; `z` undoes each. An address is forgotten once no mail with it is left outside Spam and Trash, unless you pinned, hid, renamed or added it, or mail was copied to it.
+Right-click a person, or several, to write to them, copy their addresses, create a rule for their mail, pin, hide or delete them, or rename one; `z` undoes each. An address is forgotten once no mail with it is left outside Spam and Trash, unless you pinned, hid, renamed or added it, or mail was copied to it.
 
 Right-click Contacts to export them to a text file you can edit, or to import one; Settings › Contacts rebuilds them from your mail, keeping your pins and names. While the first build runs, Stop there ends it and keeps what it learned, so a file exported on another computer, which carries when you last wrote to each contact and the last mail with them, can be imported in its place.
 
@@ -99,7 +101,7 @@ Rules, under Contacts in the folder list (or `g r`), sort, mark and answer mail 
 
 Conditions are picked as rows in Simple or written in Advanced, in the search language with more, and each rule keeps the one you chose for it; the **?** beside If lists the language with examples, and [rules.md](rules.md) maps every choice. The rules run from the top down, and where two disagree the higher one wins.
 
-Each rule says what it does in a sentence; Test lists what it would act on, changing nothing; Rules › Activity lists what the rules did; and each run can be undone. Start a rule from New rule (common cases), a message or several (all their senders), a search or contacts. A rule started from mail in Spam watches Spam, where such mail arrives, and deletes what it matches.
+Each rule says what it does in a sentence; Test lists what it would act on, changing nothing; Rules › Activity lists what the rules did; and each run can be undone. New rule starts one from a common case. Right-click a message › Create rule from message starts one for mail like it, or, with several selected, for mail from any of their senders. Right-click a contact › Create rule starts one for mail from them, and Make a rule above a search's results starts one from the search. A rule started from mail in Spam watches Spam, where such mail arrives, and deletes what it matches.
 
 Rules run while Baltazar Mail is open, and a tab that opens checks the mail that came meanwhile (the newest 500 messages, 200 in the Gmail edition, 14 days at most). On server, a link at the right of the Rules toolbar, opens Gmail's or Yahoo's own filters, which run whether Baltazar Mail is open or not.
 
@@ -128,6 +130,8 @@ Ctrl-click, Shift-click, x and Ctrl+A select attachments as they select messages
 ## Without the mouse
 
 ← and → move the keyboard between the folders, the list and the open message, Tab also stops at each attachment, and the arrow keys scroll the help, Settings and whatever else opens over the view.
+
+Esc goes back one step at a time. It closes the composer (keeping its draft), the attachment viewer, a dialog, a menu or a contact card, stops a ZIP download or a run of the rules, clears the search and then the selection, and leaves a folder's attachments, a conversation, Contacts or Rules for the view you opened them from.
 
 ## When something cannot be done
 

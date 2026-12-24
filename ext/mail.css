@@ -76,19 +76,21 @@ body.dragging iframe { pointer-events: none; }
 #lang-help { position: fixed; z-index: 70; width: 560px; max-width: calc(100vw - 24px); box-sizing: border-box; overflow-y: auto; background: var(--bg2); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 28px rgba(0,0,0,.35); padding: 12px 16px 10px; font-size: calc(12 * var(--fu)); }
 #lang-help[data-where="rules"] { width: 680px; }
 #lang-help.hidden { display: none; }
-#lang-help .lh-title { font-weight: 600; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: baseline; }
-#lang-help .lh-title span { font-weight: 400; color: var(--fg3); font-size: calc(11 * var(--fu)); }
-#lang-help table { border-collapse: collapse; width: 100%; }
-#lang-help th { padding: 8px 0 2px; text-align: left; color: var(--fg3); font-size: calc(10 * var(--fu)); font-weight: 600; letter-spacing: .5px; text-transform: uppercase; }
+/* The two helps, of the search and rule language and of the keyboard (#help), share one look: a
+   title, groups of rows under small headings, and notes. */
+.lh-title { font-weight: 600; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: baseline; }
+.lh-title span { font-weight: 400; color: var(--fg3); font-size: calc(11 * var(--fu)); }
+#lang-help table, #help table { border-collapse: collapse; width: 100%; }
+#lang-help th, #help th { padding: 8px 0 2px; text-align: left; color: var(--fg3); font-size: calc(10 * var(--fu)); font-weight: 600; letter-spacing: .5px; text-transform: uppercase; }
 #lang-help tr:first-child th { padding-top: 0; }
-#lang-help td { padding: 3px 0; vertical-align: top; border-top: 1px solid var(--line); }
+#lang-help td, #help td { padding: 3px 0; vertical-align: top; border-top: 1px solid var(--line); }
 #lang-help td:first-child { padding-right: 14px; width: 45%; }
-#lang-help td:last-child { color: var(--fg2); }
-#lang-help code { font-family: var(--mono); font-size: calc(11.5 * var(--fu)); background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; color: var(--accent); }
+#lang-help td:last-child, #help td:last-child { color: var(--fg2); }
+#lang-help code, #help kbd { font-family: var(--mono); font-size: calc(11.5 * var(--fu)); background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; color: var(--accent); }
 #lang-help td:first-child code { display: inline-block; margin: 1px 0; white-space: nowrap; cursor: pointer; }
 #lang-help td:first-child code:hover { border-color: var(--accent); }
-#lang-help .lh-notes { margin-top: 8px; color: var(--fg2); line-height: 1.5; }
-#lang-help .lh-notes p { margin: 4px 0; }
+.lh-notes { margin-top: 8px; color: var(--fg2); line-height: 1.5; }
+.lh-notes p { margin: 4px 0; }
 .elsewhere { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 5px 8px; margin-top: 6px; font-size: calc(11 * var(--fu)); color: var(--fg2); background: var(--bg2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .elsewhere a, .else-link { color: var(--accent); text-decoration: none; font-size: calc(11 * var(--fu)); font-weight: 400; }
 .elsewhere a:hover, .else-link:hover { text-decoration: underline; }
@@ -547,9 +549,13 @@ input.ru-name { display: block; box-sizing: border-box; margin: -3px -5px; paddi
 #help { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; }
 #zoom-badge { position: fixed; z-index: 60; transform: translate(-50%, -50%); padding: 8px 20px; border-radius: 10px; background: rgba(0,0,0,.72); color: #fff; font-size: 26px; font-weight: 600; letter-spacing: .5px; pointer-events: none; opacity: 0; transition: opacity .35s; }
 #zoom-badge.show { opacity: 1; transition-duration: .1s; }
-#help-box { background: var(--bg2); border: 1px solid var(--line); padding: 16px 24px; border-radius: 6px; min-width: 420px; max-width: 94vw; max-height: 92vh; overflow-y: auto; box-sizing: border-box; }
-#help td { padding: 2px 14px 2px 0; }
-#help td:first-child { font-family: var(--mono); color: var(--accent); }
+#help-box { background: var(--bg2); border: 1px solid var(--line); padding: 16px 24px; border-radius: 6px; width: calc(860 * var(--fu)); max-width: 94vw; max-height: 92vh; overflow-y: auto; box-sizing: border-box; font-size: calc(12 * var(--fu)); }
+/* The groups fill two columns, or one where the window is narrow, and none is split between them. */
+#help-keys { columns: 2 calc(330 * var(--fu)); column-gap: 32px; }
+#help table { break-inside: avoid; margin-bottom: 12px; }
+#help th { padding-top: 0; }
+#help td:first-child { width: 38%; padding-right: 10px; }
+#help td:first-child kbd { display: inline-block; margin: 1px 0; white-space: nowrap; }
 
 #compose-btn { font-size: calc(12 * var(--fu)); white-space: nowrap; }
 .r-actions { margin-left: 12px; display: inline-flex; flex-wrap: wrap; gap: 4px; }
@@ -706,8 +712,6 @@ input.ru-name { display: block; box-sizing: border-box; margin: -3px -5px; paddi
 #v-zoom.hidden { display: none; }
 #v-zoom button { min-width: 28px; }
 
-.help-sub { color: var(--fg2); font-size: calc(11 * var(--fu)); line-height: 1.7; padding-top: 6px !important; }
-.help-sub code { background: var(--bg2); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; color: var(--fg); }
 
 .theme-row { display: flex; align-items: center; gap: 8px; }
 .theme-row label { flex: 1; }

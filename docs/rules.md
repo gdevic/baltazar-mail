@@ -20,6 +20,8 @@ Rule
 - **As new mail arrives:** the rule acts by itself on the new mail of its folders, and whenever you run it. With no folder yet, choosing this puts in Inbox.
 - **Only when you run it:** the rule acts only when you run it, on its folders. One with no folder asks for one when you run it; right-click a folder or messages › Run rules runs it there too.
 
+Run now in a rule runs that rule, and Run rules runs those that are on. Both say first what they would do, and ask before they change anything.
+
 A rule with Sent among its folders cannot forward or reply. A rule set to As new mail arrives that asks for mail older than new mail can be (older than 14 days, or from before then) finds nothing on new mail; the editor says so under If, and that it should be Only when you run it.
 
 ## If and Except if
@@ -30,7 +32,7 @@ A rule says which messages it acts on: its If has one condition at least. For ev
 
 In **Simple**, each condition is a row of three choices: the field, the operator and the value. With two rows or more, **Match all / any of these** says how they combine. Except if is a second list of the same rows: the rule leaves alone a message that meets it.
 
-In **Advanced**, the conditions are written as text. Terms side by side are all needed, `or` gives a choice, `-` or `not` before a term negates it, and parentheses group to any depth: `(from:boss or to:boss) -is:read`. Conditions with groups show in Simple as an outline, and are changed in Advanced.
+In **Advanced**, the conditions are written as text. Terms side by side are all needed, `or` gives a choice, `-` or `not` before a term negates it, and parentheses group to any depth: `(from:boss or to:boss) -is:read`. Conditions with groups show in Simple as an outline, and are changed in Advanced. A line under the text says how it reads, and F1 in the text opens the same help as the **?** beside If.
 
 Text is compared in any case, and styled letters (the bold, italic, fullwidth or circled ones spam uses to slip past filters) read as the plain ones. A regular expression reads the text as it is, in any case only when written with `i`.
 
@@ -134,7 +136,7 @@ In Advanced, the system folders are the words `inbox`, `sent`, `drafts`, `archiv
 | Star or unstar | star or unstar |
 | Forward to | the addresses (up to 20), whether with its attachments, and a note above the forwarded message if you like |
 | Reply with | the reply's text, sent with your signature and nothing of the message it answers, and how many days at least between replies to one sender (1 to 365, 4 at first) |
-| Notify me | nothing: the message is listed in a green bar at the top of the mail tab |
+| Notify me | nothing: the message is listed in a green bar above the message list, in every Baltazar Mail tab, until you close it |
 
 A rule files a message one way at most: Move to, Archive, Delete and Mark as spam exclude each other. A rule that forwards or replies asks before it is switched on, sends through the undo-send queue, at most 10 messages an hour and 50 a day, and never replies to a mailing list, automated mail or your own.
 
