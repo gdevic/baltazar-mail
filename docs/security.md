@@ -17,7 +17,8 @@ Anyone can send you mail, so every message is treated as hostile:
 
 - A message is cleaned before it is shown, and shown in a sealed frame where no script can run.
 - Tracking pictures, the invisible images that tell a sender you opened a message, are taken out of every message.
-- Attachments, PDFs, Office documents, ZIP files and the rest, are opened in an isolated sandbox with no access to your mail, your sign-in or the network.
+- PDFs, Office documents, text and ZIP files are opened in an isolated sandbox with no access to your mail, your sign-in or the network.
+- An HTML attachment or an attached message is cleaned and shown in a sealed frame, as a message is, and loads nothing from the network.
 
 ## Rules cannot run away
 

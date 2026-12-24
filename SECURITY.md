@@ -67,6 +67,7 @@ Styles:
 
 - Attachment files are parsed (PDF.js, docx-preview, SheetJS, ZIP listings, text) in `render.html`, a sandbox page with an opaque origin, no cookies, no extension APIs and no network access beyond its own files.
 - Links and keys the sandbox reports back are checked before the extension acts on them.
+- An HTML attachment and an attached message (.eml) are cleaned as a message is, and shown in a sandboxed frame where scripts cannot run, both by the sandbox and by the frame's own Content Security Policy. The frame loads nothing from the network, only pictures the file itself holds, and shares the app's origin only so that Esc and the arrow keys work while it has focus.
 - An SVG picture is shown as a bitmap drawn from it, so a picture opened in a tab from the viewer is never a document of the sender's under the extension's address.
 
 ### Outgoing mail (Gmail)

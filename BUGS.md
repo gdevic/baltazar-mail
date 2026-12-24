@@ -11,9 +11,6 @@ No critical, high or medium finding is open. What is left is low: rare cases, sm
 ### CORE-9. While a message's inline images load, its header sits over the previous message's body
 `renderMessage` in `ext/reader.js` fills the header and shows the old frame before it awaits `inlineImages`. Fix: show a blank frame, or the body without its inline images, first. Confirmed.
 
-### VIEWER-6. Esc and the arrows stop once an HTML attachment has focus
-Left as it is: `ext/viewer.js` shows an HTML attachment in a frame with an empty sandbox, which runs no script and so cannot pass its keys on; letting it would take `allow-same-origin`, which the attachment's frame is kept without. A click on the viewer's bar gives the keys back. Confirmed.
-
 ### RENDER-1. The JSON preview shows one value of a key the file gives twice
 `ext/render.js` lays a .json file out again through `JSON.parse`, which keeps the last of two equal keys. Fix: lay it out from the text itself. Confirmed.
 

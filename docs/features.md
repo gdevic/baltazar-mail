@@ -10,7 +10,7 @@ What Baltazar Mail does, in full. The two editions, for Yahoo Mail™ and for Gm
 - A zoom for the message pane alone, in the reader and the composer, shown for a moment over the pane (+, - and 0, Ctrl+= / Ctrl+- / Ctrl+0 in the composer, or Ctrl+wheel over it). In Contacts these zoom the person's recent messages, which keep a size of their own.
 - A Starred view across all folders but Spam and Trash.
 - Remote images loaded automatically except in Spam and Trash.
-- A picture that cannot load, one its sender's server no longer has for instance, shows in its place the text its sender wrote for it (its alt text), styled as the sender styled it, or nothing when it has none, never a broken-image icon. A reply or forward still carries the picture itself.
+- A picture that cannot load, because its sender's server no longer has it or its sender's mail program gave it no usable address (it is then among the attachments under the message), shows in its place the text its sender wrote for it (its alt text), styled as the sender styled it, or nothing when it has none, never a broken-image icon. A reply or forward still carries the picture itself.
 - A message opened again in the same tab shows at once, without asking the mail service, from the messages the tab has opened; drafts, and mail in Spam and Trash, are fetched each time. Reloading the tab starts afresh.
 - A folder opened again in the same tab shows the messages it showed last at once, with the highlighted message, the selection, the open message and the place in the list. The tab then brings the list up to date: it adds new mail and leaves the rest of the list in place. Starred, and a search or a conversation you go back to with Esc, do the same. The tab keeps the newest 30 views this way, in its memory only. Trash is always loaded afresh, since Delete there deletes for good.
 
@@ -30,7 +30,7 @@ The invisible pictures that tell a sender you opened a message are taken out of 
 
 ## Mailbox actions
 
-Read/unread, star, archive, move, delete, spam and not spam, on one message or a selection (click, Shift-click for a range, Ctrl-click for single rows), with multi-level undo and redo. Each action shows at once, and the next one can follow without waiting. The requests go to the mail service one at a time, in the order you made them. The tab puts back what the service refuses where it was, and a notice says why. Closing the tab while a change is still to be sent asks first. A trash icon beside each row's date deletes it without opening it. The reader has its own Delete button, for the open message alone; for a message in Trash it reads Undelete and moves it to Inbox without asking.
+Read/unread, star, archive, move, delete, spam and not spam, on one message or a selection (click, Shift-click for a range, Ctrl-click for single rows), with multi-level undo and redo. Each action shows at once, and the next one can follow without waiting. The requests go to the mail service one at a time, in the order you made them. The tab puts back what the service refuses where it was, and a notice says why. Closing the tab while a change is still to be sent asks first. A trash icon beside each row's date deletes it without opening it; on one of several selected rows it deletes them all, and while the pointer is on it an outline shows on every row it would delete. The reader has its own Delete button, for the open message alone; for a message in Trash it reads Undelete and moves it to Inbox without asking.
 
 `v` or Move asks for the folder, and you can also drag rows onto a folder. Mark read marks the selected messages unread when all of them are read, and star takes the stars off when all of them have one.
 
@@ -50,7 +50,7 @@ Messages waiting to be sent are listed on top, each with Cancel. A new action of
 
 ## Folders
 
-The number beside a folder counts its unread mail, in bold, or all its messages when none is unread. Trash and Spam are never bold and always show their total.
+The number beside a folder counts its unread mail, in bold, or all its messages when none is unread. Trash and Spam are never bold and always show their total. The count above the message list covers all the mail of the open folder, as in `1 unread of 57`, and while there is more to load it says how many messages are loaded, as in `8,135 messages · 100 loaded`. For a search or a conversation it is the number of messages found.
 
 Right-click a folder to show its attachments (first, since it only looks), mark it all read, create a subfolder, rename, move or delete it (only when it and its subfolders are empty); right-click Trash or Spam to empty it. What cannot apply is greyed out, with the reason as its tooltip: Run rules while no rule is on, Mark all read when nothing is unread, Delete while the folder or a subfolder holds mail, Empty when there is nothing to empty.
 
@@ -107,7 +107,7 @@ Each rule says what it does in a sentence; Test lists what it would act on, chan
 
 Rules run while Baltazar Mail is open, and a tab that opens checks the mail that came meanwhile (the newest 500 messages, 200 in the Gmail edition, 14 days at most). On server, a link at the right of the Rules toolbar, opens Gmail's or Yahoo's own filters, which run whether Baltazar Mail is open or not.
 
-Only you switch a rule on, once it can run: every rule starts off, and a change to what it does switches it off. One that forwards or replies sends at most 10 messages an hour and 50 a day.
+Only you switch a rule on, once it can run: every rule starts off, and a change to what it does switches it off. One that forwards or replies sends at most 10 messages an hour and 50 a day. Several rules, selected as messages are, can be switched, run, moved, exported and deleted together.
 
 Right-click Rules to export them to a file or import one. Keep in mailbox, at the end of that menu (in Settings, Keep the rules in mailbox), keeps the rules in a draft of your mailbox that Baltazar Mail does not show, so your other computers with it checked take them up; checking it takes the rules the draft holds, if there is one, and unchecked, the draft stays for the others.
 
@@ -155,7 +155,7 @@ An action that could not be sent says so in the same notice, to be done again: o
 
 - New mail dots the folder it came to (Inbox, or where a filter or rule filed it) unless you were looking at it, until you open that folder, and the tab icon and toolbar button when it comes while you are in another app or tab, until you are back (handy for a pinned tab).
 - Contact cards (right-click a message › About sender..., or hover an address in the message header) with the person's recent messages, each opening in its folder, and a link to the person in Contacts.
-- Printing: the print dialog opens in a tab of its own, which closes when you print or cancel; until then the mail tab says it is paused, since the browser holds it while the dialog is open.
+- Printing: the open message, or all the selected messages as one document. The print dialog opens in a tab of its own, which closes when you print or cancel; until then the mail tab says it is paused, since the browser holds it while the dialog is open.
 - Anything that failed is shown in a bar under the top bar, with details to copy for a bug report.
 - All settings are kept between sessions, with links at the top of Settings to Baltazar Mail's home page (its name) and to Gmail's or Yahoo's own.
 - A copy installed from a release ZIP shows an Update button beside the gear when a newer release is out.
@@ -172,7 +172,7 @@ The Gmail edition has the same interface and the same features, with these diffe
 - A move takes the message out of the folder it is shown in and keeps its other labels, also in Trash and Spam, and undo puts back exactly what the move changed.
 - Spam and Trash are Gmail's; Mark all read, Empty Trash and Empty Spam work on the label, 100,000 messages at a time.
 - Renaming a folder renames the labels nested under it.
-- There is no document converter, so PowerPoint, Keynote, older Word, RTF and OpenDocument text and slides offer Download (and, up to 100 KB, a text or hex view) instead of a preview (PDF, Word .docx, spreadsheets of every kind, images, text and ZIP preview as before).
+- There is no document converter, so PowerPoint, Keynote, older Word, RTF and OpenDocument text and slides have no preview: they can be downloaded, or viewed as binary or text like any other file without one. PDF, Word .docx, spreadsheets of every kind, images, text and ZIP files are previewed as in the Yahoo edition.
 - Images in messages load straight from the senders' servers when the setting allows, since Gmail's API hands over the message as the sender wrote it (see [PRIVACY.md](https://github.com/gdevic/baltazar-mail/blob/main/PRIVACY.md)).
 
 Gmail's API has a quota per user (by default 6,000 units a minute, where a page of 100 messages costs about 2,000 the first time it is seen and 5 after), so the extension paces its requests and builds Contacts over time: starting two minutes after the mailbox first opens, it reads the newest 2,000 messages of each of Sent, Inbox and All Mail a little at a time, only once you have left the app alone for a minute (or its tab is in the background), which adds up to an hour at most and carries on across sessions; until it is done, address suggestions come from what has been read so far. How the adapter maps Gmail onto the client is in `gmail-api.md`.
