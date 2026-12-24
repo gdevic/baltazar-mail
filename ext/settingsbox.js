@@ -41,12 +41,16 @@ export function applyLayout() {
   applyTheme(mode === "dark" ? settings.darkTheme : settings.lightTheme, settings.contrast);
   syncDarkButton();
   if (wasDark !== darkApp() && currentBody && state.openId) showBody();
-  $("app").classList.toggle("horizontal", settings.layout === "horizontal");
   const r = document.documentElement.style;
   // Saved pane sizes are kept, but shown no wider than the window allows: the reader keeps 300 px.
   const room = Math.max(0, innerWidth - 10);
   const folderW = Math.max(120, Math.min(settings.folderW, Math.round(room * 0.3)));
-  const listW = settings.layout === "horizontal" ? settings.listW : Math.max(200, Math.min(settings.listW, room - folderW - 300));
+  // Three columns need 360 px for the list (at the normal text size) beside the reader's 300. A
+  // window with less room puts the messages above the preview; the layout setting stays as it is.
+  const beside = room - folderW - 300;
+  const stacked = settings.layout === "horizontal" || beside < 360 * settings.textPct / 100;
+  $("app").classList.toggle("horizontal", stacked);
+  const listW = stacked ? settings.listW : Math.max(200, Math.min(settings.listW, beside));
   r.setProperty("--folder-w", folderW + "px");
   r.setProperty("--list-w", listW + "px");
   r.setProperty("--list-h", settings.listH + "%");
@@ -200,7 +204,7 @@ export function wireSplitters() {
   const app = $("app");
   drag($("split1"), ev => { settings.folderW = Math.max(120, Math.min(600, ev.clientX)); });
   drag($("split2"), ev => {
-    if (settings.layout === "horizontal") {
+    if (app.classList.contains("horizontal")) {
       const top = $("top").getBoundingClientRect().bottom;
       settings.listH = Math.max(15, Math.min(85, Math.round((ev.clientY - top) / app.clientHeight * 100)));
     } else {

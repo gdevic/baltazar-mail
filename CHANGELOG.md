@@ -12,6 +12,7 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 - A Word document (.docx) in the attachment viewer opens with its pages as wide as the viewer, as a PDF does, and has the zoom buttons a PDF has: + and - zoom it, and Fit makes its pages as wide as the viewer again. The keys +, - and 0 do the same. A page wider than the viewer scrolls sideways to both of its edges, where its left part was cut off.
 - The attachment viewer's notice for a file it cannot preview, or one too large to preview, has no Download button of its own, since Download is in the viewer's bar.
 - Any file the attachment viewer cannot preview, whatever its size, can be viewed as binary: a hex dump of its first 1 MB. A file of 100 KB or less that is text can also be viewed as text.
+- A window too narrow for three columns, about 900 pixels at the normal text size, shows the messages above the preview, so the list keeps its subjects and dates. It shows three columns again once it is wide enough, and your choice in Settings stays as it is.
 
 ### Fixed
 
@@ -19,6 +20,7 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 - A draft that carries an attached message, opened again from Drafts, took that message's text into your own text, and in the Yahoo edition its files as the draft's own, so the sent message showed the text twice and listed those files again. A reopened draft now holds only your own text and files.
 - In the Yahoo edition, the attachments under a message listed the files inside an attached message as well. They are left out, as the attached message's preview names them.
 - A picture that its sender's mail program put into the text without a usable address, as iPhone Mail can, no longer shows a broken-image icon. The text its sender gave it, often its file name, shows in its place, and the picture itself is among the attachments under the message.
+- In a narrow window, the buttons above a message no longer break inside words, its addresses stay beside From, To and Cc, and the app's name and New message stay on one line. A narrow message list gives the subject more room and the sender less.
 
 ## 0.26.1 (2026-12-15)
 
