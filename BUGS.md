@@ -4,7 +4,7 @@ Found on 21 November 2026 at commit 3934a9d by six agents that each searched one
 
 ## Summary
 
-No critical, high or medium finding is open. What is left is low: rare cases, small faults and missing tests.
+No critical, high or medium finding of that search is open. What is left is low: rare cases, small faults and missing tests. The open findings of the latest security review are in docs/security-review.md, not here.
 
 ## Low
 

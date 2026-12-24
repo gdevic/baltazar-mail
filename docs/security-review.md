@@ -1,6 +1,8 @@
-# Security review, 8 December 2026
+# Security review, 24 December 2026
 
-An independent review of commit 773aa29 (version 0.25.0), the first since rules, Keep in mailbox and the quote styles of replies were added, covering both editions, the one for Yahoo Mail™ and the one for Gmail™, and the supply chain. It was done by two AI agents that had no part in writing the code, one for each edition, each given the source, the threat model below, the surfaces changed since the last reviewed commit (3934a9d) and the instruction to break the claims of SECURITY.md and PRIVACY.md. Every finding was shown by a script running hostile mail through the real built extension against a mocked Yahoo™ or Gmail, or, for the supply chain, by a script over the workflows and build in a throw-away clone, then checked against the code, and fixed or decided. The findings that were fixed are not listed here; each has a scenario in tools/review.js, which the tests run on every push and before every release.
+An independent review of commit 1fd021e, the state after version 0.26.1, covering both editions, the one for Yahoo Mail™ and the one for Gmail™, and the supply chain. It was done by two AI agents that had no part in writing the code, one for each edition, each given the source, the threat model below, the surfaces changed since the last reviewed commit (773aa29) and the instruction to break the claims of SECURITY.md and PRIVACY.md. Every finding was shown by a script running hostile mail or a hostile file through the real built extension against a mocked Yahoo™ or Gmail, or, for the supply chain, by a script in a throw-away clone. Each script was then run again, and its finding checked against the code.
+
+No finding was critical. Two are fixed and not listed here: a sender could change what a reply, a forward or a rule's forward carried from what the composer showed, and the rules of an imported file came in switched on. Each has a scenario in tools/review.js, which the tests run on every push and before every release. The findings listed keep the numbers they were given. A finding whose details would help an attacker is left out until it is fixed.
 
 ## Threat model
 
@@ -10,42 +12,84 @@ Anyone who can send the user mail (body HTML and CSS, plain text, subject, displ
 
 | # | Finding | Edition | Severity | Outcome |
 |---|---|---|---|---|
-| 1 | A tracking picture that names its address in a `srcset` or a picture's `<source>`, or is sized by a style sheet or not at all, stays in the message: only an image's `src` and its size in attributes or inline style are judged | both | Medium | Kept |
-| 2 | A message's style sheet can still pick an image by values the message holds, through `:lang()` or through `attr()` with a container query, which the screen of selectors does not catch | Gmail | Low | Kept |
-| 3 | A `v*` tag pushed on any commit is built, attested and published as a release; only a release started by hand must run from main | supply chain | Medium | Not relevant |
-| 4 | The comparison of the bundled libraries with their published originals takes each source from `vendor.json` in the same commit, so a commit can name a source of its own | supply chain | Low | Kept |
-| 5 | The Yahoo edition's rule sends carry no `Auto-Submitted` header, so a ring of three accounts forwarding to one another is held only by the send limits | Yahoo | Low | Kept; SECURITY.md says only the Gmail edition marks what a rule sends |
-| 6 | A rule read from a rules file, or from the mailbox through Keep in mailbox, comes in switched on unless it forwards or replies, so a shared file or a planted draft could bring in a rule that deletes mail | both | Low | Kept: forward and reply rules come in off, the others as the file or the draft has them |
+| 5 | A bundled attachment library that was tampered with could send out the file it is given, over WebRTC, which the Content Security Policy does not govern, or by a link, which the extension opens without asking for a click | both | Medium | Open; SECURITY.md says so |
+| 6 | A message's style sheet can still pick an image by what the message says: some crafted rules get past the screen of selectors, and a container query can compare an attribute's value or the width of a text | both | Low; Medium in Gmail | Open; SECURITY.md and PRIVACY.md say so |
+| 7 | A crafted style sheet can lay a printed message over its printed header | both | Low | Open; SECURITY.md says so |
+| 8 | A rule's automatic reply carries the subject of the message it answers and the display name its sender wrote, so a stranger can have both sent to an address they put in From | both | Low | Open; SECURITY.md and PRIVACY.md say so |
+| 9 | Signing in as another account in an open tab leaves the messages waiting to be sent, and the composer's address and signature, as the first account's, and they go out through the second | Gmail | Low | Open; SECURITY.md says to reload |
+| 10 | An attached message (.eml) of 2 KB can freeze the mail tab when it is opened: the viewer reads `$` patterns in the type its sender gave a picture, and the page doubles with each | both | Low | Open |
+| 11 | A tracking picture stays when its size is given in other units than pixels, by a style sheet or not at all, or when it is loaded through a `srcset`, a `<source>`, an SVG image, a poster or a background | both | Low, as an ordinary picture tells its sender the same | Kept; SECURITY.md and PRIVACY.md say which are removed |
+| 12 | A message's images can also tell their server that the message was printed, how long it was open, that it was scrolled to its end, which of some fonts are installed and that a reply was begun | Gmail | Low | Kept; SECURITY.md and PRIVACY.md say so |
+
+Kept from the review of 8 December 2026:
+
+- A `v*` tag pushed on any commit is built, attested and published as a release; only a release started by hand must run from main. Not relevant while only the owner can push.
+- The comparison of the bundled libraries takes each source from `vendor.json` in the same commit, so a commit can name a source of its own.
+- The Yahoo edition's rule sends carry no `Auto-Submitted` header, so a ring of three accounts forwarding to one another is held only by the send limits.
+- A rule read from the mailbox through Keep in mailbox comes in with the switch the draft has, unless it forwards or replies.
 
 ## Hardening left
 
+None of these was shown to be exploitable.
+
+Rules:
+
 - All rule sends share one budget of 10 an hour and 50 a day, so mail that sets off a reply rule can use it up and hold back the user's forwards; and a send is known as done by the Message-ID its sender wrote.
+- In the Gmail edition a header that is repeated is read by its first value, so a rule can answer automatic mail that gives `Auto-Submitted` twice. Mail with an empty Return-Path is answered too.
+- A condition on From matches any address there, while the checks of a reply or a forward look at the first; and it matches an address written in styled or fullwidth letters, which is another mailbox.
+- A rule made from a message matches its List-Id as part of a longer one, so a short List-Id makes a broad rule.
+- An empty "is" condition written out as text reads back as one that matches every message. A rule with either cannot be switched on.
+- A regular expression in a rule is bounded in length and not in time.
+- Rules at Yahoo follow the date the sender wrote, so mail dated well in the past may not be looked at. Not tried.
+
+Reading and writing mail:
+
 - The quote styles of a reply, a forward or a rule's send bound only the selectors that match, so a style sheet of many costly selectors that match nothing can slow the tab.
 - Yahoo's image proxy fetches any address it is given, and the Gmail app page may load images from any `https:` host, which its reader frame inherits; an HTML injection into an app page could use either to reach any host, and none was found.
-- The release job keeps its write credentials while the comparison with published originals unpacks downloaded packages, and a release started by hand creates its tag after the check.
-- The test workflow installs Playwright without a pinned integrity, and compares the bundled libraries with their recorded hashes only; the library workflow and every release compare them with their published originals.
-- The Gmail writer of outgoing mail lets control characters through in an address; none was found to reach it from mail.
-- Names in the To and Cc of received mail can give an address a false name in the suggestions.
-- A rule made from a message matches its List-Id as part of a longer one, so a short List-Id makes a broad rule.
+- The reader's frame, and the viewer's for an HTML file or an attached message, keep `allow-same-origin`, safe only while they have no `allow-scripts` and their policies stay strict.
+- Some links to a place within a message load the app's page, without script, inside the reader's or the viewer's frame, and a middle click on one opens a second mail tab.
+- Quoted HTML can cover the user's own text inside the composer's editor, and nothing outside it.
+- Names in the From, To and Cc of received mail can give an address a false name in the suggestions.
+- In the Gmail edition a file with the name and size of an older one stands for both in a folder's attachments.
 - The Yahoo adapter fetches the text and thumbnail addresses Yahoo supplies with the session, without the shape check inline parts get.
-- The viewer builds a string replacement from the sender's Content-Type, where `$` patterns are read; cleaning follows, so nothing comes of it.
-- The reader frame keeps `allow-same-origin`, safe only while it has no `allow-scripts` and its policy stays strict; no test fails if either changes.
+- The Gmail writer of outgoing mail lets control characters through in an address and in a message id, which a reply takes from the mail it answers. No header line or recipient can be added by them. A subject or name that looks like an encoded word is sent as it is.
+- After Sign out in one tab, the hidden page of another keeps the message it had open until it is reloaded.
+
+Build and release:
+
+- The release job builds, and unpacks the packages it compares with, while it holds write permissions and the checkout's credentials; and a release started by hand creates its tag after the check.
+- The build takes in a committed `gmail/local.json`, a link in `ext/` and a new file there without naming them, and reads `VERSION` less strictly than the release check does.
+- The docs workflow accepts a branch or tag name that git reads as an option or a folder; only someone who may start workflows can give one. Its Python packages, and the Playwright of the test workflow, have versions and no hashes.
+- A release's notes end with the titles of merged pull requests, which others may have written.
+- CodeQL does not scan `tools/`, where releases are built and checked.
 
 ## Checked and found sound
 
-- No message, attachment, file name or rule name ran script in any extension page: the reader, the composer, the print page, the attachment frames, the attachment sandbox and the frame that works out quote styles. Each `on...` attribute is renamed before parsing, and DOMPurify, the frame sandboxes and the policies held.
-- Markup in headers, names, addresses, subjects, snippets and folder, file and rule names was escaped in every view walked, from the list and the reader to Rules, Activity, Notify me, Contacts, search and the composer.
-- No request with a body, and no readable answer, went to a third party; no extension page loaded an image from Yahoo's mail hosts; images were asked for without a referrer, and the quote-style frame loads nothing.
-- The header rule (declarativeNetRequest) changes only the extension's own requests, and with no web-accessible resources and no external messaging, a web page cannot reach the extension.
-- Inline parts are fetched with the session only for the message's own parts, and only as images.
-- The attachment sandbox has an opaque origin, checks every message both ways, shows SVG pictures as bitmaps, types files by their names and opens only inert types in a tab; ZIP file names are flattened and MIME parsing is bounded.
-- Gmail sign-in keeps the token in session storage only, sends it only in a header or the revoke body, renews it only for the account signed in and checks the state; the setup guide links only fixed addresses of Google's console.
-- Outgoing Gmail mail cannot carry an injected header or recipient through names, subjects, file names, types or threading values.
-- A rule's reply goes to From alone, never to Reply-To, and passes over lists, bulk and automatic mail, addresses that take no answer, delivery notices and the user's own mail. A condition that reads as nothing keeps a rule off, a folder named from another account is found only by its kind or name, forward and reply rules from a file or Keep in mailbox come in off, and Keep in mailbox takes only a draft with its exact subject, so outside mail cannot plant rules.
-- Every action the workflows use is named by a commit, and the hash check covers every bundled file.
+- No message, attachment, file name or rule name ran script in any extension page: the reader, the composer, the print page, the attachment frames and the attachment sandbox, with 24,460 random nestings of hostile markup among the tries.
+- Markup in names, addresses, subjects, snippets, file and folder names, List-Id and Message-ID was text in every view walked, 21 of them.
+- Images held back stayed held, in about 60 ways of asking for one, while the message was read, printed, answered, saved, sent and opened again.
+- An action's request names the message and folder it was made for, also when the list is switched, a request is refused or an action is undone while others wait.
+- A quote cannot cover the composer's controls or the app.
+- A ZIP listing, a workbook, a Contacts file and the answer to the update check show or take hostile content as plain text, and a file with a false name or type is never opened as a document.
+- Outgoing Gmail mail cannot carry an added header or recipient: 40,000 random messages.
+- The Google token stays in session storage and the request's header: it was in no address, console line, page, copied report or other stored data, also when Gmail answered with errors. A silent renewal for another account is refused, as is an answer with another state.
+- A rule's reply goes to From alone and once to each sender, and an address in a display name does not pass for the sender. A rule with a faulty, unknown or missing condition is off, and never becomes a wider one.
+- Mail to Inbox with the subject of the Keep in mailbox draft is listed as any other.
+- Cleaning links of tracking never gave an address other than http, https or mailto.
+- No tag, version, changelog text or branch name reached a shell as a command in the workflows, every action they use is named by a commit, and the built folders hold the repository's files byte for byte, but for the manifest's version.
+
+## Not covered
+
+- The real Yahoo and Gmail servers. What Yahoo removes from the HTML it stores bears on findings 6 and 7.
+- Microsoft Edge: the scripts ran in Playwright's Chromium.
+- PDF.js, docx-preview and SheetJS against malformed files.
+- The network: the libraries were compared with local copies of their packages, and the lookup of known vulnerabilities and the build of the docs site were not run.
+- The sign-in window of the Yahoo edition and the merge of rules between computers, which were read and not attacked, and parts of the interface code.
+- GitHub's settings, except that only the owner can push and that the workflows' own token can only read by default.
 
 ## Earlier reviews
 
+- **8 December 2026**, commit 773aa29 (version 0.25.0), both editions and the supply chain: what was kept is above; the others are fixed.
 - **21 November 2026**, commit 3934a9d, both editions and the supply chain: one finding kept, in the Gmail edition a message's styles can pick an image by what they see of the page, which SECURITY.md and PRIVACY.md describe; the others are fixed.
 - **31 October and 1 November 2026**, the Yahoo edition: every finding is fixed.
 

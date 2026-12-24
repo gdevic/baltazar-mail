@@ -32,7 +32,7 @@ Everything a mail client does, and:
 - **Contacts:** everyone in your mail, learned from the message headers and suggested as you write. Pin, hide, rename or delete them, write to several at once, and export the list to a text file you can edit and import back, also on another computer in place of building it there.
 - **Sixteen light and dark palettes**, with a dark mode that darkens the messages to match.
 - **Undo for everything:** several levels of undo and redo for mailbox actions and Contacts, an undo history that takes back an older action alone, and undo-send.
-- **Tracking pictures removed** from every message, and **tracking removed from links** when you switch it on.
+- **The usual tracking pictures removed** from every message, and **tracking removed from links** when you switch it on.
 - **A new-mail dot** on each folder new mail came to while you were looking elsewhere, until you open it, and on the tab and the toolbar button for mail that came while you were away from the tab, handy for a pinned tab.
 - **Keyboard shortcuts** throughout; press `?` in the app.
 

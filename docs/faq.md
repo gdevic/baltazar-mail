@@ -52,7 +52,7 @@ The sign-in page says why and what to do. [When the sign-in does not work](googl
 
 ### Is Baltazar Mail safe to use with my mail?
 
-It is built for it. The browser keeps it from sending anything anywhere but your mail service, it never sees your password, messages and attachments are opened where they cannot run code, and rules that send mail stay off until you switch them on. See [Security](security.md).
+It is built for it. It sends your mail to your mail service alone, it never sees your password, messages and attachments are opened where they cannot run code, and rules that send mail stay off until you switch them on. See [Security](security.md).
 
 ### Can anyone else read my mail through Baltazar Mail?
 
@@ -60,7 +60,7 @@ No. Your mail goes only between your browser and your mail service. Baltazar Mai
 
 ### Does it stop senders from tracking me?
 
-The invisible pictures that tell a sender you opened a message are taken out of every message. Settings › Links in messages can also remove tracking from the links in mail. In the Gmail edition, the images in a message load from the sender's server when your image setting allows it, which the sender can see. See [Features](features.md).
+Mostly. The usual invisible pictures that tell a sender you opened a message are taken out of every message, but a sender can disguise one, and any image that loads can tell its sender the same. Settings can have images load only when you ask. Settings › Links in messages can also remove tracking from the links in mail. In the Gmail edition, the images in a message load from the sender's server when your image setting allows it, which the sender can see. See [Features](features.md).
 
 ## Using it
 

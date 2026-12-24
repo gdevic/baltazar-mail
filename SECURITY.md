@@ -20,7 +20,7 @@ The two extensions are the same code with one module swapped: the adapter that t
 
 ### Network
 
-- Each extension's Content Security Policy (in `manifest.json`) lets its pages connect only to its mail service (`mail.yahoo.com` and its subdomains; `gmail.googleapis.com` and `oauth2.googleapis.com`), and to `api.github.com` for the daily release check of ZIP installs. The browser enforces this, so even faulty code cannot send a request with a body to a third party, or read an answer from one.
+- Each extension's Content Security Policy (in `manifest.json`) lets its pages connect only to its mail service (`mail.yahoo.com` and its subdomains; `gmail.googleapis.com` and `oauth2.googleapis.com`), and to `api.github.com` for the daily release check of ZIP installs. The browser enforces this, so a fault in the code cannot send a request with a body to a third party, or read an answer from one. The policy governs neither a tab that is opened nor a WebRTC connection, so it would not stop code planted in the extension or in a bundled library from sending data out by one of those.
 - Host permissions are limited to the same hosts.
 - Images are the exception. The Yahoo extension loads them only from Yahoo's image proxy, never from Yahoo's mail hosts. The Gmail extension's pages (the app, the reader frame and the print page) may load an image from any `https:` host, because Gmail's API hands over the sender's HTML with its original image addresses.
 - An image request can carry data in its address, so in the Gmail extension a message, or code running in the app, could reach any host that way. The protections below keep script from running in messages, and PRIVACY.md says what a loaded image tells its sender.
@@ -38,7 +38,8 @@ Gmail:
 - The setup guide links only to fixed addresses of Google's console, with at most the digits of the Client ID's project number added.
 - The extension holds only an access token, in session storage. It lasts an hour and is renewed silently, for the signed-in account only: Google is told which account, and a token for any other is refused.
 - The token never appears in a URL the extension requests.
-- Sign out revokes the token at Google, which withdraws the permission, and forgets the token, the account and Contacts. When Google does not confirm the revocation, you are told and stay signed in.
+- Sign out revokes the token at Google, which withdraws the permission, and forgets the token, the account you signed in with and Contacts. PRIVACY.md says what stays. When Google does not confirm the revocation, you are told and stay signed in.
+- Reload every open mail tab after you sign in as another account. Until then a message waiting to be sent, and the composer's address and signature, are still the first account's, and go out through the second.
 - Google's window opens only when the sign-in button is clicked.
 
 ### Message content
@@ -48,7 +49,8 @@ Gmail:
 - A message is shown in a sandboxed frame where scripts cannot run, both by the sandbox and by the frame's own Content Security Policy. The frame shares the app's origin only so that keyboard shortcuts work while a message has focus.
 - The frame loads images only from where the extension allows (Yahoo's image proxy, or for Gmail any `https:` host) and from data: URLs. Images are asked for without a referrer.
 - No extension page may load an image from Yahoo's mail hosts, so mail cannot make a request that carries your Yahoo cookies.
-- Tracking pictures are removed before a message is shown, printed or quoted, whatever the image setting: a remote picture whose `src` is one pixel or none by its attributes or inline style, or one at a known open-tracking address (at Yahoo, the original address the image proxy carries). A message's own inline parts are never taken for one.
+- Tracking pictures are removed before a message is shown, printed or quoted, whatever the image setting: a remote picture whose `src` is one pixel or none by its attributes or inline style, or one at a known open-tracking address (at Yahoo, the original address the image proxy carries). A size counts when it is given in pixels, or as zero. A message's own inline parts are never taken for one.
+- Other tracking pictures stay: one sized in other units, by a style sheet or not at all, and one loaded through a `srcset`, a `<source>`, an SVG image, a poster or a background. Any picture that loads can tell its sender the same.
 
 Remote images held back:
 
@@ -58,16 +60,16 @@ Remote images held back:
 
 Styles:
 
-- A message's own style sheets lose every rule with an attribute selector or `:has()`.
-- A style can still pick an image by what it sees of the page it is shown in: the window's width, a dark or light theme, the kind of pointer, what the pointer is over, the direction of the text and the message's own structure. In the Gmail extension such an image comes from the sender's server, which learns that much (PRIVACY.md says so).
-- A printed message is kept in its own section, so its styles cannot change the printed header.
+- A message's own style sheets lose the rules with an attribute selector or `:has()`, which could pick an image by what the message says. Some crafted rules still can: they get past that screen, or compare an attribute's value or the width of a text in a container query. Each such image tests one guess about that message, never about another message or the rest of the app.
+- A style can still pick an image by what it sees of the page it is shown in: the window's width, a dark or light theme, the kind of pointer, what the pointer is over, the direction of the text and the message's own structure. It can also tell that the message was printed, how long it was open, that it was scrolled to its end, that a reply was begun, and which of the fonts it asks for are installed. In the Gmail extension such an image comes from the sender's server, which learns that much (PRIVACY.md says so).
+- A printed message is kept in its own section, so that its styles do not change the printed header. A crafted style sheet can still lay the message over it.
 - A reply or forward carries none of the sender's style sheets, which would otherwise apply to your own text too. What they give the quoted message is written into its elements, worked out in a frame that runs and loads nothing.
 - The composer keeps the pictures it holds back under attribute names of its own. Those names are dropped from any message, paste or draft put into it, so a sender cannot use them to change a link, a picture or a style as the message is sent.
 
 ### Attachments
 
-- Attachment files are parsed (PDF.js, docx-preview, SheetJS, ZIP listings, text) in `render.html`, a sandbox page with an opaque origin, no cookies, no extension APIs and no network access beyond its own files.
-- Links and keys the sandbox reports back are checked before the extension acts on them.
+- Attachment files are parsed (PDF.js, docx-preview, SheetJS, ZIP listings, text) in `render.html`, a sandbox page with an opaque origin, no cookies, no extension APIs and a policy that blocks every request but those for its own files. What that policy does not govern is under Network.
+- Links and keys the sandbox reports back are checked before the extension acts on them: a link must be a web or mail address. That you clicked it is not checked.
 - An HTML attachment and an attached message (.eml) are cleaned as a message is, and shown in a sandboxed frame where scripts cannot run, both by the sandbox and by the frame's own Content Security Policy. The frame loads nothing from the network, only pictures the file itself holds, and shares the app's origin only so that Esc and the arrow keys work while it has focus.
 - An SVG picture is shown as a bitmap drawn from it, so a picture opened in a tab from the viewer is never a document of the sender's under the extension's address.
 
@@ -93,8 +95,8 @@ Rules that forward or reply:
 - Only you switch one on. One read from a rules file, kept from another account in the same browser, or new or changed in what it does on another computer through Keep in mailbox, comes in off.
 - It sends through the undo-send queue, at least 10 seconds after it is queued: at most once for each message, at most 10 times an hour and 50 a day, and a reply at most once to each sender in the days the rule says.
 - A reply goes to the message's From address alone, the one these checks look at, never to a Reply-To address, which could name anyone.
-- A reply carries the rule's text and your signature alone, never the message it answers. A sender writes From as freely as Reply-To, so a quote would let anyone have your address send their text, links and pictures to a person of their choosing.
-- A reply never answers a mailing list, bulk mail, mail sent automatically, an address that takes no answer, a delivery notice or your own mail, which could start a loop.
+- A reply's text is the rule's and your signature alone, never the message it answers. Its subject is that message's subject after `Re:`, and it is addressed with the name the sender gave, so those two can hold a stranger's words. A sender writes From as freely as Reply-To, so a quote would let anyone have your address send their text, links and pictures to a person of their choosing.
+- A reply never answers a mailing list, bulk mail, mail sent automatically, an address that takes no answer, a delivery notice or your own mail, which could start a loop. In the Gmail extension a header that a message repeats is read by its first value.
 - A forward never goes back to the address the message came from, so two accounts forwarding to each other stop at once. Mail sent automatically (`Auto-Submitted`) and delivery notices are never forwarded.
 - The Gmail extension marks what a rule sends with `Auto-Submitted` (RFC 3834), so the recipient's own automatic replies and rules leave it alone. The Yahoo extension's sends carry no such mark, so a ring of three or more accounts forwarding to one another through it is held only by the limits above.
 
@@ -108,12 +110,12 @@ Rules that forward or reply:
 
 ## Reviews
 
-The latest independent review, on 8 December 2026, covered both extensions at version 0.25.0 and the supply chain. It found no way for mail, attachments or a web page to run script or reach your session or token. Its fixed findings concerned what rules send and pictures held back in replies; [docs/security-review.md](docs/security-review.md) lists what was kept, and how a review is done.
+The latest independent review, on 24 December 2026, covered both extensions after version 0.26.1 and the supply chain. It found no way for mail, attachments or a web page to run script or reach your session or token. Two of its findings are fixed: a sender could change what a reply or forward carried from what the composer showed, and the rules of an imported file came in switched on. [docs/security-review.md](docs/security-review.md) lists the others, except for any whose details would help an attacker, which are left out until they are fixed, and says how a review is done.
 
-Earlier reviews, on 21 November 2026 of both extensions and on 31 October and 1 November 2026 of the Yahoo extension, are summarised there too.
+Earlier reviews, on 8 December and 21 November 2026 of both extensions and on 31 October and 1 November 2026 of the Yahoo extension, are summarised there too.
 
 ## Known limits
 
-Each extension acts with your mail session. The protections above keep your data from leaving for a third party, but they cannot stop misuse through the mail service itself, such as sending mail as you, if the extension's own code were compromised.
+Each extension acts with your mail session. The protections above are against mail, attachments, files and web pages. They could not stop the extension's own code, or a bundled library, if it were compromised: it could misuse the mail service itself, such as by sending mail as you, or send data out by the ways the policy does not govern (see Network).
 
-That is why the extensions' own code is plain, unminified JavaScript, and the bundled libraries are their published releases, checked byte for byte: what is in this repository is exactly what runs. Each extension is assembled by copying the shared files and its edition's files with no transformation; only the manifest is written, to add the version and, for a Gmail build given one, the OAuth client id.
+That is why the extensions' own code is plain, unminified JavaScript, and the bundled libraries are their published releases, compared with the originals: what is in this repository is exactly what runs. Each extension is assembled by copying the shared files and its edition's files with no transformation; only the manifest is written, to add the version and, for a Gmail build given one, the OAuth client id.

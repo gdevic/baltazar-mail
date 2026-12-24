@@ -26,7 +26,7 @@ It is done without any request, so a link through a mailing service's own click 
 
 ## Tracking pictures
 
-The invisible pictures that tell a sender you opened a message are taken out of every message.
+The usual invisible pictures that tell a sender you opened a message, one pixel large or less or at a known tracking address, are taken out of every message. A sender can disguise one, and any image that loads can tell its sender the same; Settings can have images load only when you ask.
 
 ## Mailbox actions
 
