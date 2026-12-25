@@ -5,10 +5,10 @@ import * as contacts from "./contacts.js";
 import * as files from "./files.js";
 import * as people from "./people.js";
 import * as rulerun from "./rulerun.js";
-import { $, folderByType, inboxId, settings, state } from "./state.js";
+import { $, folderByType, inboxId, ofPrimary, settings, state } from "./state.js";
 import { handleError, status, statusQuietly } from "./notices.js";
 import { renewed } from "./signin.js";
-import { contactsDirty, holdsConversation, listDirty, loadFolders } from "./folders.js";
+import { contactsDirty, holdsConversation, listDirty, loadFolders, renderFolders } from "./folders.js";
 import { loadList, lookAgain } from "./list.js";
 import { busy, pause } from "./actions.js";
 import { checkUpdate } from "./settingsbox.js";
@@ -32,7 +32,16 @@ let ownRead = null;
 function ownEmails() {
   return ownRead ||= (async () => {
     const own = [$("account").textContent];
-    try { own.push(...(await api.accounts()).accounts.map(a => a.email)); } catch { /* the account's own is enough */ }
+    try {
+      const list = (await api.accounts()).accounts;
+      own.push(...list.map(a => a.email));
+      // what the mail service calls each account (the description the user gave it there, or its
+      // address), which heads a linked account's folders until the user names its section
+      const names = new Map(list.filter(a => a.id != null).map(a => [String(a.id), a.description || a.email || ""]));
+      const news = [...names].some(([id, name]) => state.acctNames.get(id) !== name);
+      state.acctNames = names;
+      if (news && state.folders.some(f => !ofPrimary(f))) renderFolders();
+    } catch { /* the account's own is enough */ }
     return own;
   })().finally(() => { ownRead = null; });
 }

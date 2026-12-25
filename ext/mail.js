@@ -9,8 +9,8 @@ import * as rules from "./rules.js";
 import * as rulerun from "./rulerun.js";
 import * as ruleview from "./ruleview.js";
 import { drawHelp } from "./guide.js";
-import { $, APP, fmtDate, folderByType, folderName, folderType, plainSubject, saveSettings,
-  settings, state } from "./state.js";
+import { $, APP, acctOf, fmtDate, folderByType, folderName, folderType, linkedRow, ofPrimary, placeName,
+  plainSubject, saveSettings, settings, state } from "./state.js";
 import { clearNotice, copyReport, handleError, notify, status, statusQuietly } from "./notices.js";
 import { drawSignIn, fillSignIn, pressSignIn, signInHere, signInView, start,
   startReport } from "./signin.js";
@@ -53,6 +53,7 @@ const peopleHooks = {
   find: (emails, field) => findFrom(emails, field),
   recent: (email, count) => api.search(api.queries.person(email), count),
   draft: m => folderType(state.byId.get(String(m.folder?.id))) === "DRAFT",
+  where: placeName,
   trash: TRASH_ICON,
   subject: m => plainSubject(m.headers?.subject),
   date: fmtDate,
@@ -115,8 +116,13 @@ viewer.init({ thumb: api.thumbnail, bytes: api.partBytes, docPages: api.docPages
 files.init(filesHooks);
 people.init(peopleHooks);
 $("contacts-link").onclick = () => openContacts();
+// The folders the rules are given: the primary account's. The linked accounts' folders are named
+// beside them by id (linked), so that a rule's reference to one names no folder, and is not taken
+// for the primary account's folder of the same kind.
+const ruleFolders = () => Object.assign(state.folders.filter(ofPrimary), { linked: new Set(state.folders.filter(f => !ofPrimary(f)).map(f => f.id)) });
 rulerun.init({
-  account: () => $("account").textContent, signedIn: () => state.signedIn, folders: () => state.folders, me: () => ownAddresses,
+  // the rules see the primary account's folders only: a linked account's mail is left to the user
+  account: () => $("account").textContent, signedIn: () => state.signedIn, folders: ruleFolders, linked: linkedRow, me: () => ownAddresses,
   setFlagRows, moveRows, labelRows, inTurn, undoable: pushUndo, status, statusQuietly, notify,
   about: m => aboutMessages([m], 1, "").trim(), touchedSince,
   quotable: body => inlineImages(cleanHtml(body.html, body), body), images: (m, body) => autoImages({ message: m, html: body.html }), scheduleSend, failed: (e, what) => handleError(e, what, { quiet: true }),
@@ -125,7 +131,7 @@ ruleview.init({
   menu: openMenu, pickFolder, status, leave: () => openBack(state.view.back), goTo: m => goToMessage(m, m.headers?.from?.[0]?.email || null),
   date: fmtDate, trash: TRASH_ICON, folderName, undoable: pushUndo, confirm: text => confirm(text),
   grammar: (anchor, pick) => langHelp("rules", anchor, pick),
-  mine: ref => rules.resolve(ref, state.folders), labels: !!api.label,
+  mine: ref => rules.resolve(ref, ruleFolders()), labels: !!api.label,
   exportRules, uncover: () => compose.close(true),
 });
 $("rules-link").onclick = () => openRules();
@@ -154,12 +160,16 @@ $("compose-btn").onclick = () => startCompose("new");
 for (const b of document.querySelectorAll("[data-reply]")) b.onclick = () => answerOpen(b.dataset.reply);
 compose.init({
   status, notify, clearNotice, folderByType, settings: () => settings, zoom: messageScale, zoomMessage,
+  // the account a message is in, when it is a linked one (a reply to its mail goes from its
+  // address), and a linked account's folder of a type, where its messages are saved and sent
+  linkedAcct: m => { const row = rowsOrOpen([m.id])[0] || m; return linkedRow(row) ? acctOf(state.byId.get(row.folder.id)) : null; },
+  acctFolder: (type, acct) => state.folders.find(f => f.types.includes(type) && !ofPrimary(f) && acctOf(f) === acct),
   saveSetting: (k, v) => { settings[k] = v; saveSettings(); },
   onClose: () => { hideReaderForCompose(false); $("list").focus(); if (folderType(state.byId.get(state.view.folderId)) === "DRAFT") loadList("refresh"); },
   // a discarded draft's rows go at once; the refresh on close ran before the delete
   onDiscarded: ids => { removeLocal(ids); forgetKept(ids); if (folderType(state.byId.get(state.view.folderId)) === "DRAFT") loadList("refresh"); },
   // Drafts' count follows a draft saved or discarded at once, as a move's counts do; the next poll confirms it
-  draftsChanged: n => { bumpFolder(folderByType("DRAFT")?.id, n, 0); updateFolderCounts(); },
+  draftsChanged: (n, id = folderByType("DRAFT")?.id) => { bumpFolder(id, n, 0); updateFolderCounts(); },
   scheduleSend,
 });
 $("more-btn").onclick = () => loadList("more");

@@ -6,7 +6,7 @@ import * as rulerun from "./rulerun.js";
 import { esc, noBidi, plural } from "./text.js";
 import { $, APP, DRAG_TYPE, STARRED, STARRED_MAX, STARRED_Q, SYSTEM_ORDER, acctOf, fmtDate,
   folderByType, folderName, folderType, inboxId, isHidden, leafName, managed, ofPrimary, parentPath,
-  saveSettings, state, subfolders, takesMove } from "./state.js";
+  saveSettings, sectionName, settings, state, subfolders, takesMove } from "./state.js";
 import { handleError, notify, status } from "./notices.js";
 import { draftsHidden, loadList, renderList, showListCount } from "./list.js";
 import { forgetRows, goToMessage, openFiles, openFolder, openRules, openStarred, refOf,
@@ -21,22 +21,7 @@ import { keeper } from "./transfer.js";
 export function renderFolders() {
   const list = $("folder-list");
   const filter = $("folder-filter").value.toLowerCase();
-  const visible = state.folders.filter(f => !isHidden(f));
-  // System folders in their usual order, the primary account's before a linked account's.
-  const sys = visible.filter(folderType).sort((a, b) => SYSTEM_ORDER.indexOf(folderType(a)) - SYSTEM_ORDER.indexOf(folderType(b)) || ofPrimary(b) - ofPrimary(a));
-  // User folders sorted by path segment, so "Work/Sub" follows "Work" rather than "Work.x".
-  const byPath = (a, b) => {
-    const x = a.name.split("/"), y = b.name.split("/");
-    for (let i = 0; i < Math.min(x.length, y.length); i++) { const c = x[i].localeCompare(y[i], undefined, { sensitivity: "base" }); if (c) return c; }
-    return x.length - y.length;
-  };
-  const user = visible.filter(f => !folderType(f)).sort(byPath);
-  // A user folder whose path starts with a system folder's name ("Inbox/Receipts") nests under it.
-  const userNames = new Set([...user, ...sys].map(f => f.name));
-  const hasChildren = new Set();
-  for (const f of user) { const p = f.name.split("/"); for (let i = 1; i < p.length; i++) hasChildren.add(p.slice(0, i).join("/")); }
-  const under = new Map(sys.map(s => [s, user.filter(u => u.name.startsWith(s.name + "/") && (u.acctId || "1") === (s.acctId || "1"))]));
-  const nested = new Set([...under.values()].flat());
+  const listed = state.folders.filter(f => !isHidden(f));
   const frag = document.createDocumentFragment();
   const add = (f, depth, twisty, label = folderName(f).split("/").pop()) => {
     const el = document.createElement("div");
@@ -88,36 +73,81 @@ export function renderFolders() {
     };
     frag.appendChild(el);
   };
-  const twisty = f => hasChildren.has(f.name) ? (state.expanded.has(f.name) ? "open" : "closed") : "";
-  const addUser = f => {
-    const parts = f.name.split("/");
-    if (filter) { if (folderName(f).toLowerCase().includes(filter)) add(f, 0, ""); return; }
-    // Only ancestors that are shown folders nest and collapse it; a missing or hidden parent
-    // stays part of the name, so the folder is never out of reach.
-    const shown = [];
-    for (let i = 1; i < parts.length; i++) if (userNames.has(parts.slice(0, i).join("/"))) shown.push(i);
-    if (shown.some(i => !state.expanded.has(parts.slice(0, i).join("/")))) return;
-    add(f, shown.length, twisty(f), parts.slice(shown.at(-1) || 0).join("/"));
+  // The folders of one account: its system folders are drawn at once, and what it answers draws its
+  // own folders, for the caller to place. Starred and the Folders heading are the primary account's;
+  // a linked account's own folders follow its system folders with no heading between them.
+  const account = (visible, linked) => {
+    // System folders in their usual order.
+    const sys = visible.filter(folderType).sort((a, b) => SYSTEM_ORDER.indexOf(folderType(a)) - SYSTEM_ORDER.indexOf(folderType(b)));
+    // User folders sorted by path segment, so "Work/Sub" follows "Work" rather than "Work.x".
+    const byPath = (a, b) => {
+      const x = a.name.split("/"), y = b.name.split("/");
+      for (let i = 0; i < Math.min(x.length, y.length); i++) { const c = x[i].localeCompare(y[i], undefined, { sensitivity: "base" }); if (c) return c; }
+      return x.length - y.length;
+    };
+    const user = visible.filter(f => !folderType(f)).sort(byPath);
+    // A user folder whose path starts with a system folder's name ("Inbox/Receipts") nests under it.
+    const userNames = new Set([...user, ...sys].map(f => f.name));
+    const hasChildren = new Set();
+    for (const f of user) { const p = f.name.split("/"); for (let i = 1; i < p.length; i++) hasChildren.add(p.slice(0, i).join("/")); }
+    const under = new Map(sys.map(s => [s, user.filter(u => u.name.startsWith(s.name + "/"))]));
+    const nested = new Set([...under.values()].flat());
+    const twisty = f => hasChildren.has(f.name) ? (state.expanded.has(f.name) ? "open" : "closed") : "";
+    const addUser = f => {
+      const parts = f.name.split("/");
+      if (filter) { if (folderName(f).toLowerCase().includes(filter)) add(f, 0, ""); return; }
+      // Only ancestors that are shown folders nest and collapse it; a missing or hidden parent
+      // stays part of the name, so the folder is never out of reach.
+      const shown = [];
+      for (let i = 1; i < parts.length; i++) if (userNames.has(parts.slice(0, i).join("/"))) shown.push(i);
+      if (shown.some(i => !state.expanded.has(parts.slice(0, i).join("/")))) return;
+      add(f, shown.length, twisty(f), parts.slice(shown.at(-1) || 0).join("/"));
+    };
+    for (const f of sys) {
+      if (filter && !folderName(f).toLowerCase().includes(filter)) { for (const u of under.get(f)) addUser(u); if (f === folderByType("INBOX")) addStarred(); continue; }
+      add(f, 0, filter ? "" : twisty(f));
+      for (const u of under.get(f)) addUser(u);
+      if (f === folderByType("INBOX")) addStarred();
+    }
+    return () => {
+      // "Folders" heads the user's own folders: its menu creates top-level folders, and its toggle
+      // opens or closes the first level of subfolders. It holds no mail and opens nothing.
+      if (!filter && !linked) {
+        const tops = user.filter(f => !nested.has(f) && !userNames.has(parentPath(f)) && hasChildren.has(f.name));
+        const open = tops.some(f => state.expanded.has(f.name));
+        const head = document.createElement("div");
+        head.className = "folders-head";
+        head.innerHTML = `${twistyHtml(tops.length ? (open ? "open" : "closed") : "")}<span class="nm" title="Your folders. Right-click for New folder...">Folders</span>`;
+        head.onclick = () => { if (tops.length) setFirstLevel(!open, tops); };
+        head.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); showFolderMenu("head", e.clientX, e.clientY); };
+        frag.appendChild(head);
+      }
+      for (const f of user) if (!nested.has(f)) addUser(f);
+    };
   };
-  for (const f of sys) {
-    if (filter && !folderName(f).toLowerCase().includes(filter)) { for (const u of under.get(f)) addUser(u); if (f === folderByType("INBOX")) addStarred(); continue; }
-    add(f, 0, filter ? "" : twisty(f));
-    for (const u of under.get(f)) addUser(u);
-    if (f === folderByType("INBOX")) addStarred();
-  }
-  // "Folders" heads the user's own folders: its menu creates top-level folders, and its toggle
-  // opens or closes the first level of subfolders. It holds no mail and opens nothing.
-  if (!filter) {
-    const tops = user.filter(f => !nested.has(f) && !userNames.has(parentPath(f)) && hasChildren.has(f.name));
-    const open = tops.some(f => state.expanded.has(f.name));
+  // The primary account's system folders come first, as they are with one account, so that every
+  // account's Inbox is near the top. A linked account (another mailbox added to this one at the mail
+  // service) follows as a section under a heading, which a click closes or opens and whose menu
+  // renames it; the primary account's own folders come last. A filter lists what it finds account by
+  // account instead: the primary account's folders, then each section that has a match, open, under
+  // its heading, which a click then leaves as it is.
+  const primary = acctOf(null);
+  const ownFolders = account(listed.filter(f => acctOf(f) === primary), false);
+  if (filter) ownFolders();
+  for (const acct of new Set(listed.map(acctOf))) {
+    const mine = listed.filter(f => acctOf(f) === acct);
+    if (acct === primary || (filter && !mine.some(f => folderName(f).toLowerCase().includes(filter)))) continue;
+    const closed = !filter && !!settings.sections?.[acct]?.closed;
     const head = document.createElement("div");
-    head.className = "folders-head";
-    head.innerHTML = `${twistyHtml(tops.length ? (open ? "open" : "closed") : "")}<span class="nm" title="Your folders. Right-click for New folder...">Folders</span>`;
-    head.onclick = () => { if (tops.length) setFirstLevel(!open, tops); };
-    head.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); showFolderMenu("head", e.clientX, e.clientY); };
+    head.className = "folders-head section";
+    head.dataset.acct = acct;
+    head.innerHTML = `${twistyHtml(closed ? "closed" : "open")}<span class="nm" title="A mailbox you added to this account at ${esc(api.PROVIDER.name)}. Click to close or open it; right-click to rename it.">${esc(sectionName(acct))}</span><span class="nd"></span><span class="ct"></span>`;
+    head.onclick = () => { if (!filter) setSection(acct, { closed: !closed }); };
+    head.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); openMenu(e.clientX, e.clientY, [["rename", "Rename section..."]], () => renameSection(acct)); };
     frag.appendChild(head);
+    if (!closed) account(mine, true)();
   }
-  for (const f of user) if (!nested.has(f)) addUser(f);
+  if (!filter) ownFolders();
   list.innerHTML = "";
   list.appendChild(frag);
   $("contacts-link").classList.toggle("active", state.view.kind === "contacts");
@@ -125,6 +155,17 @@ export function renderFolders() {
   updateFolderCounts();
   const items = list.querySelectorAll(".folder");
   if (state.kbFolder >= 0 && items[state.kbFolder]) items[state.kbFolder].classList.add("kb");
+}
+
+// ---------- a linked account's section ----------
+function setSection(acct, change) {
+  settings.sections = { ...settings.sections, [acct]: { ...settings.sections?.[acct], ...change } };
+  saveSettings(); renderFolders();
+}
+// An empty name brings back the one the mail service has.
+async function renameSection(acct) {
+  const name = await askName("Name of this mailbox's section", sectionName(acct), () => "");
+  if (name != null) setSection(acct, { name });
 }
 
 // The expand toggle: a chevron that points down when open; data-tw carries the state.
@@ -157,8 +198,9 @@ function showFolderMenu(f, x, y) {
     : t === "DRAFT" ? [showFiles, null, markRead]
     : t === "INBOX" && f.id === folderByType("INBOX")?.id ? [showFiles, null, markRead, null, ["sub", "Create subfolder..."]]
     : [showFiles, null, markRead];
-  // the rules can be run over any folder that holds mail they act on
-  if (real && t !== "DRAFT") items.splice(1, 0, ["rules", "Run rules...", "", "Run the rules that are on over the newest mail here; they say what they would do first"]);
+  // the rules can be run over any folder of the primary account that holds mail they act on (a
+  // linked account's mail is left to the user)
+  if (real && t !== "DRAFT" && ofPrimary(f)) items.splice(1, 0, ["rules", "Run rules...", "", "Run the rules that are on over the newest mail here; they say what they would do first"]);
   const grey = openMenu(x, y, items, pick => {
     if (pick === "files") openFiles(f ? f.id : STARRED);
     else if (pick === "rules") runRules({ refs: [refOf(f)], where: `"${folderName(f)}"` });
@@ -390,9 +432,20 @@ export function updateFolderCounts() {
     el.querySelector(".ct").textContent = unread || f.total || "";
     el.classList.toggle("unread", !!unread);
     // new mail: its own, or a closed parent's for the folders inside it
-    const n = fresh.get(f.id) || 0, inside = !n && !!el.querySelector('.tw[data-tw="closed"]') && [...fresh.keys()].some(id => (state.byId.get(id)?.name || "").startsWith(f.name + "/"));
+    const n = fresh.get(f.id) || 0, inside = !n && !!el.querySelector('.tw[data-tw="closed"]') && [...fresh.keys()].some(id => { const x = state.byId.get(id); return !!x && acctOf(x) === acctOf(f) && x.name.startsWith(f.name + "/"); });
     el.classList.toggle("fresh", !!(n || inside));
     el.querySelector(".nd")?.setAttribute("title", n ? `${plural(n, "new message")} since you last looked at it` : inside ? "New mail in a folder inside" : "");
+  }
+  // a closed section's heading stands for the folders out of sight under it: it counts the unread
+  // mail of its Inbox and has the dot of new mail in any of them; an open one leaves both to them
+  for (const el of $("folder-list").querySelectorAll(".folders-head.section")) {
+    const closed = !!el.querySelector('.tw[data-tw="closed"]'), mine = f => !!f && acctOf(f) === el.dataset.acct;
+    const unread = closed ? state.folders.find(f => f.types.includes("INBOX") && mine(f))?.unread || 0 : 0;
+    const news = closed && [...fresh.keys()].some(id => mine(state.byId.get(id)));
+    el.querySelector(".ct").textContent = unread || "";
+    el.classList.toggle("unread", !!unread);
+    el.classList.toggle("fresh", news);
+    el.querySelector(".nd").title = news ? "New mail in a folder inside" : "";
   }
   updateTitle(); showListCount();
   // the tab's dot, and what is new kept for a reload, as the counts now are (bumpFolder's too)

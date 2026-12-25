@@ -11,7 +11,7 @@ import * as ruleview from "./ruleview.js";
 import { parse, check } from "./query.js";
 import { plural } from "./text.js";
 import { arrange } from "./thread.js";
-import { $, STARRED, STARRED_Q, folderName, folderType, inboxId, isHidden, plainSubject,
+import { $, STARRED, STARRED_Q, folderName, folderType, inboxId, isHidden, placeName, plainSubject,
   sameAcct, state, subfolders } from "./state.js";
 import { handleError, notify, status } from "./notices.js";
 import { renderFolders, showNew } from "./folders.js";
@@ -239,7 +239,7 @@ export function filesScope(id, withSubs) {
 // once, the row names them all (labelIds), and its folder may be one outside the list, such as Inbox.
 export function filesWhere(m, id) {
   // starred mail is of every folder: each file names its message's
-  if (id === STARRED) { const own = state.byId.get(m.folder?.id); return own ? folderName(own).split("/").pop() : ""; }
+  if (id === STARRED) { const own = state.byId.get(m.folder?.id); return own ? placeName(m, folderName(own).split("/").pop()) : ""; }
   const f = state.byId.get(id); if (!f) return "";
   const at = [m.folder?.id, ...(m.labelIds || [])].map(x => state.byId.get(x)).filter(x => x && sameAcct(x, f));
   if (at.some(x => x.id === id)) return "";

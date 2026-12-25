@@ -178,8 +178,11 @@ const folders = [
   expect(frameHtml.includes("Hello <b>body</b>"), "message body shown: " + frameHtml.slice(0, 80));
   expect(sentRows === 8 && helpVisible, "Sent opens with g s, ? shows help: " + JSON.stringify({ sentRows, helpVisible }));
   expect(rows === 95 && foldersShown.some(f => f.startsWith("Folder 88")) && foldersShown.some(f => f.startsWith("Inbox (linked)")), "starts with odd folders, opening the primary Inbox: " + JSON.stringify({ rows, foldersShown }));
-  expect(foldersShown.filter(f => f.startsWith("Starred")).length === 1 && foldersShown.slice(0, 3).join("|") === "Inbox3|Starred95|Inbox (linked)8" && !foldersShown.some(f => f.startsWith("Hidden")),
+  const shownAt = name => foldersShown.findIndex(f => f.startsWith(name));
+  expect(foldersShown.filter(f => f.startsWith("Starred")).length === 1 && foldersShown.slice(0, 2).join("|") === "Inbox3|Starred95" && !foldersShown.some(f => f.startsWith("Hidden")),
     "one Starred, after the primary Inbox; SYNC folders hidden: " + JSON.stringify(foldersShown));
+  expect(foldersShown[shownAt("Inbox (linked)")] === "Inbox (linked)8" && shownAt("Trash") < shownAt("Inbox (linked)") && shownAt("Inbox (linked)") < shownAt("Projects"),
+    "a linked account's folders come after the primary system folders and before the user's own: " + JSON.stringify(foldersShown));
   expect(scoped.chip === "in Inbox" && scoped.divider === 1 && scoped.allChip === "All mail" && scoped.allDivider === 0, "search scope: " + JSON.stringify(scoped));
   expect(selectedText.endsWith("2 selected"), "two selected");
   expect(afterArchive.rows === 93 && afterArchive.undo.startsWith("Undo: archive 2"), "archive removed two rows with undo label");

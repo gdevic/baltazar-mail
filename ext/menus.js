@@ -1,8 +1,8 @@
 // Menus: the message menu, the menu every other one is made with (openMenu), and the move picker.
 import * as rulerun from "./rulerun.js";
 import { esc } from "./text.js";
-import { $, folderName, folderType, inboxId, isHidden, parentChoices, parentOf, parentPath, state,
-  takesMove } from "./state.js";
+import { $, folderName, folderType, inboxId, isHidden, linkedRow, ofPrimary, parentChoices, parentOf,
+  parentPath, sameAcct, state, takesMove } from "./state.js";
 import { status } from "./notices.js";
 import { backdropCloses, moveFolder, trapFocus } from "./folders.js";
 import { spamLabel, targetIds } from "./list.js";
@@ -10,7 +10,7 @@ import { createRuleFrom, createRuleFromMany, findFrom, ownMail, rulePeople, runR
   showConversation } from "./views.js";
 import { currentBody, open, openCard, printMessages } from "./reader.js";
 import { composeMany, editDraft, startCompose } from "./writing.js";
-import { act, byIds, deletesForGood, doMove, doSetRead, doSetStarred, rowInTrash, rowIsDraft,
+import { act, byIds, deletesForGood, doMove, doSetRead, doSetStarred, homeOf, rowInTrash, rowIsDraft,
   runAction, toSwitch } from "./actions.js";
 
 // ---------- context menu ----------
@@ -38,7 +38,8 @@ export function showContextMenu(x, y) {
     ...(who ? [["find", `Find all ${outgoing ? "to" : "from"} ${who.name || who.email}`, "", whoTitle], ["about", outgoing ? "About recipient..." : "About sender...", "", whoTitle]] : [])];
   const rule = several ? [`Create rule from messages${n}...`, `A rule for ${rulePeople(rows).outgoing ? "your mail to any of their recipients" : "mail from any of their senders"}`]
     : ["Create rule from message...", "A rule for mail like this: from its mailing list, or its sender"];
-  const more = [...near, ...(drafts ? [] : [...(near.length ? [null] : []), ["rule", rule[0], "", rule[1]], ["rules", `Run rules${n}...`, "", "Run the rules that are on over these messages; they say what they would do first"]])];
+  // the rules are for the primary account's mail: a linked account's messages have neither item
+  const more = [...near, ...(drafts || rows.some(linkedRow) ? [] : [...(near.length ? [null] : []), ["rule", rule[0], "", rule[1]], ["rules", `Run rules${n}...`, "", "Run the rules that are on over these messages; they say what they would do first"]])];
   // Read and unread, starred and not, are switched each way there is a message to switch, the
   // label counting those it would change, which are the ones a pick changes; u and s stand beside
   // what the key would do.
@@ -135,10 +136,12 @@ function renderMoveList() {
     const here = t => t === TOP_LEVEL ? !parentPath(f) : t.id === parentOf(f);
     moveTargets = [TOP_LEVEL, ...parentChoices(f)].filter(t => !here(t) && (!filter || t.name.toLowerCase().includes(filter)));
   } else if (movePick) {
-    moveTargets = state.folders.filter(f => !isHidden(f)).filter(f => !filter || folderName(f).toLowerCase().includes(filter)).sort(byName);
+    // a rule's folder is one of the primary account's
+    moveTargets = state.folders.filter(f => !isHidden(f) && ofPrimary(f)).filter(f => !filter || folderName(f).toLowerCase().includes(filter)).sort(byName);
   } else {
-    const cur = state.view.kind === "folder" ? state.view.folderId : null;
-    moveTargets = state.folders.filter(f => !isHidden(f) && f.id !== cur && takesMove(f))
+    // messages move within their own account (see doMove)
+    const cur = state.view.kind === "folder" ? state.view.folderId : null, home = homeOf(moveIds);
+    moveTargets = state.folders.filter(f => !isHidden(f) && f.id !== cur && takesMove(f) && (!home || sameAcct(f, home)))
       .filter(f => !filter || folderName(f).toLowerCase().includes(filter)).sort(byName);
   }
   moveKb = 0;

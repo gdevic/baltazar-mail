@@ -76,7 +76,8 @@ const NO_PIN = "Unhide it first: a hidden address cannot be pinned";
 
 // hooks: { write(list of { name, email }), mailWith(email, openId) -> all mail with the
 //   person (openId: the message to open there), find(emails, "from" | "to"), recent(email, count)
-//   -> { messages }, draft(row) -> whether it is a draft, trash: the trash bin a message row
+//   -> { messages }, draft(row) -> whether it is a draft, where(row) -> the folder it is in, as a
+//   list that holds every account's mail names it, trash: the trash bin a message row
 //   shows, as markup, subject(row) -> its subject as text,
 //   date(epoch), menu(x, y, items, onPick) -> grey(action, why) (an item of the open menu greyed out
 //   in place, or why "" not), status(msg, { blink: what was asked for cannot be done }), leave() -> back to the view Contacts was
@@ -618,7 +619,7 @@ function recentHtml(email, messages) {
   box.innerHTML = `<div class="p-head">Recent messages</div>` + messages.map(m => {
     const out = (m.headers?.from?.[0]?.email || "").toLowerCase() !== email;
     const subject = hooks.subject(m);
-    return `<div class="p-msg" data-id="${attr(m.id)}" data-email="${attr(email)}" title="${esc(subject)}">${dirIcon(out)}<span class="subj">${esc(subject)}</span><span class="fo">${esc(m.folder?.name || "")}</span><span class="dt">${esc(hooks.date(m.headers?.date))}</span></div>`;
+    return `<div class="p-msg" data-id="${attr(m.id)}" data-email="${attr(email)}" title="${esc(subject)}">${dirIcon(out)}<span class="subj">${esc(subject)}</span><span class="fo">${esc(hooks.where ? hooks.where(m) : m.folder?.name || "")}</span><span class="dt">${esc(hooks.date(m.headers?.date))}</span></div>`;
   }).join("") + (messages.length >= RECENT ? `<div class="p-msg p-all" data-id="" data-email="${attr(email)}"><span class="dir"></span><span class="subj">All mail with ${esc(showName(st.byEmail.get(email) || { email }))}...</span></div>` : "");
 }
 

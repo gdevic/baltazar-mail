@@ -16,7 +16,7 @@ export const PAGE = 100;
 export const DRAG_TYPE = "application/x-baltazar-mail-ids";
 
 // ---------- settings ----------
-export const DEFAULTS = { layout: "vertical", theme: "light", darkTheme: "dark", lightTheme: "light", contrast: 0, pollSec: 20, awake: true, markReadSec: 2, undoSendSec: 10, composeHtml: true, composeFont: compose.DEFAULT_FONT, composeSize: 13, fontSample: "", scaledImages: "full", images: "safe", links: "asis", readerOriginal: false, messageZoom: 100, contactZoom: 100, textPct: 100, rowPct: 100, folderW: 230, listW: 460, listH: 40, expanded: [] };
+export const DEFAULTS = { layout: "vertical", theme: "light", darkTheme: "dark", lightTheme: "light", contrast: 0, pollSec: 20, awake: true, markReadSec: 2, undoSendSec: 10, composeHtml: true, composeFont: compose.DEFAULT_FONT, composeSize: 13, fontSample: "", scaledImages: "full", images: "safe", links: "asis", readerOriginal: false, messageZoom: 100, contactZoom: 100, textPct: 100, rowPct: 100, folderW: 230, listW: 460, listH: 40, expanded: [], sections: {} };
 export let settings = { ...DEFAULTS };
 
 export async function loadSettings() {
@@ -50,15 +50,24 @@ export const state = {
   marked: new Set(), anchor: -1,
   scopeOff: false,             // the scope chip toggled to all mail (updateScopeChip)
   modseq: new Map(), polling: null, kbFolder: -1, listToken: 0, signedIn: false,
+  acctNames: new Map(),        // account id -> what the mail service calls the account (checks.js)
 };
 export const folderType = f => f ? (SYSTEM_ORDER.find(t => f.types?.includes(t)) || null) : null;
 // Whether messages can be moved into a folder, by dragging them there or with the move picker: the
 // edition names the folder types that take none (api.NO_MOVE_INTO).
 export const takesMove = f => !api.NO_MOVE_INTO.some(t => f.types?.includes(t));
-// System folders of the primary account (the one holding the mailbox's own Inbox, folder 1 at
-// Yahoo); linked accounts bring an Inbox, Sent and so on of their own.
-export const ofPrimary = f => { const acct = state.byId.get("1")?.acctId; return acct == null || f.acctId == null || f.acctId === acct; };
-export const folderByType = t => { const all = state.folders.filter(f => f.types.includes(t)); return all.find(ofPrimary) || all[0]; };
+// The primary account is the one whose Inbox is folder 1, as Yahoo numbers it; where no such folder
+// names an account it is account 1, which is also what a provider without accounts gives every
+// folder. A folder that names no account is the primary's. A folder of any other account is a linked
+// account's (another mailbox added to this one), which brings an Inbox, Sent and so on of its own.
+const primaryAcct = () => String(state.byId.get("1")?.acctId || "1");
+export const acctOf = f => String(f?.acctId || primaryAcct());
+export const ofPrimary = f => acctOf(f) === primaryAcct();
+// The system folder of a type: the primary account's, or with near (a folder) the one of that
+// folder's account, if it has one.
+export const folderByType = (t, near = null) => { const all = state.folders.filter(f => f.types.includes(t)); return near ? all.find(f => sameAcct(f, near)) : all.find(ofPrimary) || all[0]; };
+// Whether a row's folder is a linked account's. The rules are for the primary account's mail.
+export const linkedRow = m => { const f = state.byId.get(m?.folder?.id); return !!f && !ofPrimary(f); };
 export const inboxId = () => folderByType("INBOX")?.id ?? "1";
 export const isHidden = f => f.types.some(t => t === "SYNC" || t === "INVISIBLE");
 // The BULK folder type is the spam folder, shown as Spam whatever the provider calls it.
@@ -97,8 +106,16 @@ export const plainSubject = s => noBidi(s || "(no subject)").replace(/\^_/g, "")
 // Folders are compared by id (a poll replaces every folder record) and paths only within one
 // account, as a linked account can have folders of the same names.
 export const managed = f => !!f && !folderType(f);
-export const acctOf = f => String(f?.acctId || folderByType("INBOX")?.acctId || "1");
 export const sameAcct = (a, b) => acctOf(a) === acctOf(b);
+// What a linked account is called: at the head of its section in the folder list, and before its
+// folder's name in a list that holds every account's mail. It is the name the user gave the section,
+// else the one the mail service has for the account (state.acctNames), else its number.
+// settings.sections keeps, by account id, the name and whether the section is closed.
+export const sectionName = acct => settings.sections?.[acct]?.name || state.acctNames.get(acct) || `Mailbox ${acct}`;
+// The folder a message is in, as a list that holds every account's mail names it (name: the part
+// of its name to show): a linked account's has what its section is called before it, as the primary
+// account has folders of the same names.
+export const placeName = (m, name = m?.folder?.name || "") => linkedRow(m) ? `${sectionName(acctOf(state.byId.get(m.folder.id)))}: ${name}` : name;
 // Folders may also live under Inbox.
 const canParent = f => managed(f) || f.id === folderByType("INBOX")?.id;
 export const leafName = f => f.name.split("/").pop();

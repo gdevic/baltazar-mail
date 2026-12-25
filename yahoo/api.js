@@ -626,7 +626,7 @@ export function deleteForever(ids) {
 // ---------- folders ----------
 // A folder's name is its whole path ("Projects/FPGA", "Inbox/Receipts"); creating, renaming and
 // moving all set it (verified 2026-11-02, as are deleting and emptying).
-const FOLDER_ID = /^[0-9]{1,12}$/, ACCT_ID = /^[0-9]{1,6}$/, TASK_ID = /^[A-Za-z0-9_-]{1,40}$/;
+const FOLDER_ID = /^[0-9]{1,12}$/, ACCT_ID = /^[0-9]{1,12}$/, TASK_ID = /^[A-Za-z0-9_-]{1,40}$/;
 function checkFolder(id) { if (!FOLDER_ID.test(String(id))) throw new ApiError(`refusing malformed folder id ${JSON.stringify(String(id).slice(0, 20))}`); }
 async function one(name, req) {
   const r = await batch(name, [req]);

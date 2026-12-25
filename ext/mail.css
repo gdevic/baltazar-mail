@@ -112,6 +112,9 @@ body.dragging iframe { pointer-events: none; }
 .side-sep { border-top: 1px solid var(--line); margin: 4px 0; }
 #folder-filter { flex: none; width: calc(100% - 12px); margin: 2px 6px 6px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 3px; padding: 2px 6px; font: inherit; }
 .folders-head { display: flex; align-items: center; height: var(--row-h); padding: 6px 8px 0; cursor: pointer; color: var(--fg3); font-size: calc(10 * var(--fu)); letter-spacing: .5px; text-transform: uppercase; border-top: 1px solid var(--line); margin-top: 4px; }
+/* a linked account's heading is a name the user reads, an address at first */
+.folders-head.section { text-transform: none; letter-spacing: 0; font-size: calc(11 * var(--fu)); }
+.folders-head.section .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder { display: flex; align-items: center; height: var(--row-h); padding: 0 8px; cursor: pointer; white-space: nowrap; overflow: hidden; color: var(--fg2); }
 .folder:hover { background: var(--bg3); }
 .folder.active { background: var(--sel); color: var(--fg); box-shadow: inset 2px 0 var(--accent); }
@@ -121,12 +124,12 @@ body.dragging iframe { pointer-events: none; }
 .tw[data-tw="open"] svg { transform: rotate(90deg); }
 .tw[data-tw]:hover { color: var(--accent); }
 .folder .nm { overflow: hidden; text-overflow: ellipsis; }
-.folder .ct { margin-left: auto; padding-left: 8px; color: var(--fg3); font-size: calc(11 * var(--fu)); font-family: var(--mono); }
-.folder.unread .nm, .folder.unread .ct { color: var(--unread); font-weight: 600; }
+.folder .ct, .folders-head.section .ct { margin-left: auto; padding-left: 8px; color: var(--fg3); font-size: calc(11 * var(--fu)); font-family: var(--mono); }
+.folder.unread .nm, .folder.unread .ct, .folders-head.section.unread .nm, .folders-head.section.unread .ct { color: var(--unread); font-weight: 600; }
 /* new mail since the folder was last opened: a dot before its count, the red of the tab's dot */
-.folder .nd { display: none; flex: none; width: calc(6 * var(--fu)); height: calc(6 * var(--fu)); margin-left: auto; border-radius: 50%; background: #e5322d; }
-.folder.fresh .nd { display: block; }
-.folder.fresh .ct { margin-left: 0; padding-left: 5px; }
+.folder .nd, .folders-head.section .nd { display: none; flex: none; width: calc(6 * var(--fu)); height: calc(6 * var(--fu)); margin-left: auto; border-radius: 50%; background: #e5322d; }
+.folder.fresh .nd, .folders-head.section.fresh .nd { display: block; }
+.folder.fresh .ct, .folders-head.section.fresh .ct { margin-left: 0; padding-left: 5px; }
 .folder.sys { color: var(--fg); }
 
 #list { grid-area: list; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -730,7 +733,7 @@ input.ru-name { display: block; box-sizing: border-box; margin: -3px -5px; paddi
   .row.sel, .frow.sel, .prow.sel, .rrow.sel, .arow.sel, .folder.active, .side-link.active { outline: 2px solid Highlight; outline-offset: -2px; }
   .row:hover:not(.sel), .frow:hover:not(.sel), .prow:hover:not(.sel), .rrow:hover:not(.sel), .arow:hover:not(.sel), .folder:hover:not(.active), .side-link:hover:not(.active) { outline: 1px dotted CanvasText; outline-offset: -2px; }
   /* a switch's knob and the new-mail dot are backgrounds, kept so that they show */
-  .rs, .folder .nd { forced-color-adjust: none; }
+  .rs, .folder .nd, .folders-head.section .nd { forced-color-adjust: none; }
   #notice, #rnote { border: 2px solid CanvasText; }
   #update-mark { border: 1px solid LinkText; }
   .row .sb mark { background: Mark; color: MarkText; }

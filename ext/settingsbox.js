@@ -93,7 +93,7 @@ function applySettings() { applyLayout(); syncSettingsForm(); startPolling(); }
 // The settings another tab changed (keys), shown here as the same change made here shows.
 function takeUpSettings(keys) {
   const has = k => keys.includes(k);
-  if (has("expanded")) { state.expanded = new Set(settings.expanded); if (state.folders.length) renderFolders(); }
+  if (has("expanded") || has("sections")) { state.expanded = new Set(settings.expanded); if (state.folders.length) renderFolders(); }
   applyLayout(); syncSettingsForm();
   if (has("pollSec")) startPolling();
   if (has("awake")) { applyAwake(); if (!$("settings").classList.contains("hidden")) renderAwake(); }

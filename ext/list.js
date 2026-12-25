@@ -7,8 +7,8 @@ import * as rules from "./rules.js";
 import * as ruleview from "./ruleview.js";
 import { parse, nativeQuery, evaluate, describe, CAP } from "./query.js";
 import { attr, esc, noBidi, plural } from "./text.js";
-import { $, DRAG_TYPE, PAGE, dayLabel, fmtDate, folderName, folderType, isHidden, plainSubject,
-  state, subfolders, subjectHtml, toDate } from "./state.js";
+import { $, DRAG_TYPE, PAGE, dayLabel, fmtDate, folderName, folderType, isHidden, ofPrimary, placeName,
+  plainSubject, state, subfolders, subjectHtml, toDate } from "./state.js";
 import { handleError, status } from "./notices.js";
 import { holdsConversation, listDirty, renderFolders } from "./folders.js";
 import { ELSEWHERE_MAX, conversationName, conversationRows, doSearch, elseCount, openRules, refOf,
@@ -201,8 +201,10 @@ export function showListHead(v) {
     link.onclick = e => { e.preventDefault(); doSearch(v.term, true); };
     $("list-title").append(" ", link);
   }
-  // a search can become a rule, for mail like what it found
-  const ruleable = v.kind === "search" && !v.raw && !v.starred;
+  // a search can become a rule, for mail like what it found; not one in a linked account's folder,
+  // whose mail the rules leave alone
+  const scoped = v.scope?.id ? state.byId.get(v.scope.id) : null;
+  const ruleable = v.kind === "search" && !v.raw && !v.starred && !(scoped && !ofPrimary(scoped));
   $("list-rule").classList.toggle("hidden", !ruleable);
   if (ruleable) $("list-rule").onclick = e => { e.preventDefault(); const f = v.scope?.id && state.byId.get(v.scope.id); openRules({ make: rules.fromSearch(v.term, f ? refOf(f) : null) }); };
   return name;
@@ -290,11 +292,14 @@ export function renderList() {
 }
 
 // The folder a search's row names. The list's heading names the folder searched, so a match in
-// that folder names none, and one in a subfolder gives the name from the searched folder on.
+// that folder names none, and one in a subfolder gives the name from the searched folder on. Where
+// the list holds every account's mail (a search of all mail, Starred), a linked account's folder has
+// what its section is called before its name, as the primary account has folders of the same names.
 function matchFolder(m) {
   const s = state.view.scope, name = m.folder?.name || "";
   if (s?.id && m.folder?.id === s.id) return "";
-  return s?.full && name.startsWith(`${s.full}/`) ? name.slice(s.full.length + 1) : name;
+  if (s?.full && name.startsWith(`${s.full}/`)) return name.slice(s.full.length + 1);
+  return s?.id ? name : placeName(m, name);
 }
 // What a row shows: its star, its paperclip, who, the subject (with the folder where the view
 // spans folders) and the date. ctx: what the view shows of every row (renderList).
@@ -302,7 +307,7 @@ function rowHtml(m, { outgoing, conversation, showFolder }) {
   const h = m.headers || {}, who = outgoing ? h.to?.[0] : h.from?.[0], starred = !!m.flags?.flagged, where = showFolder ? matchFolder(m) : "";
   return `<span class="st${starred ? " on" : ""}" title="Star / unstar (s)">${starred ? "★" : "☆"}</span><span class="fl">${fileCount(m) ? CLIP : ""}</span>` +
     `<span class="fr" data-email="${attr(who?.email || "")}">${esc(who?.name || who?.email || "")}</span>` +
-    `<span class="sb">${conversation ? `<em class="lead">${esc(m.folder?.name || "")}</em>` : ""}${subjectHtml(h.subject)}${where ? `<em>${esc(where)}</em>` : ""}</span>` +
+    `<span class="sb">${conversation ? `<em class="lead">${esc(placeName(m))}</em>` : ""}${subjectHtml(h.subject)}${where ? `<em>${esc(where)}</em>` : ""}</span>` +
     `<span class="dt"><span class="tr" title="Delete (Del)">${TRASH_ICON}</span>${fmtDate(h.date)}</span>`;
 }
 // The row element el made to show message m at place i, each part written only where it differs.

@@ -6,7 +6,7 @@ import * as compose from "./compose.js";
 import * as contacts from "./contacts.js";
 import * as people from "./people.js";
 import { plural } from "./text.js";
-import { folderByType, folderName, folderType, inboxId, state } from "./state.js";
+import { folderByType, folderName, folderType, inboxId, sameAcct, state } from "./state.js";
 import { handleError, notify, status } from "./notices.js";
 import { fresh, grew, listDirty, refreshStarredCount, unreadNow,
   updateFolderCounts } from "./folders.js";
@@ -165,6 +165,9 @@ function userCounts(user, fn) {
 export const byIds = ids => { const set = new Set(ids); return state.messages.filter(m => set.has(m.id)); };
 // The same, with the message open in the reader where the list no longer holds it.
 export const rowsOrOpen = ids => { const out = byIds(ids); if (readerRow && ids.includes(readerRow.id) && !out.some(m => m.id === readerRow.id)) out.push(readerRow); return out; };
+// The folder the first of the messages is in, which tells their account: a linked account (another
+// mailbox added to this one) has an Inbox, Archive, Spam and Trash of its own.
+export const homeOf = ids => { const m = rowsOrOpen(ids)[0]; return state.byId.get(m?.folder?.id ?? (state.view.kind === "folder" ? state.view.folderId : null)) || null; };
 const groupBy = (pairs) => { const g = new Map(); for (const [k, v] of pairs) { if (!g.has(k)) g.set(k, []); g.get(k).push(v); } return g; };
 // Some messages of a batch failed: say how many, and that the rest went through.
 const DONE = { mark: "changed", star: "changed", move: "moved", archive: "archived", delete: "deleted", spam: "marked as spam", notspam: "marked not spam" };
@@ -424,7 +427,19 @@ const MOVE_SAID = (n, where) => ({ move: `moved ${n} to ${where}`, archive: `arc
 
 export async function doMove(ids, folderId, verb = "move", send) {
   if (!ids.length) return;
-  const dest = state.byId.get(String(folderId)); if (!dest) { status("unknown destination folder", { blink: true }); return; }
+  let dest = state.byId.get(String(folderId)); if (!dest) { status("unknown destination folder", { blink: true }); return; }
+  // A linked account's mail stays in its own folders (the mail service refuses a move to another
+  // account's): Delete, Archive, Spam, Not spam and Undelete go to the folder of that kind in the
+  // messages' account, and a move to a folder of another account is not asked for. Neither is a
+  // move of several accounts' mail at once (a search of all mail lists every account's), which has
+  // no one folder to go to.
+  const home = homeOf(ids);
+  if (home && rowsOrOpen(ids).some(m => { const f = state.byId.get(m.folder?.id); return !!f && !sameAcct(f, home); })) { status("the selection holds mail of more than one mailbox: select one mailbox's mail at a time", { blink: true }); return; }
+  if (home && !sameAcct(home, dest)) {
+    const own = verb === "move" ? null : folderByType(folderType(dest), home);
+    if (!own) { status(verb === "move" ? "mail cannot be moved to a folder of another mailbox" : `its mailbox has no ${folderName(dest)} folder`, { blink: true }); return; }
+    dest = own;
+  }
   try {
     const c = await moveRows(rowsOrOpen(ids), dest, send);
     if (!c) { status(`already in ${folderName(dest)}`, { blink: true }); return; }
@@ -527,12 +542,12 @@ export const doUndelete = (id, send) => doMove([id], inboxId(), "undelete", send
 // good cannot be undone; its rows go at once, as a move's do, and those the mail service did not
 // delete come back.
 export function deletesForGood(ids) {
-  const trash = folderByType("TRASH"), v = state.view;
+  const trash = folderByType("TRASH", homeOf(ids)), v = state.view;
   return !!trash && (v.kind === "folder" ? v.folderId === trash.id : !!v.scope?.ids?.includes(trash.id) && byIds(ids).every(m => m.folder?.id === trash.id));
 }
 export async function doDelete(ids, send = work => work()) {
   if (!ids.length) return;
-  const trash = folderByType("TRASH"); if (!trash) { status("no Trash folder", { blink: true }); return; }
+  const trash = folderByType("TRASH", homeOf(ids)); if (!trash) { status("no Trash folder", { blink: true }); return; }
   if (!deletesForGood(ids)) { await doMove(ids, trash.id, "delete", send); return; }
   ids = byIds(ids).filter(m => m.folder?.id === trash.id).map(m => m.id);
   if (!ids.length) { status("nothing in Trash selected", { blink: true }); return; }
