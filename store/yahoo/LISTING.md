@@ -51,7 +51,7 @@ Description:
 >
 > Reading: a three-column or stacked layout with resizable panes, sixteen light and dark palettes in different hues with a contrast slider, an adjustable text size, and a dark reading pane that darkens messages to match while keeping their hues and leaving images untouched. A Starred view collects flagged mail from every folder but Spam and Trash, and a message's whole conversation can be listed from all your folders, each reply beneath the message it answers. The usual tracking pictures are taken out of every message, and links can be cleaned of tracking tags and of redirects that carry their destination.
 >
-> Mailbox: mark messages read or unread, star, archive, move, delete or report them as spam, one at a time or as a selection, with multi-level undo and redo and an undo history that takes back an older action alone. Folders can be created, renamed, moved and nested, empty ones deleted, and Trash and Spam emptied, all from a right-click menu.
+> Mailbox: mark messages read or unread, star, archive, move, delete or report them as spam, one at a time or as a selection, with multi-level undo and redo and an undo history that takes back an older action alone. Folders can be created, renamed, moved and nested, empty ones deleted, and Trash and Spam emptied, all from a right-click menu. A mailbox you added to your Yahoo account has a section of its own in the folder list, and its mail is deleted, archived, moved and answered within that mailbox.
 >
 > Search: limited to the open folder and its subfolders, with a count of matches elsewhere below, and simple operators to narrow it down.
 >
