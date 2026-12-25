@@ -20,6 +20,10 @@ Chrome, Microsoft Edge and other browsers built on Chromium, version 147 or late
 
 Yahoo Mail, in the edition called Baltazar Mail, and Gmail, in Baltazar Mail for Gmail. The two can be installed side by side. Other services, such as Outlook.com or iCloud Mail, are not supported.
 
+### Does it show the other mailboxes I added to my Yahoo account?
+
+Yes. Each mailbox you added in Yahoo Mail has a section of its own in the folder list, under a heading you can rename and close. You can read, mark, delete, archive and move its mail within its own folders, and a reply to its mail starts from that mailbox's address. A message you write from its address is kept in its Draft and Sent folders. Rules act on the mail of your Yahoo account only. [Features](features.md#linked-mailboxes) has the details.
+
 ## Installing and updating
 
 ### Where do I get it?

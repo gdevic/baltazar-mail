@@ -108,6 +108,20 @@ A folder's `name` is its whole path, segments joined with `/`. Subfolders of a s
 - Empty a folder (Trash, Spam): `messages.delete`, DELETE `.../messages/@.select==q?q=folderId:<id> count:<total> acctId:<acct>&async=true`. HTTP 202 with a task, followed with `task.status` as above (270 messages took about 5 s).
 - Folder ids are decimal strings; new folders got five-digit ids (33003 and up).
 
+## Linked accounts (verified live 2026-12-25, with a Gmail account)
+
+A mailbox the user added to the Yahoo account is an account of type `IMAPIN` in the accounts list: `id` (`190024` in this capture), `email`, `serverUri` (`imaps://gmail.com`), `provider`, `authType` `OAUTH2`, `isSending` true and an empty `description`. The accounts of type `ALIAS` and `DEA` have no folders.
+
+The linked account's folders come in the one folder list, each with the account's id as `acctId` (the primary account's is `1`). They are an Inbox, Draft, Sent, Spam (`BULK`) and Trash of its own, an Archive of the types `ARCHIVE` and `EXTERNAL_ALL` (Gmail's All Mail), the account's own folders as `USER`, and hidden ones (`INVISIBLE`, `SYNC`). `extAcctFolderName` holds the folder's name at the other service (`[Gmail]/Sent Mail`).
+
+`messages.move` of a linked account's message to a folder of the primary account fails with HTTP 403. A move to a folder of its own account succeeds, with the query `id:(<id>)` alone, and so does the move back.
+
+`SaveMessage` takes a message only when its Draft folder (`message.folder.id`), its From address (`message.headers.from.email`) and the message it answers (`message.inReplyTo.messageReference.id`) are of one account. Otherwise it fails with HTTP 400, `EC-4001`, and `validationErrors` names the fields: a reply to a linked account's message saved into the primary account's Draft folder gives `message.inReplyTo.messageReference.id` and `message.folder.id`, and a From address of another account than the folder gives `message.headers.from.email` and `message.folder.id`. A draft stays in the account of its first save: a later save with the same `csid` into another account's Draft folder fails the same way, with `message.folder.id` alone. Attachments referenced from a message of another account (`messageReference` in `attachments`) are copied: a forward of a primary account's message with 20 attachments was saved whole in the linked account's Draft folder. A new message and a reply from the linked address are saved in the linked account's Draft folder, and a reply to a linked account's message from the primary address is saved in the primary account's Draft folder when it names no `inReplyTo`. Not verified: a send from the linked address into its Sent folder.
+
+A search of all mail and the Starred query return the messages of every account, each with its own folder's id.
+
+The client takes the account of folder `1` for the primary account, and account `1` where no such folder names one; every other `acctId` is a linked account (`ofPrimary`, `acctOf`, `ext/state.js`). It keeps a linked account's mail within its folders: Delete, Archive, Spam, Not spam and Undelete go to the folder of that type in the message's account, a move to another account's folder is not asked for, and neither is a move of a selection that holds mail of more than one account (`doMove`, `ext/actions.js`). The folder pane shows each linked account as a section named by its `description` or `email`, or by the user (`renderFolders`, `ext/folders.js`). The composer saves a message in the Draft folder of the account its From address belongs to and sends it into that account's Sent folder; an address without folders of its own (`ALIAS`, `DEA`) belongs to the primary account (`collect`, `homeOf`, `folderOf`, `ext/compose.js`). A reply or forward of a linked account's mail starts from that account's address when `isSending` is true (`openNow`). It names the message it answers only while its From address is of that message's account, and from another account it is saved as a message of its own. When the From address changes account after a save, the next save makes a new draft with a new `csid` in the other account, with every file uploaded, and deletes the copy it leaves (`saveNow`); a send runs that save first (`send`). The rules get the primary account's folders only, with the ids of the linked accounts' folders beside them, so that a stored reference to a linked folder resolves to no folder (`ruleFolders`, `ext/mail.js`; `resolve`, `ext/rules.js`), and a run drops a linked account's messages (`runNow`, `ext/rulerun.js`).
+
 ## New-mail detection
 
 No push channel exists. The UI calls `mailbox.sync` periodically (10 calls in a short session) and compares each folder's `highestModSeq` and `unread` to the last seen values; on a change it re-runs `messageGroups.getList` for the visible folder. At 164 ms per poll this is cheap enough to run every 15 to 30 s.
@@ -126,7 +140,7 @@ Folder list 161 ms, inbox list of 100 messages 227 ms, full body 150 ms, whole-m
 
 ## Compose, drafts and send (verified live 2026-10-30, from the client bundle)
 
-Accounts: `GET /ws/v3/mailboxes/@.id==<mb>/accounts` returns the primary account and send-as aliases: `id`, `email`, `sendingName`, `isPrimary`, `isSending`, `type` (FREE, ALIAS, DEA), `signature`, `signatureActive`, `replyToAddress`.
+Accounts: `GET /ws/v3/mailboxes/@.id==<mb>/accounts` returns the primary account, its send-as aliases and the linked accounts: `id`, `email`, `description`, `sendingName`, `isPrimary`, `isSending`, `type` (FREE, ALIAS, DEA, IMAPIN), `signature`, `signatureActive`, `replyToAddress`.
 
 Save (draft) and send are one inner request, `SaveMessage`, with `payloadType: "multipart"`:
 

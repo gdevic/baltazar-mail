@@ -56,6 +56,16 @@ Right-click a folder to show its attachments (first, since it only looks), mark 
 
 The Folders heading above your own folders creates top-level folders and opens or closes the first level of subfolders; a double click opens or closes one folder. Subfolders of Inbox are shown under Inbox, as Yahoo™ files them.
 
+## Linked mailboxes
+
+In the Yahoo™ edition, a mailbox you added to your Yahoo account, such as a Gmail™ address, has a section of its own in the folder list, between the main folders of your Yahoo account and the Folders heading. The section has a heading with the mailbox's name at Yahoo, or its address when it has no name, followed by its Inbox, Draft, Sent, Archive, Spam and Trash and its own folders. Click the heading to close or open the section. A closed section's heading shows the unread count of its Inbox, in bold, and the new-mail dot when new mail came to one of its folders. Right-click the heading to give the section a name of your own; an empty name brings the first name back. The folder filter lists the folders of your Yahoo account first, then each section that has a matching folder.
+
+You read, mark, star, archive, delete and move the mail of an added mailbox as you do your other mail, with undo. Its mail stays in its own folders, since Yahoo refuses a move between mailboxes: Delete moves a message to that mailbox's Trash, Archive and Spam move it to that mailbox's Archive and Spam, Not spam and Undelete move it to that mailbox's Inbox, and Move offers that mailbox's folders only. A folder of another mailbox does not take a message you drag onto it, and the status line says so. A search of all mail and Starred list the mail of every mailbox, and name the section before the folder of an added mailbox's message. When a selection holds mail of more than one mailbox, the extension moves nothing and asks you to select one mailbox's mail at a time.
+
+A reply or forward of an added mailbox's message starts from that mailbox's address, with its signature, when Yahoo can send from that address. A new message starts from your Yahoo address. You can choose any of your addresses in From. The extension saves a message in the Draft folder of the mailbox its From address belongs to and sends it into that mailbox's Sent folder, since Yahoo keeps a message and its From address in the same mailbox. When you choose an address of another mailbox after the message was saved, the extension saves the message in that mailbox's Draft folder and deletes the copy in the first one. Yahoo links a reply to its original only within one mailbox: a reply you send from an address of another mailbox goes as a new message with the same subject and quoted text, and the original is not marked as answered.
+
+Rules act on the mail of your Yahoo account only. The folders and messages of an added mailbox have no Run rules and no Create rule, a rule cannot name one of its folders, and a search inside one of its folders does not offer to become a rule. A rule that already names such a folder is switched off, and a notice says why.
+
 ## Search
 
 Search is scoped to the open folder and its subfolders, listing only their matches; one line below them counts the matches in other folders (Spam and Trash aside) and searches all mail with a click, as the scope chip does. A match in a subfolder names that subfolder after its subject, and a search of all mail names the folder of every match; a match in the folder you searched names none, as the heading above the list does. A sender or subject the column cuts short, in any list of messages, shows whole when the pointer rests on it, with the folder on a line of its own.
@@ -168,6 +178,7 @@ The app is made to run in one tab, which the toolbar button brings back. A secon
 
 The Gmail edition has the same interface and the same features, with these differences that come from Gmail itself:
 
+- There are no linked mailboxes: a Google account's mail is one mailbox in Gmail's API.
 - Gmail's labels are the folders: a message with no label is in All Mail, and Archive moves it there.
 - A move takes the message out of the folder it is shown in and keeps its other labels, also in Trash and Spam, and undo puts back exactly what the move changed.
 - Spam and Trash are Gmail's; Mark all read, Empty Trash and Empty Spam work on the label, 100,000 messages at a time.

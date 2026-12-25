@@ -2,6 +2,21 @@
 
 What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you will notice, newest first, so you can tell whether an update is worth installing now. A line that names one edition is for that edition alone; the others are for both. Unreleased lists what the next release will bring. The commit history holds every change, with those to the tests and the documentation.
 
+## Unreleased
+
+### New
+
+- Yahoo: linked mailboxes. A mailbox you added to your Yahoo account, such as a Gmail address, has a section of its own in the folder list, under a heading you can rename and close. A closed section's heading shows the unread count of its Inbox, and the new-mail dot when new mail came to one of its folders. Delete, Archive, Spam, Not spam, Undelete and Move work on its mail within its own folders. A reply or forward of its mail starts from that mailbox's address. The extension keeps a message in the Draft and Sent folders of the mailbox its From address belongs to. A search of all mail and Starred name the section before the folder of its messages.
+
+### Changed
+
+- Yahoo: rules act on the mail of your Yahoo account only. A rule that names a folder of a mailbox you added is switched off, and a notice says why. Choose a folder of your Yahoo account for it and switch it on again.
+
+### Fixed
+
+- Yahoo: the folders of a mailbox you added to your Yahoo account no longer mix with your own under the same names, and Delete, Archive and Spam on its mail no longer fail. Yahoo keeps the mail of each mailbox within that mailbox and refuses a move to another one.
+- Yahoo: a message written from the address of a mailbox you added to your Yahoo account is saved in that mailbox's Draft folder. Yahoo refused the save before, and the draft could not be saved.
+
 ## 0.27.0 (2026-12-24)
 
 ### Changed
