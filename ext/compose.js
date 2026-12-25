@@ -12,8 +12,9 @@ const $ = id => document.getElementById(id);
 const fmt = a => a?.name ? `${a.name} <${a.email}>` : (a?.email || "");
 const fmtList = l => (l || []).map(fmt).join(", ");
 
-let hooks = null;          // { status(msg, { blink: what was asked for cannot be done, ms: the request's time }), notify, clearNotice, folderByType, settings, saveSetting, onClose, onDiscarded(ids), scheduleSend, draftsChanged(n) (a draft put in Drafts, 1, or taken out, -1, for its count) }
-// Composer problems share one notice, cleared once the message saves, sends or closes.
+let hooks = null;          // { status(msg, { blink: what was asked for cannot be done, ms: the request's time }), notify, clearNotice, folderByType, linkedAcct(row) (the linked account a message is in, or null), acctFolder(type, acct) (a linked account's folder of a type), settings, saveSetting, onClose, onDiscarded(ids), scheduleSend, draftsChanged(n, id) (a draft put in the Drafts folder id, 1, or taken out, -1, for its count) }
+// Composer problems share one notice, cleared once the message saves, sends or closes. A copy of a
+// draft that stays in the account the message left has a notice of its own, which stays.
 const warn = (text, err) => hooks.notify(text, { key: "compose", err, what: "compose" });
 let saveError = null;      // the error of the last failed draft save, for the notice's report
 
@@ -121,7 +122,8 @@ let autosaveTimer = null;
 let dirty = false;
 let saving = null;         // the draft save in flight
 // A file already stored with a saved draft: { messageId, partId }. Later draft saves refer to that
-// part instead of uploading the file again; a send always uploads.
+// part instead of uploading the file again; a send, and a save into another account's Drafts,
+// upload every file.
 const stored = new WeakMap();
 
 export function init(h) {
@@ -234,11 +236,13 @@ export function holds(id) { return !!draft && (id === draft.savedId || id === dr
 // Saves what was typed in the draft the composer holds, for a delete to take it as it was last
 // written, and answers the id of its latest save. The addresses saved are the chips, as the
 // autosave saves them, so one half typed does not stop the delete. Throws when it cannot be saved.
+// A draft whose From address is now of another account is not saved: that save would move it to
+// the other account's Drafts, and the delete takes the copy where its row is.
 export async function saveLatest() {
   const mine = draft;
   if (!mine) return null;
   await saved();
-  if (draft === mine && dirty && hasContent()) {
+  if (draft === mine && dirty && hasContent() && !elsewhere(mine)) {
     const why = await saveNow(true, { tick: true });
     if (why) throw new Error(`What was typed in the draft could not be saved first (${why}).`);
   }
@@ -267,8 +271,9 @@ function setFrom(email) {
 // ---------- draft formats ----------
 // A draft opens in the format it was saved in, never in whatever the default is now (converting
 // HTML to text would lose its formatting on the next save). This app records the format of each
-// draft it saves under the draft's csid, which survives every save; for a draft saved elsewhere the
-// message's own type and body tell. The record goes when the draft is sent or discarded.
+// draft it saves under the draft's csid, which every save into the same Drafts folder keeps (a save
+// into another account's Drafts takes a new one, and the record goes with it); for a draft saved
+// elsewhere the message's own type and body tell. The record goes when the draft is sent or discarded.
 const FORMATS_KEPT = 200;
 async function formatRecords() { try { return (await chrome.storage.local.get("draftFormats")).draftFormats || {}; } catch { return {}; } }
 async function recordFormat(csid, html) {
@@ -351,7 +356,16 @@ async function openNow(opts) {
   }
   draft.mode = opts.mode;
   $("c-title").textContent = { new: "New message", reply: "Reply", replyAll: "Reply all", forward: "Forward", draft: "Draft" }[opts.mode] + (several ? ` (${several.length})` : "");
-  const fromAcct = accounts.find(a => (h.from?.[0]?.email || "").toLowerCase() === a.email.toLowerCase() && opts.mode === "draft") || primary;
+  // The account the mail it answers is in, or the draft opened (draft.acct: a linked account, or
+  // null for the primary one; of several messages, the account they share).
+  // A draft goes from the address it was saved with. A reply or a forward of a linked account's
+  // mail goes from that account, when it has an address to send from, so that its mail is answered
+  // from the address it came to. Everything else goes from the primary account.
+  const homes = new Set((several || (m ? [m] : [])).map(x => hooks.linkedAcct?.(x) ?? null));
+  draft.acct = homes.size === 1 ? [...homes][0] : null;
+  if (draft.savedId) draft.savedIn = folderOf("DRAFT", draft.acct)?.id;
+  const home = opts.mode !== "draft" && draft.acct ? accounts.find(a => a.id != null && String(a.id) === draft.acct) : null;
+  const fromAcct = accounts.find(a => (h.from?.[0]?.email || "").toLowerCase() === a.email.toLowerCase() && opts.mode === "draft") || home || primary;
   setFrom(fromAcct.email);
   fields.to.set(to); fields.cc.set(cc); fields.bcc.set(bcc);
   // Cc and Bcc show and hide together, as their toggle does
@@ -1261,17 +1275,31 @@ function startAutosave() {
   autosaveTimer = setInterval(() => { if (dirty && hasContent()) saveNow(true, { tick: true }); }, 30000);
 }
 
+// The mail service keeps a message, its From address and the message it answers in one account.
+// So a message is saved in the Drafts of the account its From address belongs to and sent into
+// that account's Sent, and it names what it answers (inReplyTo) only while it goes from the
+// account that mail is in; from another account it goes as a message of its own.
+// The account of the From address chosen. The linked account an address sends through (a: its
+// entry of accounts): the account of its id when that has a Drafts folder of its own, else null,
+// the primary account, which every address without folders of its own goes through. An account's
+// Drafts or Sent folder (type: DRAFT, SENT), the primary account's where the account has none.
+// Whether a message's copy in Drafts is in another account than its From address is of now.
+const fromAccount = () => accounts.find(a => a.email === $("c-from").value) || accounts[0];
+const homeOf = a => (a?.id != null && hooks.acctFolder?.("DRAFT", String(a.id))) ? String(a.id) : null;
+const folderOf = (type, acct) => (acct && hooks.acctFolder?.(type, acct)) || hooks.folderByType(type);
+const elsewhere = m => !!m.savedId && !!m.savedIn && (m.savedIn !== folderOf("DRAFT", homeOf(fromAccount()))?.id);
+
 // The message as it will be saved or sent. With upload (a send), every file is uploaded; otherwise files already stored with the draft go as references to their parts.
 // With chipsOnly (the autosave), the recipients are the chips, and an address being typed is left as it is.
 function collect(upload = false, { chipsOnly = false } = {}) {
   const who = f => chipsOnly ? f.list.slice() : strictGet(f);
-  const acct = accounts.find(a => a.email === $("c-from").value) || accounts[0];
+  const acct = fromAccount(), home = homeOf(acct);
   const from = { name: acct?.sendingName || "", email: acct?.email || $("c-from").value };
   const d = {
     csid: draft.csid, from, replyTo: acct?.replyToAddress ? { email: acct.replyToAddress } : from,
     to: who(fields.to), cc: who(fields.cc), bcc: who(fields.bcc),
-    subject: $("c-subject").value.trim(), inReplyTo: draft.inReplyTo, files: draft.files, refs: draft.refs,
-    ownRefs: false, draftFolderId: hooks.folderByType("DRAFT")?.id,
+    subject: $("c-subject").value.trim(), inReplyTo: home === (draft.acct ?? null) ? draft.inReplyTo : null, files: draft.files, refs: draft.refs,
+    ownRefs: false, draftFolderId: folderOf("DRAFT", home)?.id,
   };
   if (!upload && draft.files.some(f => stored.has(f))) {
     d.files = draft.files.filter(f => !stored.has(f));
@@ -1307,26 +1335,46 @@ async function saveNow(silent = false, { tick = false } = {}) {
   try { d = collect(false, { chipsOnly: tick }); } catch (e) { if (!silent) warn(e.message); return e.message; }
   if (!d.draftFolderId) { warn("There is no Drafts folder to save the message in."); return "no Drafts folder"; }
   dirty = tick && typingAddress();   // edits made while the save is in flight mark the message again
-  const first = !mine.savedId;        // the first save puts a new draft in Drafts; later ones replace it
+  const first = !mine.savedId;        // the first save puts a new draft in Drafts; later ones replace it, or move it (left)
+  // The mail service keeps a draft in the account of its first save and refuses a later save of it
+  // into another account's Drafts. So a message whose From address is now of another account is
+  // saved there as a new draft, with every file uploaded, and the copy it leaves is deleted (left).
+  // The new draft has one csid through every try (moving), so that a save whose answer was lost
+  // is replaced by the next and not doubled.
+  const left = !first && mine.savedIn && (mine.savedIn !== d.draftFolderId) ? { id: mine.savedId, folder: mine.savedIn, csid: mine.csid } : null;
+  if (left) {
+    if (mine.moving?.to !== d.draftFolderId) mine.moving = { to: d.draftFolderId, csid: String(Date.now()) };
+    forgetStored(mine);
+    d = { ...d, ...uploadAll(mine), csid: mine.moving.csid };
+  }
+  mine.savingIn = d.draftFolderId;    // where the save in flight puts the message, for a send that starts meanwhile; null when none is
   // References to parts of the previous save that the provider refuses or drops: saved again, uploading
   const p = api.saveDraft(d).catch(e => { if (!d.ownRefs) throw e; return { partial: true }; })
-    .then(r => r.partial && d.ownRefs ? (forgetStored(mine), api.saveDraft({ ...d, ...uploadAll(mine) })) : r);
+    .then(r => r.partial && d.ownRefs ? (forgetStored(mine), api.saveDraft({ ...d, ...uploadAll(mine) })) : r)
+    .then(async r => left ? { ...r, kept: await api.deleteForever([left.id]).then(() => null, e => api.isGone?.(e) ? null : e) } : r);
   saving = p;
   try {
     const r = await p;
     mine.savedId = r.message?.id || mine.savedId;
     // the provider may give the draft its own lasting id on the first save (Gmail's draft id)
-    mine.csid = r.message?.csid || mine.csid;
+    mine.csid = r.message?.csid || d.csid;
     remember(mine, r.message);
-    recordFormat(mine.csid, d.html != null);
-    if (first && mine.savedId) hooks.draftsChanged(1);
+    const recorded = recordFormat(mine.csid, d.html != null);
+    mine.savedIn = d.draftFolderId; mine.moving = null;
+    if ((first || left) && mine.savedId) hooks.draftsChanged(1, d.draftFolderId);
+    if (left && !r.kept) {
+      recorded.then(() => forgetFormat(left.csid));
+      hooks.draftsChanged(-1, left.folder);
+      hooks.onDiscarded([...new Set([left.id, mine.openedFrom].filter(Boolean))]);
+    }
     if (draft === mine) { hooks.clearNotice("compose"); hooks.status("draft saved", { ms: r.ms }); }
+    if (r.kept) hooks.notify(`A copy of "${d.subject || "(no subject)"}" stays in the Drafts of the mailbox it left, where it could not be deleted: ${r.kept.message}`, { key: "compose-left", err: r.kept, what: "compose" });
     return "";
   } catch (e) {
     if (draft !== mine) return "";
     dirty = true;
     saveError = e; warn(`The draft could not be saved: ${e.message}`, e); return `draft save failed: ${e.message}`;
-  } finally { if (saving === p) saving = null; }
+  } finally { if (saving === p) saving = null; mine.savingIn = null; }
 }
 function forgetStored(mine) { for (const f of mine.files) stored.delete(f); }
 // Every file uploaded again, with only the references to other messages' parts.
@@ -1340,24 +1388,34 @@ function remember(mine, message) {
 // Settles once no save is in flight.
 const saved = async () => { while (saving) await saving.catch(() => {}); };
 
-async function send() {
+async function send(asked = false) {
   if (!draft) return;
   let d;
   try { d = collect(true); } catch (e) { warn(`Not sent: ${e.message}`); return; }
   if (!d.to.length && !d.cc.length && !d.bcc.length) { warn("Not sent: the message has no recipients."); fields.to.focus(); return; }
   if (carried() > api.LIMITS.messageBytes) { warn(`Not sent: the message carries more than ${MB()} MB of attachments and pictures. Remove some first.`); return; }
-  if (!d.subject && !confirm("Send without a subject?")) return;
-  const sentId = hooks.folderByType("SENT")?.id;
+  if (!d.subject && !asked && !confirm("Send without a subject?")) return;
+  const sentId = folderOf("SENT", homeOf(fromAccount()))?.id;
   if (!sentId || !d.draftFolderId) { warn("Not sent: the Sent or Drafts folder was not found."); return; }
+  // A message is sent from the account its copy in Drafts is in. One saved, or being saved, in
+  // another account than its From address is of now is first saved where it goes from, and the
+  // send then starts again with what the composer holds.
+  const at = draft.savingIn || (draft.savedId && draft.savedIn);
+  if (at && (at !== d.draftFolderId)) {
+    const held = draft;
+    if (!(await saveNow()) && (draft === held)) return send(true);
+    return;
+  }
   const mine = draft;
   const snapshot = { ...draft, d, editorHtml: draft.html ? $("c-editor").innerHTML : null, ownText: draft.html ? null : $("c-text").value };
   // A save still in flight may give the message its lasting csid and saved id (Gmail's first save
-  // creates the draft); the send and a composer reopened after a cancel take them once it settles.
-  const settle = async () => { await saved(); d.csid = snapshot.csid = mine.csid; snapshot.savedId = mine.savedId; };
+  // creates the draft), and tells where its copy is; the send and a composer reopened after a
+  // cancel take them once it settles.
+  const settle = async () => { await saved(); d.csid = snapshot.csid = mine.csid; snapshot.savedId = mine.savedId; snapshot.savedIn = mine.savedIn; };
   shut();
   hooks.scheduleSend({
     label: `send "${d.subject || "(no subject)"}" to ${[...d.to, ...d.cc, ...d.bcc].map(a => a.email).join(", ")}`,
-    run: async () => { await settle(); const r = await api.send(d, sentId).catch(e => { if (e.savedId) mine.savedId = snapshot.savedId = e.savedId; throw e; }); forgetFormat(d.csid); contacts.noteSent([...d.to, ...d.cc, ...d.bcc]).catch(() => {}); return r; },
+    run: async () => { await settle(); const r = await api.send(d, sentId).catch(e => { if (e.savedId) { mine.savedId = snapshot.savedId = e.savedId; mine.savedIn = snapshot.savedIn = d.draftFolderId; } throw e; }); forgetFormat(d.csid); contacts.noteSent([...d.to, ...d.cc, ...d.bcc]).catch(() => {}); return r; },
     restore: async () => { await settle(); return oneAtATime(() => reopenFrom(snapshot)); },
   });
 }
@@ -1373,7 +1431,7 @@ async function reopenFrom(snap) {
     return;
   }
   await loadAccounts();
-  draft = { csid: snap.csid, mode: snap.mode, inReplyTo: snap.inReplyTo, files: snap.files, refs: snap.refs, savedId: snap.savedId, html: snap.html, images: snap.images };
+  draft = { csid: snap.csid, mode: snap.mode, inReplyTo: snap.inReplyTo, files: snap.files, refs: snap.refs, savedId: snap.savedId, html: snap.html, images: snap.images, acct: snap.acct, savedIn: snap.savedIn };
   $("c-title").textContent = "Message not sent";
   setFrom(snap.d.from.email);
   fields.to.set(snap.d.to); fields.cc.set(snap.d.cc); fields.bcc.set(snap.d.bcc);
@@ -1402,7 +1460,7 @@ async function discard() {
   try {
     await api.deleteForever([id]);
     forgetFormat(mine.csid);
-    hooks.draftsChanged(-1);
+    hooks.draftsChanged(-1, mine.savedIn);
     hooks.status("draft discarded");
     hooks.onDiscarded([...new Set([id, mine.openedFrom].filter(Boolean))]);
   } catch (e) { warn(`The saved draft could not be deleted: ${e.message}`, e); }
