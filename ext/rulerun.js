@@ -40,7 +40,9 @@ const REPLIED_FOR = 365 * 86400e3;
 const KEY = { rules: "rules", state: "ruleState", activity: "ruleActivity", notes: "ruleNotes", filed: "ruleFiled" };
 const NOTES_MAX = 100;           // messages Notify me lists at most, the newest
 
-// hooks: { account(), signedIn(), folders(), me() (the user's addresses, lowercased, a Set),
+// hooks: { account(), signedIn(), folders() (the primary account's; linked: the ids of the linked
+//   accounts' folders), linked(row) (whether a message is in one of those), me() (the user's
+//   addresses, lowercased, a Set),
 //   setFlagRows, moveRows, labelRows (actions.js's changes to rows), inTurn(fn, { arrival }) (a
 //   change in its turn among the user's; arrival: a run's filing of new mail), undoable(entry),
 //   status(msg), statusQuietly(msg), notify(text, opts), about(row) (the history's words for one
@@ -537,6 +539,8 @@ export async function test(raw, { refs, limit = 300 } = {}) {
 // caller pushes the entry.
 export async function runNow({ ids = null, refs = null, rows = null, trigger = "manual", sending = true, confirm = null } = {}) {
   await load();
+  // a linked account's mail is not the rules' to act on, whoever asks
+  if (rows) { rows = rows.filter(m => !hooks.linked?.(m)); if (!rows.length) return { problem: "The rules leave the mail of a mailbox you added to this one alone." }; }
   // the rules named must all be able to run; of every rule, those that can
   const checked = (ids ? ids.map(id => store.list.find(r => r.id === id)).filter(Boolean) : store.list.filter(r => r.on)).map(check);
   const bad = ids && checked.find(x => x.problems.length);

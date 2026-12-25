@@ -392,10 +392,16 @@ export function printText(tree) {
 
 // ---------- checking a rule ----------
 // The folder a reference names: within the account by its id, then its type, then its path; from
-// another account (a file made there) by type and path only, as ids do not carry across.
+// another account (a file made there) by type and path only, as ids do not carry across. An id of a
+// linked account's folder names none.
 export function resolve(ref, folders, { sameAccount = true } = {}) {
   if (!ref || !folders) return null;
-  if (sameAccount && ref.id != null) { const f = folders.find(x => x.id === String(ref.id)); if (f) return f; }
+  if (sameAccount && ref.id != null) {
+    const f = folders.find(x => x.id === String(ref.id)); if (f) return f;
+    // a folder of a linked account, whose folders the rules are not given (folders.linked: their
+    // ids): it is not taken for the primary account's folder of the same kind or name
+    if (folders.linked?.has(String(ref.id))) return null;
+  }
   if (ref.type) { const f = folders.find(x => x.types?.includes(ref.type)); if (f) return f; }
   if (ref.path) { const p = ref.path.toLowerCase(); const f = folders.find(x => x.name.toLowerCase() === p); if (f) return f; }
   return null;
@@ -410,7 +416,11 @@ function folderRef(x, opts, say) {
   if (!opts.folders) return ref;
   const f = resolve(ref, opts.folders, opts);
   // an id from another account would name another folder here, so it is not kept
-  if (!f) { say(`The folder "${ref.path || TYPE_WORD[ref.type] || ref.id}" is gone: choose another`); return opts.sameAccount ? ref : { ...ref, id: null }; }
+  if (!f) {
+    const name = ref.path || TYPE_WORD[ref.type] || ref.id;
+    say(opts.sameAccount && opts.folders.linked?.has(ref.id) ? `The folder "${name}" is in a mailbox you added to this one, whose mail the rules leave alone: choose another` : `The folder "${name}" is gone: choose another`);
+    return opts.sameAccount ? ref : { ...ref, id: null };
+  }
   return { id: f.id, path: f.name, type: typeOf(f) };
 }
 const refKey = r => r.id ?? (r.type || r.path.toLowerCase());

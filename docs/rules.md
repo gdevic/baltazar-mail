@@ -22,6 +22,8 @@ Rule
 
 Run now in a rule runs that rule, and Run rules runs those that are on. Both say first what they would do, and ask before they change anything.
 
+In the Yahoo™ edition, rules act on the mail of your Yahoo account only. The folders of a mailbox you added to it, such as a Gmail™ address, cannot be chosen in a rule, and the rules do not run on its mail. A rule that names such a folder is switched off and says why: choose a folder of your Yahoo account for it, then switch it on.
+
 A rule with Sent among its folders cannot forward or reply. A rule set to As new mail arrives that asks for mail older than new mail can be (older than 14 days, or from before then) finds nothing on new mail; the editor says so under If, and that it should be Only when you run it.
 
 ## If and Except if

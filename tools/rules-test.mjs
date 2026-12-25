@@ -188,6 +188,17 @@ check("names of the language's own are not fields or actions", problemsOf({ if: 
 check("a label is the user's own", problemsOf({ then: [{ do: "label", to: "trash" }] }, { labels: true }), ["A label is one of your own: Inbox, Spam, Trash and the like are not labels"]);
 check("an id from another account that names no folder here is not kept", norm({ then: [{ do: "move", to: { id: "31", path: "Receipts" } }] }, { sameAccount: false }).rule.then[0].to, { id: null, path: "Receipts", type: null });
 {
+  // the rules are given the primary account's folders, with the ids of the linked accounts' folders beside them
+  const mine = Object.assign([...FOLDERS], { linked: new Set(["70", "76"]) });
+  check("a reference to a linked account's folder names no folder, whatever its kind or name", [R.resolve({ id: "70", path: "Inbox", type: "INBOX" }, mine), R.resolve({ id: "76", path: "GitHub", type: null }, mine), R.resolve({ id: null, path: "Inbox", type: "INBOX" }, mine).id], [null, null, "1"]);
+  const n = norm({ on: true, if: "x", when: { arrive: [{ id: "70", path: "Inbox", type: "INBOX" }] }, then: [{ do: "delete" }] }, { folders: mine });
+  check("a rule on a linked account's folder is off, keeps the folder and says why", [n.rule.on, n.rule.when.arrive, n.problems.map(p => p.text)],
+    [false, [{ id: "70", path: "Inbox", type: "INBOX" }], ['The folder "Inbox" is in a mailbox you added to this one, whose mail the rules leave alone: choose another']]);
+  check("a move to a linked account's folder is not taken for one to the folder of the same name", problemsOf({ then: [{ do: "move", to: { id: "76", path: "GitHub" } }] }, { folders: mine }),
+    ['The folder "GitHub" is in a mailbox you added to this one, whose mail the rules leave alone: choose another']);
+  check("a file made elsewhere names folders by kind and name, also where its id is a linked folder's here", norm({ then: [{ do: "move", to: { id: "70", path: "GitHub" } }] }, { sameAccount: false, folders: mine }).rule.then[0].to, { id: "31", path: "GitHub", type: null });
+}
+{
   const w = (when, more = {}) => norm({ when, then: [{ do: "archive" }], ...more }).rule;
   check("a rule's folders and whether it watches them", [w({ arrive: ["Inbox"] }).when, w({ arrive: ["Inbox"], manual: true }).when, w({ arrive: [] }).when, w({ arrive: ["Inbox"], manual: "yes" }).when],
     [{ arrive: [{ id: "1", path: "Inbox", type: "INBOX" }] }, { arrive: [{ id: "1", path: "Inbox", type: "INBOX" }], manual: true }, { arrive: [], manual: true }, { arrive: [{ id: "1", path: "Inbox", type: "INBOX" }] }]);
