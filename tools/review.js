@@ -3,7 +3,7 @@
 // run a share of them at once (--shard=k/n: every nth scenario from the kth; tools/check.js).
 // node tools/review.js [filter] [--shard=k/n]
 const fs = require("fs"), path = require("path");
-const { launch, msg } = require("./harness");
+const { launch, msg, accounts } = require("./harness");
 
 const scenarios = [];
 const scenario = (name, fn, opts = {}) => scenarios.push({ name, fn, opts });
@@ -1826,7 +1826,7 @@ scenario("folders of a linked account stay apart, and an orphan can move to the 
     { id: "71", acctId: "1", name: "Inbox/Receipts", types: ["USER"], unread: 0, total: 1, highestModSeq: 1 },
     { id: "72", acctId: "1", name: "Ghost/Child", types: ["USER"], unread: 0, total: 1, highestModSeq: 1 });
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await page.waitForTimeout(1200);
-  await page.locator(".folders-head").click({ button: "right" }); await pickMenu(page, "Expand all"); await page.waitForTimeout(300);
+  await page.locator(".folders-head:not(.section)").click({ button: "right" }); await pickMenu(page, "Expand all"); await page.waitForTimeout(300);
   const receipts = await folderRow(page, "Receipts").count();
   await menuOf(page, folderRow(page, "Ghost/Child")); await pickMenu(page, "Move...");
   const targets = await page.locator("#move-list div").allTextContents(); await page.keyboard.press("Escape");
@@ -4283,6 +4283,340 @@ scenario("a rule whose folder is gone does not run, and says why; deleting a fol
   r.rows = await ruleRows(page);
   expect(/The rule "To Empty" uses it, and stops until you choose another folder\./.test(r.asked || ""), "the delete names the rule: " + JSON.stringify(r.asked));
   expect(r.rows[0][1] && /The folder "Empty" is gone: choose another/.test(r.rows[0][2]), "the rule says its folder is gone: " + JSON.stringify(r.rows));
+}, { settings: { pollSec: 600 } });
+
+// ---------- a linked account ----------
+// Another mailbox the user added to this one at Yahoo. Its folders come in the same list, each
+// naming its account as every folder of Yahoo's does, here ahead of the account's own; Yahoo
+// refuses a move from one account to another.
+const LINKED = [
+  { id: "70", acctId: "2", name: "Inbox", types: ["INBOX"], unread: 2, total: 8, highestModSeq: 1 },
+  { id: "71", acctId: "2", name: "Draft", types: ["DRAFT"], unread: 0, total: 0, highestModSeq: 1 },
+  { id: "72", acctId: "2", name: "Sent", types: ["SENT"], unread: 0, total: 3, highestModSeq: 1 },
+  { id: "73", acctId: "2", name: "Trash", types: ["TRASH"], unread: 0, total: 1, highestModSeq: 1 },
+  { id: "74", acctId: "2", name: "Archive", types: ["ARCHIVE"], unread: 0, total: 0, highestModSeq: 1 },
+  { id: "75", acctId: "2", name: "Bulk", types: ["BULK"], unread: 0, total: 0, highestModSeq: 1 },
+  { id: "76", acctId: "2", name: "Receipts", types: ["USER"], unread: 0, total: 4, highestModSeq: 1 },
+];
+// a second one, with an Inbox and a Trash only, for what must hold of each linked account by itself
+const LINKED_TOO = [
+  { id: "80", acctId: "3", name: "Inbox", types: ["INBOX"], unread: 7, total: 8, highestModSeq: 1 },
+  { id: "83", acctId: "3", name: "Trash", types: ["TRASH"], unread: 0, total: 1, highestModSeq: 1 },
+];
+async function linkAccount(h, { two = false } = {}) {
+  for (const f of h.folders) f.acctId = "1";
+  h.folders.unshift(...structuredClone(two ? [...LINKED, ...LINKED_TOO] : LINKED));
+  const more = [{ id: "2", email: "other@gmail.com", type: "IMAPIN", isSending: true, description: "" }, ...(two ? [{ id: "3", email: "third@example.com", type: "IMAPIN", isSending: true, description: "Club" }] : [])];
+  const before = h.mock.handler;
+  // Yahoo takes a message only with its From address, its Drafts folder and the message it answers
+  // in one account, keeps a draft (a csid) in the account of its first save, and names what is not
+  // so (verified live)
+  const acctOfFolder = id => h.folders.find(f => f.id === String(id))?.acctId, kept = new Map();
+  const refused = q => {
+    const m = q.top?.id === "SaveMessage" ? q.top.payloadParts?.[0]?.payload?.message : null;
+    if (!m) return null;
+    const folder = acctOfFolder(m.folder?.id), from = more.find(a => a.email === m.headers?.from?.[0]?.email)?.id || "1";
+    const answered = /^MSG(\d+)_/.exec(m.inReplyTo?.messageReference?.id || "")?.[1];
+    const bad = [...(from !== folder ? ["message.headers.from.email"] : []), ...(answered && (acctOfFolder(answered) !== folder) ? ["message.inReplyTo.messageReference.id"] : [])];
+    if (!bad.length && (kept.get(m.csid) ?? folder) === folder) { kept.set(m.csid, folder); return null; }
+    return { responses: [{ id: "SaveMessage", httpCode: 400, response: { error: { code: "EC-4001", validationErrors: [...bad, "message.folder.id"] } } }] };
+  };
+  h.mock.handler = q => q.uri.endsWith("/accounts") ? { responses: [{ id: q.top.id, httpCode: 200, response: { result: { accounts: [...accounts, ...more] } } }] } : refused(q) || before?.(q);
+  await reloaded(h.page);
+}
+// the page loaded again, with its list and the linked account's name, which comes with the accounts
+async function reloaded(page) {
+  await page.reload();
+  await page.waitForSelector("#rows .row", { timeout: 15000 });
+  await page.waitForFunction(() => /@|^Club$/.test(document.querySelector(".folders-head.section .nm")?.textContent || ""), null, { timeout: 8000 }).catch(() => {});
+}
+const sectionsStored = page => page.evaluate(() => chrome.storage.local.get("settings").then(s => JSON.stringify(s.settings?.sections || {})));
+const storedSections = (page, want) => until(page, `chrome.storage.local.get("settings").then(s => JSON.stringify(s.settings?.sections || {}) === ${JSON.stringify(want)})`, 5000);
+// The folder pane from the top: each folder's name, and each heading in brackets, a section's with
+// its state, its count, whether it is in bold and whether it has the dot of new mail.
+const paneRows = page => page.locator("#folder-list").evaluate(l => [...l.querySelectorAll(".folder, .folders-head")].map(e => !e.matches(".folders-head") ? e.querySelector(".nm")?.textContent
+  : e.matches(".section") ? `[${e.querySelector(".nm").textContent}|${e.querySelector(".tw").dataset.tw}|${e.querySelector(".ct").textContent}|${e.classList.contains("unread") ? "bold" : "plain"}${e.classList.contains("fresh") ? "|new" : ""}]` : `[${e.querySelector(".nm").textContent}]`));
+const section = rows => rows.slice(rows.findIndex(x => /^\[.*\|/.test(x)), rows.includes("[Folders]") ? rows.indexOf("[Folders]") : rows.length).join(" ");
+const movesOf = calls => calls.filter(c => c.name === "messages.move").flatMap(c => c.envelope.requests.map(q => `${decodeURIComponent(q.uri).match(/id:\(([^)]+)\)/)?.[1]}>${q.payload.message.folder.id}`));
+
+scenario("a linked account's folders are a section of their own, after the account's main folders and before its Folders heading; its heading names the account, takes a name of the user's, and closed says what its Inbox has unread", async (h, expect) => {
+  const { page } = h, r = {};
+  await linkAccount(h);
+  const head = page.locator(".folders-head.section");
+  const unread = (id, n) => { h.folders.find(f => f.id === id).unread = n; };
+  const headIs = want => pollUntil(page, `(h => h.querySelector(".ct").textContent + "|" + h.classList.contains("fresh"))(document.querySelector(".folders-head.section")) === ${JSON.stringify(want)}`);
+  r.open = await paneRows(page);
+  r.inboxMenu = await menuOf(page, folderRow(page, "Inbox").nth(1)); await page.keyboard.press("Escape");
+  r.ownMenu = await menuOf(page, folderRow(page, "Inbox").first()); await page.keyboard.press("Escape");
+  // closed, the heading counts its Inbox's unread mail, also after a reload and as the count changes
+  await head.click(); await storedSections(page, '{"2":{"closed":true}}');
+  r.closed = await paneRows(page);
+  r.stored = await sectionsStored(page);
+  await reloaded(page);
+  r.reloaded = section(await paneRows(page));
+  // new mail in the account's own folder is not the section's; new mail in a folder of the section
+  // gives the heading its dot, and the count stays the Inbox's
+  unread("31", 5);
+  await pollUntil(page, () => [...document.querySelectorAll("#folder-list .folder")].some(e => e.querySelector(".nm")?.textContent === "Projects" && e.querySelector(".ct")?.textContent === "5"));
+  r.ownNew = section(await paneRows(page));
+  unread("76", 3); await headIs("2|true");
+  r.insideNew = section(await paneRows(page));
+  unread("70", 5); await headIs("5|true");
+  r.counted = section(await paneRows(page));
+  unread("70", 0); unread("76", 0); await headIs("|false");
+  r.read = section(await paneRows(page));
+  await head.click(); await storedSections(page, '{"2":{"closed":false}}');
+  r.again = section(await paneRows(page));
+  // a name of the user's is shown as text and kept when the section is closed, and an empty one
+  // brings the account's address back
+  r.headMenu = await menuOf(page, head); await pickMenu(page, "Rename section...");
+  await answer(page, "<b>Work</b> mail");
+  r.named = [section(await paneRows(page)), await head.locator(".nm b").count()];
+  await head.click(); await storedSections(page, '{"2":{"closed":true,"name":"<b>Work</b> mail"}}');
+  r.namedClosed = await sectionsStored(page);
+  await head.click(); await storedSections(page, '{"2":{"closed":false,"name":"<b>Work</b> mail"}}');
+  await menuOf(page, head); await pickMenu(page, "Rename section...");
+  await answer(page, "");
+  r.unnamed = section(await paneRows(page));
+  // the filter lists the account's own folders first, then a section that has a folder it finds,
+  // open under its heading, which a click leaves as it is
+  await page.fill("#folder-filter", "rec"); await page.waitForTimeout(300);
+  r.found = await paneRows(page);
+  await page.fill("#folder-filter", "trash"); await page.waitForTimeout(300);
+  r.both = await paneRows(page);
+  const was = await sectionsStored(page);
+  await head.click(); await page.waitForTimeout(500);
+  r.clicked = [await sectionsStored(page) === was, (await paneRows(page)).join(" ")];
+  await page.fill("#folder-filter", "proj"); await page.waitForTimeout(300);
+  r.other = await paneRows(page);
+  await page.fill("#folder-filter", ""); await page.waitForTimeout(300);
+  r.cleared = section(await paneRows(page));
+  const at = r.open.findIndex(x => x.startsWith("[other")), own = r.open.indexOf("[Folders]");
+  expect(r.open[0] === "Inbox" && r.open.slice(0, at).includes("Trash") && section(r.open) === "[other@gmail.com|open||plain] Inbox Draft Sent Archive Spam Trash Receipts" && r.open.slice(own).includes("Projects") && !r.open.slice(own).includes("Receipts"),
+    "the linked account's folders are under its heading, between the main folders and the Folders heading: " + JSON.stringify(r.open));
+  expect(r.inboxMenu.join("|") === "Show attachments|---|Mark all read" && r.ownMenu.includes("Run rules..."), "a linked folder's menu has no Run rules: " + JSON.stringify([r.inboxMenu, r.ownMenu]));
+  expect(section(r.closed) === "[other@gmail.com|closed|2|bold]" && r.stored === '{"2":{"closed":true}}' && r.reloaded === "[other@gmail.com|closed|2|bold]",
+    "a closed section shows its heading alone, with its Inbox's unread count in bold, and stays closed: " + JSON.stringify([r.closed, r.stored, r.reloaded]));
+  expect(r.ownNew === "[other@gmail.com|closed|2|bold]" && r.insideNew === "[other@gmail.com|closed|2|bold|new]", "new mail of the account's own folders leaves the heading alone; new mail in a folder of the section gives it the dot, and its count stays the Inbox's: " + JSON.stringify([r.ownNew, r.insideNew]));
+  expect(r.counted === "[other@gmail.com|closed|5|bold|new]" && r.read === "[other@gmail.com|closed||plain]", "the heading's count follows the Inbox's, and the count and the dot go with the section's last unread message: " + JSON.stringify([r.counted, r.read]));
+  expect(r.again === "[other@gmail.com|open||plain] Inbox Draft Sent Archive Spam Trash Receipts", "an open section leaves the count to its Inbox: " + JSON.stringify(r.again));
+  expect(r.headMenu.join("|") === "Rename section..." && r.named[0].startsWith("[<b>Work</b> mail|open|") && r.named[1] === 0 && r.namedClosed === '{"2":{"closed":true,"name":"<b>Work</b> mail"}}' && r.unnamed.startsWith("[other@gmail.com|open|"),
+    "the heading takes a name, shows it as text and keeps it when closed, and an empty name brings the address back: " + JSON.stringify([r.headMenu, r.named, r.namedClosed, r.unnamed]));
+  expect(r.found.join(" ") === "[other@gmail.com|open||plain] Receipts" && r.both.join(" ") === "Trash [other@gmail.com|open||plain] Trash" && r.other.length > 0 && !r.other.some(x => x.startsWith("[other")),
+    "the filter lists the account's own folders, then the heading over the section's folders it finds: " + JSON.stringify([r.found, r.both, r.other]));
+  expect(r.clicked[0] && r.clicked[1] === "Trash [other@gmail.com|open||plain] Trash" && r.cleared === "[other@gmail.com|open||plain] Inbox Draft Sent Archive Spam Trash Receipts", "a click on the heading while the filter is on changes nothing, also once the filter is cleared: " + JSON.stringify([r.clicked, r.cleared]));
+}, { settings: { pollSec: 600 } });
+
+scenario("a linked account's mail is deleted, archived, marked as spam, moved and undeleted within its own folders, and undone there; a folder of another account does not take it, and the rules leave it alone", async (h, expect) => {
+  const { page, calls } = h, r = {};
+  await linkAccount(h);
+  const moves = () => movesOf(calls);
+  const first = page.locator("#rows .row").first();
+  const pause = () => page.waitForTimeout(700);
+  const linkedFolder = async name => { await folderRow(page, name).nth(1).click(); await pause(); await first.click(); await pause(); };
+  // the account's own mail goes to its own Trash, as with one account
+  await first.click(); await pause();
+  r.ownMenu = await menuOf(page, first); await page.keyboard.press("Escape");
+  const fromOf = async key => { await page.locator("#list").focus(); await page.keyboard.press(key); await page.waitForSelector("#compose:not(.hidden)"); const from = await page.locator("#c-from").inputValue(); await page.click("#c-discard"); await composerHidden(page); return from; };
+  r.from = [await fromOf("r")];
+  await page.locator("#list").focus(); await page.keyboard.press("#"); await pause();
+  r.own = moves();
+  // the linked account's mail goes to that account's folders, and an undo brings it back there
+  await linkedFolder("Inbox");
+  r.menu = await menuOf(page, first); await page.keyboard.press("Escape");
+  for (const key of ["r", "a", "f", "c"]) r.from.push(await fromOf(key));
+  // a reply to its mail is kept in its own Drafts and sent into its own Sent: Yahoo takes no draft
+  // in one account that answers a message of another
+  await page.locator("#list").focus(); await page.keyboard.press("r"); await page.waitForSelector("#compose:not(.hidden)");
+  await page.keyboard.type("Kept with its account."); await page.keyboard.press("Control+s"); await statusSays(page, /^draft saved/);
+  const kept = msgOf(saves(calls).pop())?.message;
+  await page.keyboard.press("Control+Enter");
+  await page.waitForFunction(() => document.getElementById("st-msg").textContent.startsWith("sent"), null, { timeout: 8000 }).catch(() => {});
+  const sent = calls.filter(c => c.name === "messages.saveAndSend").pop();
+  r.replied = [kept?.folder?.id, kept?.headers?.from?.[0]?.email, msgOf(sent)?.message?.folder?.id, sent?.envelope?.requests?.[0]?.requests?.find(q => q.id === "SendMessage")?.payload?.destinationFolder?.id];
+  // A message is kept in the account of its From address, and names what it answers only from the
+  // account that mail is in: the same reply from the account's own address is saved in the
+  // account's own Drafts as a message of its own, back from the linked address it answers again,
+  // and each Drafts folder counts it while it is there. A draft stays in the account of its first
+  // save, so each change of account saves a new draft and deletes the copy left, also before a send
+  const draftCounts = () => Promise.all([0, 1].map(i => folderRow(page, "Draft").nth(i).locator(".ct").textContent()));
+  const deleted = () => calls.filter(c => c.name === "messages.delete").length;
+  let csid = "";
+  // one save: its Drafts folder, From address and what it answers, whether it is the draft of the
+  // save before or a new one, how many messages were deleted with it, and each Drafts folder's count
+  const savedAs = async () => {
+    const n = saves(calls).length, d0 = deleted(), last = csid;
+    await page.locator("#c-editor").focus(); await page.keyboard.press("Control+s");
+    for (let i = 0; i < 50 && saves(calls).length === n; i++) await sleep(100);
+    await pause();
+    const m = msgOf(saves(calls).pop())?.message;
+    csid = m?.csid;
+    return [m?.folder?.id, m?.headers?.from?.[0]?.email, m?.inReplyTo?.messageReference?.id || "none", (await page.locator("#st-msg").textContent()).replace(/^draft /, ""), csid === last ? "same" : "new", deleted() - d0, ...(await draftCounts())].join();
+  };
+  const none = (await draftCounts()).join();
+  await page.locator("#list").focus(); await page.keyboard.press("r"); await page.waitForSelector("#compose:not(.hidden)");
+  await page.keyboard.type("From either address.");
+  r.byFrom = [none, await savedAs()];
+  await page.selectOption("#c-from", "me@yahoo.com"); r.byFrom.push(await savedAs());
+  await page.selectOption("#c-from", "other@gmail.com"); r.byFrom.push(await savedAs());
+  await page.selectOption("#c-from", "me@yahoo.com");
+  await page.locator("#c-editor").focus(); await page.keyboard.press("Control+Enter");
+  await page.waitForFunction(() => document.getElementById("st-msg").textContent.startsWith("sent"), null, { timeout: 8000 }).catch(() => {});
+  const own = calls.filter(c => c.name === "messages.saveAndSend").pop(), ownSend = own?.envelope?.requests?.[0]?.requests?.find(q => q.id === "SendMessage");
+  const moved = msgOf(saves(calls).pop())?.message;
+  r.sentOwn = [msgOf(own)?.message?.folder?.id, msgOf(own)?.message?.headers?.from?.[0]?.email, msgOf(own)?.message?.inReplyTo?.messageReference?.id || "none", ownSend?.payload?.destinationFolder?.id, (ownSend?.requests || []).length,
+    moved?.folder?.id, moved?.csid !== csid && moved?.csid === msgOf(own)?.message?.csid];
+  // a new message from the linked address is saved in the linked account's Drafts
+  await page.locator("#list").focus(); await page.keyboard.press("c"); await page.waitForSelector("#compose:not(.hidden)");
+  await page.selectOption("#c-from", "other@gmail.com");
+  await page.locator("#c-editor").focus(); await page.keyboard.type("A new one.");
+  r.newLinked = await savedAs();
+  page.once("dialog", d => d.accept());
+  await page.click("#c-discard"); await composerHidden(page); await pause();
+  r.newLinked += "|" + (await draftCounts()).join();
+  // Send pressed while the first save is still on its way, after the From address changed account:
+  // the message is saved where it goes from, as a new draft, before it is sent
+  await page.locator("#list").focus(); await page.keyboard.press("c"); await page.waitForSelector("#compose:not(.hidden)");
+  await page.fill("#c-to input", "someone@example.com"); await page.fill("#c-subject", "Changed on the way");
+  await page.locator("#c-editor").focus(); await page.keyboard.type("Sent from the other one.");
+  const quick = h.mock.handler, s1 = saves(calls).length, sends = () => calls.filter(c => c.name === "messages.saveAndSend");
+  const sent1 = sends().length;
+  let slow = true;
+  h.mock.handler = async q => { if (slow && q.name === "messages.saveV3") { slow = false; await sleep(1500); } return quick(q); };
+  await page.keyboard.press("Control+s");
+  await page.selectOption("#c-from", "other@gmail.com");
+  await page.locator("#c-editor").focus(); await page.keyboard.press("Control+Enter");
+  for (let i = 0; i < 80 && sends().length === sent1; i++) await sleep(100);
+  await page.waitForFunction(() => document.getElementById("st-msg").textContent.startsWith("sent"), null, { timeout: 8000 }).catch(() => {});
+  h.mock.handler = quick;
+  const raced = sends().pop(), racedSend = raced?.envelope?.requests?.[0]?.requests?.find(q => q.id === "SendMessage");
+  r.raced = [saves(calls).slice(s1).map(c => msgOf(c)?.message?.folder?.id).join("+"), sends().length - sent1, msgOf(raced)?.message?.folder?.id, msgOf(raced)?.message?.headers?.from?.[0]?.email, racedSend?.payload?.destinationFolder?.id,
+    (await page.locator("#st-msg").textContent()).split(" ")[0]].join();
+  await page.locator("#list").focus();
+  await page.keyboard.press("#"); await pause();
+  await page.keyboard.press("e"); await pause();
+  await page.keyboard.press("!"); await pause();
+  await page.keyboard.press("z"); await statusSays(page, /^undone/);
+  r.kept = moves().slice(r.own.length);
+  // the move picker offers that account's folders only
+  let n = moves().length;
+  await first.click(); await pause();
+  await page.locator("#list").focus(); await page.keyboard.press("v"); await page.waitForSelector("#movebox:not(.hidden)");
+  r.targets = (await page.locator("#move-list div").allTextContents()).sort();
+  await page.locator("#move-list div", { hasText: "Receipts" }).click(); await pause();
+  r.picked = moves().slice(n);
+  // a drop on a folder of the account's own is refused before anything is asked of Yahoo
+  n = moves().length;
+  await first.dragTo(folderRow(page, "Projects")); await pause();
+  r.refused = [moves().length - n, await page.locator("#st-msg").textContent()];
+  await first.dragTo(folderRow(page, "Receipts")); await pause();
+  r.dropped = moves().slice(n);
+  // one answer to two of its messages goes from its address too
+  await first.click(); await pause();
+  await page.locator("#list").focus(); await page.keyboard.press("x"); await page.keyboard.press("j"); await page.keyboard.press("x");
+  r.fromTwo = [await page.locator('#rows .row[aria-selected="true"]').count(), await fromOf("r")];
+  // in its Spam, Not spam goes to its Inbox
+  n = moves().length;
+  await linkedFolder("Spam");
+  await page.locator("#list").focus(); await page.keyboard.press("!"); await pause();
+  r.notSpam = moves().slice(n);
+  // in the linked Trash, Undelete goes to the linked Inbox and Delete is for good, after its question
+  n = moves().length;
+  await linkedFolder("Trash");
+  r.trashMenu = await menuOf(page, first); await pickMenu(page, "Undelete"); await pause();
+  r.undeleted = moves().slice(n);
+  n = moves().length;
+  const deletes = () => calls.filter(c => c.name === "messages.delete").length, gone = deletes();
+  let asked = "";
+  page.once("dialog", d => { asked = d.message(); d.accept(); });
+  await first.click(); await pause();
+  await page.locator("#list").focus(); await page.keyboard.press("#"); await pause();
+  r.forGood = [asked, deletes() - gone, moves().length - n];
+  // a search inside a linked folder cannot become a rule
+  await page.fill("#search", "x"); await page.keyboard.press("Enter"); await pause();
+  r.ruleLink = [await page.locator("#search-scope").textContent(), await page.locator("#list-rule").evaluate(e => e.classList.contains("hidden"))];
+  // a search of all mail lists every account's: mail of two accounts selected together is not moved, and the status says why
+  const accountsOnly = h.mock.handler;
+  h.mock.handler = q => q.name === "messageGroups.getList" && /twoaccounts/.test(decodeURIComponent(q.uri)) ? { responses: [{ id: q.top.id, httpCode: 200, response: { result: { messages: [msg(5, "1"), { ...msg(5, "70"), folder: { id: "70", name: "Inbox" } }], query: {} } } }] } : accountsOnly(q);
+  await page.fill("#search", "twoaccounts"); await page.keyboard.press("Shift+Enter");
+  await page.waitForFunction(() => document.querySelectorAll("#rows .row").length === 2, null, { timeout: 5000 }).catch(() => {});
+  r.ruleLink.push(await page.locator("#list-rule").evaluate(e => e.classList.contains("hidden")));
+  await first.click(); await pause();
+  await page.locator("#list").focus(); await page.keyboard.press("x"); await page.keyboard.press("j"); await page.keyboard.press("x");
+  n = moves().length;
+  await page.keyboard.press("#"); await pause();
+  r.named = await page.locator("#rows .row .sb em").allTextContents();
+  r.both = [await page.locator('#rows .row[aria-selected="true"]').count(), await page.locator("#rows .row").count(), moves().length - n, await page.locator("#st-msg").textContent()];
+  // with the account's own message taken out of the selection, the linked one goes to its own Trash from here too
+  await page.keyboard.press("k"); await page.keyboard.press("x"); await pause();
+  await page.keyboard.press("#"); await pause();
+  r.one = moves().slice(n);
+  // a rule that names Inbox by its kind watches the account's own, and new mail in the linked one
+  // stays; a rule stored for the linked Inbox itself is switched off, and is not taken for one on
+  // the account's own Inbox
+  await plantRules(h, [RULE("r-kind", { when: { arrive: [{ id: null, path: "Inbox", type: "INBOX" }] } }), RULE("r-linked", { when: { arrive: [{ id: "70", path: "Inbox", type: "INBOX" }] }, then: [{ do: "delete" }] })]);
+  await until(page, () => chrome.storage.local.get(["rules", "ruleState"]).then(s => !!Object.keys(s.ruleState?.watch || {}).length && s.rules.list.some(x => !x.on)), 8000);
+  const stored = await rulesStored(page), old = stored.rules.list.find(x => x.id === "r-linked");
+  r.watch = Object.keys(stored.ruleState?.watch || {});
+  r.old = [old.on, old.when.arrive[0].id, await page.locator("#notice").textContent().catch(() => "")];
+  n = moves().length;
+  const fresh = { ...msg(50, "70"), flags: { read: false, flagged: false }, headers: { ...msg(50, "70").headers, subject: "Fresh one", date: String(Math.floor(Date.now() / 1000)) } };
+  const theAccounts = h.mock.handler;
+  h.mock.handler = q => q.name === "messageGroups.getList" && /folderId:70\b/.test(decodeURIComponent(q.uri))
+    ? { responses: [{ id: q.top.id, httpCode: 200, response: { result: { messages: [fresh, ...Array.from({ length: 8 }, (_, i) => msg(i + 1, "70"))], query: {} } } }] } : theAccounts(q);
+  h.folders.find(f => f.id === "70").highestModSeq++;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await page.waitForTimeout(2500);
+  r.filed = [moves().length - n, ((await rulesStored(page)).ruleActivity || []).length];
+  const ruleItems = menu => menu.filter(x => /^(Create rule|Run rules)/.test(x)).length;
+  expect(r.own.join() === "MSG1_1>4", "the account's own mail goes to its own Trash: " + JSON.stringify(r.own));
+  expect(r.kept.join() === "MSG70_1>73,MSG70_2>74,MSG70_3>75,MSG70_3>70", "Delete, Archive and Spam go to the linked account's own folders, and the undo back to its Inbox: " + JSON.stringify(r.kept));
+  expect(r.targets.join() === "Archive,Receipts,Sent,Spam,Trash" && r.picked.length === 1 && /^MSG70_\d>76$/.test(r.picked[0]), "the move picker offers the linked account's folders alone: " + JSON.stringify([r.targets, r.picked]));
+  expect(r.refused[0] === 0 && r.refused[1] === "mail cannot be moved to a folder of another mailbox" && r.dropped.length === 1 && /^MSG70_\d>76$/.test(r.dropped[0]),
+    "a drop on another account's folder moves nothing and says why, and one on its own folder moves the message: " + JSON.stringify([r.refused, r.dropped]));
+  expect(r.notSpam.length === 1 && /^MSG75_\d>70$/.test(r.notSpam[0]), "Not spam in the linked Spam goes to the linked Inbox: " + JSON.stringify(r.notSpam));
+  expect(r.trashMenu.some(x => x.startsWith("Delete...")) && r.undeleted.length === 1 && /^MSG73_\d>70$/.test(r.undeleted[0]), "in the linked Trash, Undelete goes to the linked Inbox: " + JSON.stringify([r.trashMenu, r.undeleted]));
+  expect(/Permanently delete 1 message from Trash/.test(r.forGood[0]) && r.forGood[1] === 1 && r.forGood[2] === 0, "Delete in the linked Trash deletes for good after its question, and moves nothing: " + JSON.stringify(r.forGood));
+  expect(r.both.join("|") === "2|2|0|the selection holds mail of more than one mailbox: select one mailbox's mail at a time" && r.one.join() === "MSG70_5>73" && r.named.join("|") === "Inbox|other@gmail.com: Inbox",
+    "mail of two accounts selected together is not deleted and the status says why; the linked one left selected goes to its own Trash; its row names its account before its folder: " + JSON.stringify([r.both, r.one, r.named]));
+  expect(r.from.join() === "me@yahoo.com,other@gmail.com,other@gmail.com,other@gmail.com,me@yahoo.com" && r.fromTwo.join() === "2,other@gmail.com",
+    "a reply to the account's own mail goes from its address; a reply, a reply to all and a forward of a linked account's mail, and one answer to two of its messages, go from that account's; a new message goes from the account's own: " + JSON.stringify([r.from, r.fromTwo]));
+  expect(r.replied.join() === "71,other@gmail.com,71,72", "a reply to a linked account's mail is saved in that account's Drafts, from its address, and sent into its Sent: " + JSON.stringify(r.replied));
+  expect(r.raced === "3+71,1,71,other@gmail.com,72,sent:", "Send pressed while the first save is on its way, after the From address changed account, saves the message where it goes from and then sends it once: " + JSON.stringify(r.raced));
+  expect(r.byFrom.join("|") === "1,|71,other@gmail.com,MSG70_1,saved,new,0,1,1|3,me@yahoo.com,none,saved,new,1,2,|71,other@gmail.com,MSG70_1,saved,new,1,1,1" && r.sentOwn.join() === "3,me@yahoo.com,none,2,0,3,true" && r.newLinked === "71,other@gmail.com,none,saved,new,0,1,1|1,",
+    "a message is saved in the Drafts of its From address's account, as a new draft when that account changes, names what it answers only from the account that mail is in, and is sent into that account's Sent: " + JSON.stringify([r.byFrom, r.sentOwn, r.newLinked]));
+  expect(ruleItems(r.ownMenu) === 2 && ruleItems(r.menu) === 0, "a linked account's message has no rule items in its menu: " + JSON.stringify([r.ownMenu, r.menu]));
+  expect(r.ruleLink.join() === "in Trash,true,false", "a search inside a linked folder offers no rule, and a search of all mail does: " + JSON.stringify(r.ruleLink));
+  expect(r.watch.join() === "1" && r.filed.join() === "0,0", "a rule for Inbox watches the account's own Inbox, and new mail in the linked one is not filed: " + JSON.stringify([r.watch, r.filed]));
+  expect(r.old[0] === false && r.old[1] === "70" && /switched off: the folder "Inbox" is in a mailbox you added to this one/.test(r.old[2]), "a rule stored for the linked Inbox is switched off and keeps its folder, and a notice says why: " + JSON.stringify(r.old));
+}, { settings: { pollSec: 600 } });
+
+scenario("two linked accounts each have a section, a name, a count and folders of their own", async (h, expect) => {
+  const { page, calls } = h, r = {};
+  await linkAccount(h, { two: true });
+  const heads = page.locator(".folders-head.section"), first = page.locator("#rows .row").first();
+  const pause = () => page.waitForTimeout(700);
+  r.open = section(await paneRows(page));
+  // each section is closed and named by itself, and counts its own Inbox
+  await heads.nth(0).click(); await storedSections(page, '{"2":{"closed":true}}');
+  await heads.nth(1).click(); await storedSections(page, '{"2":{"closed":true},"3":{"closed":true}}');
+  r.closed = section(await paneRows(page));
+  await heads.nth(1).click(); await storedSections(page, '{"2":{"closed":true},"3":{"closed":false}}');
+  r.one = section(await paneRows(page));
+  // the second account's mail goes to its own Trash; it has no Archive, and the first account's folder does not take its mail
+  await folderRow(page, "Inbox").nth(1).click(); await pause();
+  await first.click(); await pause();
+  await page.locator("#list").focus(); await page.keyboard.press("#"); await pause();
+  r.deleted = movesOf(calls);
+  await page.keyboard.press("e"); await pause();
+  r.noArchive = [movesOf(calls).length, await page.locator("#st-msg").textContent()];
+  await heads.nth(0).click(); await storedSections(page, '{"2":{"closed":false},"3":{"closed":false}}');
+  await first.dragTo(folderRow(page, "Receipts")); await pause();
+  r.refused = [movesOf(calls).length, await page.locator("#st-msg").textContent()];
+  expect(r.open === "[other@gmail.com|open||plain] Inbox Draft Sent Archive Spam Trash Receipts [Club|open||plain] Inbox Trash", "each linked account has its section, named by its description at Yahoo when it has one: " + JSON.stringify(r.open));
+  expect(r.closed === "[other@gmail.com|closed|2|bold] [Club|closed|7|bold]" && r.one === "[other@gmail.com|closed|2|bold] [Club|open||plain] Inbox Trash", "each section is closed by itself and counts its own Inbox: " + JSON.stringify([r.closed, r.one]));
+  expect(r.deleted.join() === "MSG80_1>83", "the second account's mail goes to its own Trash: " + JSON.stringify(r.deleted));
+  expect(r.noArchive[0] === 1 && r.noArchive[1] === "its mailbox has no Archive folder", "an account with no Archive folder archives nothing, and the status says so: " + JSON.stringify(r.noArchive));
+  expect(r.refused[0] === 1 && r.refused[1] === "mail cannot be moved to a folder of another mailbox", "a folder of another linked account does not take the mail either: " + JSON.stringify(r.refused));
 }, { settings: { pollSec: 600 } });
 
 // What the Content Security Policy blocks fails a scenario, unless the scenario provokes it on
