@@ -22,7 +22,7 @@ Yahoo Mail, in the edition called Baltazar Mail, and Gmail, in Baltazar Mail for
 
 ### Does it show the other mailboxes I added to my Yahoo account?
 
-Yes. Each mailbox you added in Yahoo Mail has a section of its own in the folder list, under a heading you can rename and close. You can read, mark, delete, archive and move its mail within its own folders, and a reply to its mail starts from that mailbox's address. A message you write from its address is kept in its Draft and Sent folders. Rules act on the mail of your Yahoo account only. [Features](features.md#linked-mailboxes) has the details.
+Yes. Each mailbox you added in Yahoo Mail has a section of its own in the folder list, under a heading you can rename and close. You can read, mark, delete, archive and move its mail within its own folders, and a reply to its mail starts from that mailbox's address. So does a new message that you start while one of its folders is open. A message you write from its address is kept in its Draft and Sent folders. Rules act on the mail of your Yahoo account only. [Features](features.md#linked-mailboxes) has the details.
 
 ## Installing and updating
 

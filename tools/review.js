@@ -4418,7 +4418,7 @@ scenario("a linked account's mail is deleted, archived, marked as spam, moved an
   await first.click(); await pause();
   r.ownMenu = await menuOf(page, first); await page.keyboard.press("Escape");
   const fromOf = async key => { await page.locator("#list").focus(); await page.keyboard.press(key); await page.waitForSelector("#compose:not(.hidden)"); const from = await page.locator("#c-from").inputValue(); await page.click("#c-discard"); await composerHidden(page); return from; };
-  r.from = [await fromOf("r")];
+  r.from = [await fromOf("r"), await fromOf("c")];
   await page.locator("#list").focus(); await page.keyboard.press("#"); await pause();
   r.own = moves();
   // the linked account's mail goes to that account's folders, and an undo brings it back there
@@ -4466,9 +4466,8 @@ scenario("a linked account's mail is deleted, archived, marked as spam, moved an
   const moved = msgOf(saves(calls).pop())?.message;
   r.sentOwn = [msgOf(own)?.message?.folder?.id, msgOf(own)?.message?.headers?.from?.[0]?.email, msgOf(own)?.message?.inReplyTo?.messageReference?.id || "none", ownSend?.payload?.destinationFolder?.id, (ownSend?.requests || []).length,
     moved?.folder?.id, moved?.csid !== csid && moved?.csid === msgOf(own)?.message?.csid];
-  // a new message from the linked address is saved in the linked account's Drafts
+  // a new message started in the linked account's folder goes from its address, and is saved in its Drafts
   await page.locator("#list").focus(); await page.keyboard.press("c"); await page.waitForSelector("#compose:not(.hidden)");
-  await page.selectOption("#c-from", "other@gmail.com");
   await page.locator("#c-editor").focus(); await page.keyboard.type("A new one.");
   r.newLinked = await savedAs();
   page.once("dialog", d => d.accept());
@@ -4477,6 +4476,7 @@ scenario("a linked account's mail is deleted, archived, marked as spam, moved an
   // Send pressed while the first save is still on its way, after the From address changed account:
   // the message is saved where it goes from, as a new draft, before it is sent
   await page.locator("#list").focus(); await page.keyboard.press("c"); await page.waitForSelector("#compose:not(.hidden)");
+  await page.selectOption("#c-from", "me@yahoo.com");
   await page.fill("#c-to input", "someone@example.com"); await page.fill("#c-subject", "Changed on the way");
   await page.locator("#c-editor").focus(); await page.keyboard.type("Sent from the other one.");
   const quick = h.mock.handler, s1 = saves(calls).length, sends = () => calls.filter(c => c.name === "messages.saveAndSend");
@@ -4535,6 +4535,8 @@ scenario("a linked account's mail is deleted, archived, marked as spam, moved an
   // a search inside a linked folder cannot become a rule
   await page.fill("#search", "x"); await page.keyboard.press("Enter"); await pause();
   r.ruleLink = [await page.locator("#search-scope").textContent(), await page.locator("#list-rule").evaluate(e => e.classList.contains("hidden"))];
+  // a search is no folder of the linked account's, also one inside its folder: a new message there goes from the account's own address
+  r.from.push(await fromOf("c"));
   // a search of all mail lists every account's: mail of two accounts selected together is not moved, and the status says why
   const accountsOnly = h.mock.handler;
   h.mock.handler = q => q.name === "messageGroups.getList" && /twoaccounts/.test(decodeURIComponent(q.uri)) ? { responses: [{ id: q.top.id, httpCode: 200, response: { result: { messages: [msg(5, "1"), { ...msg(5, "70"), folder: { id: "70", name: "Inbox" } }], query: {} } } }] } : accountsOnly(q);
@@ -4578,8 +4580,8 @@ scenario("a linked account's mail is deleted, archived, marked as spam, moved an
   expect(/Permanently delete 1 message from Trash/.test(r.forGood[0]) && r.forGood[1] === 1 && r.forGood[2] === 0, "Delete in the linked Trash deletes for good after its question, and moves nothing: " + JSON.stringify(r.forGood));
   expect(r.both.join("|") === "2|2|0|the selection holds mail of more than one mailbox: select one mailbox's mail at a time" && r.one.join() === "MSG70_5>73" && r.named.join("|") === "Inbox|other@gmail.com: Inbox",
     "mail of two accounts selected together is not deleted and the status says why; the linked one left selected goes to its own Trash; its row names its account before its folder: " + JSON.stringify([r.both, r.one, r.named]));
-  expect(r.from.join() === "me@yahoo.com,other@gmail.com,other@gmail.com,other@gmail.com,me@yahoo.com" && r.fromTwo.join() === "2,other@gmail.com",
-    "a reply to the account's own mail goes from its address; a reply, a reply to all and a forward of a linked account's mail, and one answer to two of its messages, go from that account's; a new message goes from the account's own: " + JSON.stringify([r.from, r.fromTwo]));
+  expect(r.from.join() === "me@yahoo.com,me@yahoo.com,other@gmail.com,other@gmail.com,other@gmail.com,other@gmail.com,me@yahoo.com" && r.fromTwo.join() === "2,other@gmail.com",
+    "a reply to the account's own mail and a new message in its folder go from its address; a reply, a reply to all and a forward of a linked account's mail, a new message in its folder and one answer to two of its messages go from that account's; a new message in a search goes from the account's own: " + JSON.stringify([r.from, r.fromTwo]));
   expect(r.replied.join() === "71,other@gmail.com,71,72", "a reply to a linked account's mail is saved in that account's Drafts, from its address, and sent into its Sent: " + JSON.stringify(r.replied));
   expect(r.raced === "3+71,1,71,other@gmail.com,72,sent:", "Send pressed while the first save is on its way, after the From address changed account, saves the message where it goes from and then sends it once: " + JSON.stringify(r.raced));
   expect(r.byFrom.join("|") === "1,|71,other@gmail.com,MSG70_1,saved,new,0,1,1|3,me@yahoo.com,none,saved,new,1,2,|71,other@gmail.com,MSG70_1,saved,new,1,1,1" && r.sentOwn.join() === "3,me@yahoo.com,none,2,0,3,true" && r.newLinked === "71,other@gmail.com,none,saved,new,0,1,1|1,",

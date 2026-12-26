@@ -299,7 +299,8 @@ async function draftIsHtml(message, body) {
 }
 
 // ---------- open ----------
-// opts: { mode: "new"|"reply"|"replyAll"|"forward"|"draft", message, body (from api.body), myEmail }
+// opts: { mode: "new"|"reply"|"replyAll"|"forward"|"draft", message, body (from api.body), myEmail,
+// acct (of a new message: the linked account it starts in, when there is one) }
 // Or one answer to several messages: { mode: "reply"|"replyAll"|"forward", messages (their rows),
 // files (a forward's: each message whole, as a file), myEmail }. A reply goes to everyone a reply
 // to each would, a forward carries the files; either quotes nothing and starts a conversation of
@@ -360,11 +361,13 @@ async function openNow(opts) {
   // null for the primary one; of several messages, the account they share).
   // A draft goes from the address it was saved with. A reply or a forward of a linked account's
   // mail goes from that account, when it has an address to send from, so that its mail is answered
-  // from the address it came to. Everything else goes from the primary account.
+  // from the address it came to, and so does a new message started in a linked account (opts.acct:
+  // the one whose mail the user is in). Everything else goes from the primary account.
   const homes = new Set((several || (m ? [m] : [])).map(x => hooks.linkedAcct?.(x) ?? null));
   draft.acct = homes.size === 1 ? [...homes][0] : null;
   if (draft.savedId) draft.savedIn = folderOf("DRAFT", draft.acct)?.id;
-  const home = opts.mode !== "draft" && draft.acct ? accounts.find(a => a.id != null && String(a.id) === draft.acct) : null;
+  const starts = opts.mode === "new" ? (opts.acct || null) : (opts.mode === "draft" ? null : draft.acct);
+  const home = starts ? accounts.find(a => a.id != null && String(a.id) === String(starts)) : null;
   const fromAcct = accounts.find(a => (h.from?.[0]?.email || "").toLowerCase() === a.email.toLowerCase() && opts.mode === "draft") || home || primary;
   setFrom(fromAcct.email);
   fields.to.set(to); fields.cc.set(cc); fields.bcc.set(bcc);

@@ -3,7 +3,7 @@
 import * as api from "./api.js";
 import * as compose from "./compose.js";
 import { plural } from "./text.js";
-import { $, plainSubject, settings, state } from "./state.js";
+import { $, acctOf, ofPrimary, plainSubject, settings, state } from "./state.js";
 import { clearNotice, handleError, notify, status } from "./notices.js";
 import { loadFolders } from "./folders.js";
 import { imagesLeft, inlineImages } from "./clean.js";
@@ -18,6 +18,13 @@ export function hideReaderForCompose(hide) {
   $("reader").classList.toggle("hidden", hide);
 }
 
+// The linked account a new message starts in: the one whose folder the folder list shows as open
+// (the folder itself, or its attachments), so that a message written while reading a linked
+// account's mail goes from that account's address, as a reply to that mail does. No account in the
+// primary account's folders, and in a view that is not of one folder (a search, Starred, a
+// conversation, Contacts, Rules), which may hold every account's mail.
+const viewAcct = () => { const v = state.view, f = state.byId.get(v.kind === "folder" ? v.folderId : v.kind === "files" ? v.of : null); return f && !ofPrimary(f) ? acctOf(f) : null; };
+
 // Reply, reply all and forward answer the message in the reader, wherever the cursor is. The body
 // is taken once, so opening another message meanwhile cannot change what is answered. A failure
 // brings the reader back. Answers whether it opened a composer.
@@ -31,7 +38,7 @@ export async function startCompose(mode) {
   hideReaderForCompose(true);
   try {
     // the reader stays hidden only if a composer is open once the opening is over
-    if (mode === "new") { const opened = await compose.open({ mode, myEmail: me }); hideReaderForCompose(compose.isOpen()); return opened; }
+    if (mode === "new") { const opened = await compose.open({ mode, myEmail: me, acct: viewAcct() }); hideReaderForCompose(compose.isOpen()); return opened; }
     status("preparing...");
     const html = await inlineImages(body.html, body);
     if (seq !== composeSeq) return;
