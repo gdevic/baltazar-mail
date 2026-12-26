@@ -1923,6 +1923,85 @@ scenario("the list toolbar fits at 150% text", async ({ page }, expect) => {
   expect(r.buttons <= r.list, "every toolbar button inside the list: " + JSON.stringify(r));
 }, { settings: { textPct: 150 } });
 
+// The border after a list's first text column, in its nth row: the middle of the gap, and the widths
+// of the cell before it and of the one after it.
+const border = (page, row, cell, n = 0) => page.evaluate(([row, cell, n]) => {
+  const c = document.querySelectorAll(row)[n].querySelector(cell), a = c.getBoundingClientRect(), b = c.nextElementSibling.getBoundingClientRect();
+  return { x: Math.round((a.right + b.left) / 2), y: Math.round(a.top + (a.height / 2)), w: Math.round(a.width), next: Math.round(b.width) };
+}, [row, cell, n]);
+const dragBorder = async (page, at, by) => { await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.mouse.move(at.x + by, at.y, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(400); };
+// The column widths the settings keep, each list's two layouts side by side: messages, Contacts, Rules.
+const keptWidths = page => page.evaluate(async () => { const s = (await chrome.storage.local.get("settings")).settings; return ["fromW", "fromWStacked", "nameW", "nameWStacked", "ruleW", "ruleWStacked"].map(k => s[k] ?? null).join(); });
+
+scenario("the sender's column is as wide as its border is dragged, within its limits and in each layout on its own, a press on the border that does not move is a click, and a double click gives the usual width again", async ({ page }, expect) => {
+  const r = {}, at = n => border(page, "#rows .row", ".fr", n), cls = () => page.evaluate(() => document.getElementById("rows").className), sel = () => page.evaluate(() => document.querySelector("#rows .row.sel")?.id || "");
+  const layout = async to => { await page.locator("#list").focus(); await page.keyboard.press(","); await page.click(`input[name=layout][value=${to}]`); await page.click("#settings-close"); await page.waitForTimeout(400); };
+  const a = await at(1);
+  r.was = a.w;
+  // on the border the mouse is a resizer at once, and the line comes after a rest there
+  await page.mouse.move(a.x, a.y); await page.waitForTimeout(100);
+  r.atOnce = await cls();
+  r.cursor = await page.evaluate(() => getComputedStyle(document.querySelectorAll("#rows .row")[1]).cursor);
+  await page.waitForTimeout(700);
+  r.rested = await cls();
+  r.line = await page.evaluate(() => { const row = document.querySelectorAll("#rows .row")[1], sb = row.querySelector(".sb"), cs = getComputedStyle(sb, "::before"), at = row.getBoundingClientRect();
+    return { mid: parseFloat(cs.left) + parseFloat(cs.marginLeft) + (parseFloat(cs.borderLeftWidth) / 2), gap: ((row.querySelector(".fr").getBoundingClientRect().right + sb.getBoundingClientRect().left) / 2) - at.left, tall: parseFloat(cs.height), row: at.height }; });
+  // a press that does not move is a click on the row
+  await page.mouse.down(); await page.mouse.up(); await page.waitForTimeout(400);
+  r.clicked = await sel();
+  // a drag from another row's border moves the column and is no click on that row
+  await dragBorder(page, await at(2), 30);
+  r.dragged = { ...(await at(2)), sel: await sel(), kept: await keptWidths(page) };
+  // the subject keeps 80 px, and the sender 40
+  await dragBorder(page, await at(2), 500);
+  r.right = await at(2);
+  await dragBorder(page, await at(2), -400);
+  r.left = { ...(await at(2)), kept: await keptWidths(page), cls: await cls() };
+  await page.reload(); await page.waitForSelector("#rows .row");
+  r.reloaded = (await at(0)).w;
+  // the layout with the preview under the list has a width of its own
+  await layout("horizontal");
+  r.stacked = (await at(0)).w;
+  await dragBorder(page, await at(0), -50);
+  r.stackedDragged = { w: (await at(0)).w, kept: await keptWidths(page) };
+  await layout("vertical");
+  r.back = (await at(0)).w;
+  // a double click on the border gives the column the width of one never dragged
+  const b = await at(0);
+  await page.mouse.dblclick(b.x, b.y); await page.waitForTimeout(400);
+  r.reset = { w: (await at(0)).w, kept: await keptWidths(page) };
+  expect(/\bcol-edge\b/.test(r.atOnce) && !/col-line/.test(r.atOnce) && r.cursor === "col-resize" && /col-line/.test(r.rested), "on the border the mouse is a resizer at once, and the line comes after a rest: " + JSON.stringify([r.atOnce, r.cursor, r.rested]));
+  expect(Math.abs(r.line.mid - r.line.gap) <= 1 && r.line.tall >= r.line.row - 1, "the line stands in the middle of the gap, as tall as the row: " + JSON.stringify(r.line));
+  expect(r.clicked === "row-1", "a press on the border that does not move selects the row: " + r.clicked);
+  expect(r.dragged.w === r.was + 30 && r.dragged.sel === "row-1" && r.dragged.kept === `${r.was + 30},,,,,`, "a drag moves the column, is kept, and is no click on the row it began on: " + JSON.stringify([r.was, r.dragged]));
+  expect(r.right.w > r.was + 30 && r.right.next >= 79 && r.right.next <= 81, "dragged far to the right, the column leaves the subject 80 px: " + JSON.stringify(r.right));
+  expect(r.left.w === 40 && r.left.kept === "40,,,,," && !/col-/.test(r.left.cls), "dragged far to the left, the column stops at 40 px, and the border lets go of the mouse: " + JSON.stringify(r.left));
+  expect(r.reloaded === 40, "the width is there after a reload: " + r.reloaded);
+  expect(r.stacked === 150 && r.stackedDragged.w === 100 && r.stackedDragged.kept === "40,100,,,," && r.back === 40, "the stacked layout starts at its own width and keeps its own: " + JSON.stringify([r.stacked, r.stackedDragged, r.back]));
+  expect(r.reset.w === r.was && r.reset.kept === ",100,,,,", "a double click on the border gives the column its usual width again, in this layout alone: " + JSON.stringify([r.was, r.reset]));
+});
+
+scenario("Contacts and Rules have the same border after the name, each with a width of its own, and a name never dragged shares the room as before", async (h, expect) => {
+  const { page } = h, r = {};
+  await plantRules(h, [RULE("r-aaaa", { name: "Alpha" }), RULE("r-bbbb", { name: "Beta" })]);
+  await contactsOpen(page);
+  const p = await border(page, "#p-rows .prow", ".pn");
+  await page.mouse.move(p.x, p.y); await page.waitForTimeout(100);
+  r.contacts = { share: p.w / p.next, cursor: await page.evaluate(() => getComputedStyle(document.querySelector("#p-rows .prow")).cursor) };
+  await dragBorder(page, p, 40);
+  r.contacts.grew = (await border(page, "#p-rows .prow", ".pn")).w - p.w;
+  await page.locator("#list").focus(); await page.keyboard.press("g"); await page.keyboard.press("r");
+  await page.waitForSelector("#ru-rows .rrow");
+  const u = await border(page, "#ru-rows .rrow", ".rn");
+  r.rules = { share: u.w / u.next };
+  await dragBorder(page, u, -20);
+  r.rules.grew = (await border(page, "#ru-rows .rrow", ".rn")).w - u.w;
+  r.kept = [await keptWidths(page), `,,${p.w + 40},,${u.w - 20},`];
+  expect(Math.abs(r.contacts.share - (2 / 3)) < 0.04 && r.contacts.cursor === "col-resize" && r.contacts.grew === 40, "a contact's name has two parts to the address's three until its border is dragged: " + JSON.stringify(r.contacts));
+  expect(Math.abs(r.rules.share - (0.85 / 2)) < 0.04 && r.rules.grew === -20, "a rule's name has .85 parts to its summary's two until its border is dragged: " + JSON.stringify(r.rules));
+  expect(r.kept[0] === r.kept[1], "each list keeps its own width, and the message list none: " + JSON.stringify(r.kept));
+});
+
 scenario("overlays sit above popovers, and help fits a short window", async ({ page }, expect) => {
   await page.setViewportSize({ width: 1200, height: 420 });
   const z = await page.evaluate(() => { const z = id => Number(getComputedStyle(document.getElementById(id)).zIndex) || 0;

@@ -5,6 +5,7 @@ What Baltazar Mail does, in full. The two editions, for Yahoo Mail™ and for Gm
 ## Reading
 
 - Three-column or stacked layout with resizable panes. A window too narrow for three columns shows the stacked layout until it is wide enough again.
+- The sender column of the message list can be made wider or narrower: drag the border between the sender and the subject, where the mouse turns into a column resizer. Contacts and Rules have the same border after the name, and each list keeps a width for each of the two layouts. A double-click on the border gives the column its usual width again.
 - Sixteen palettes, eight light and eight dark in a range of hues and mostly in light and dark pairs (two of them plain black and white), and a contrast slider.
 - One text size setting that scales the whole interface and the message, and a row height setting.
 - A zoom for the message pane alone, in the reader and the composer, shown for a moment over the pane (+, - and 0, Ctrl+= / Ctrl+- / Ctrl+0 in the composer, or Ctrl+wheel over it). In Contacts these zoom the person's recent messages, which keep a size of their own.

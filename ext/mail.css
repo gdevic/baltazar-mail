@@ -4,7 +4,7 @@
   --line: #3b4148; --sel: #2f3a48; --sel-line: #56708f; --accent: #d9a441; --unread: #f0ece0; --link: #7fb3e0; --on-accent: #000000;
   --font: ui-sans-serif, "Segoe UI", system-ui, sans-serif; --mono: ui-monospace, Consolas, Menlo, "DejaVu Sans Mono", "Liberation Mono", monospace;
   --row-h: 22px; --fs: 13px; --fu: calc(var(--fs) / 13);
-  --folder-w: 230px; --list-w: 460px; --list-h: 40%;
+  --folder-w: 230px; --list-w: 460px; --list-h: 40%; --col-line: 2px;
 }
 :root[data-theme="light"] {
   --bg: #f4f1ea; --bg2: #e9e4d8; --bg3: #dbd5c7; --fg: #1c1a17; --fg2: #4f4c44; --fg3: #6f6b62;
@@ -200,7 +200,10 @@ body.dragging iframe { pointer-events: none; }
 #history .h-row.off .h-act { opacity: .4; }
 #history .h-row.working { cursor: progress; }
 /* the sender gives way to the subject in a narrow list */
-.row { display: grid; grid-template-columns: calc(15 * var(--fu)) calc(13 * var(--fu)) min(calc(150 * var(--fu)), 35%) 1fr calc(99 * var(--fu)); gap: 6px; align-items: center; height: var(--row-h); padding: 0 8px; cursor: pointer; border-bottom: 1px solid transparent; white-space: nowrap; }
+/* The sender's column is as wide as it was dragged (--from-w, there only then), within what leaves the subject
+   80 px. In a list too narrow for that it is within 35% of the list, and within the room the two share. */
+#rows { --from-col: min(var(--from-w), max(min(35%, 100% - 24px - 127 * var(--fu)), 100% - 24px - 207 * var(--fu))); }
+.row { display: grid; grid-template-columns: calc(15 * var(--fu)) calc(13 * var(--fu)) var(--from-col, min(calc(150 * var(--fu)), 35%)) 1fr calc(99 * var(--fu)); gap: 6px; align-items: center; height: var(--row-h); padding: 0 8px; cursor: pointer; border-bottom: 1px solid transparent; white-space: nowrap; }
 .row:hover { background: var(--bg3); }
 .row.sel { background: var(--sel); box-shadow: inset 2px 0 var(--accent); }
 .row > span { overflow: hidden; text-overflow: ellipsis; }
@@ -225,6 +228,22 @@ body.dragging iframe { pointer-events: none; }
 /* the outline marks the whole area that takes the click, which is wider and taller than the icon; on a selected row it shows on every selected row, since the click deletes them all (a pinned contact, which is not deleted, has no trash) */
 .row .tr:hover, .prow .tr:hover, .rrow .tr:hover,
 #rows:has(.row.marked .tr:hover) .row.marked .tr, #p-rows:has(.prow.marked .tr:hover) .prow.marked .tr, #ru-rows:has(.rrow.marked .tr:hover) .rrow.marked .tr { color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; border-radius: 3px; }
+/* The divider of a list's first text column (the sender of a message, the name of a contact or of a rule)
+   shows nothing of its own. Over the gap after that column the mouse is a column resizer (.col-edge), and a
+   line runs down the rows there once the mouse rests on it and while it is dragged (.col-line); the whole
+   page has the resizer's cursor during the drag. The line is a border, since the browser draws a border on
+   whole pixels of the screen, and applyLayout says how thick it is (--col-line). It is the ::before of the
+   cell after the gap in each row: it stands where that cell begins, moved back to the middle of the gap, so
+   that each row has it at its own gap, the rows of a conversation too, which are indented by their depth.
+   It is as tall as its row, which is positioned for that, and a message's row has its bottom border under
+   it as well. Positioned rows would be drawn over a heading that stays at the top of its list (.day), so
+   that is raised meanwhile. */
+:is(#rows, #p-rows, #ru-rows).col-edge :is(.row, .prow, .rrow), :is(#rows, #p-rows, #ru-rows).col-edge :is(.row, .prow, .rrow) * { cursor: col-resize; }
+:is(#rows, #p-rows, #ru-rows).col-line :is(.row, .prow, .rrow) { position: relative; }
+:is(#rows, #p-rows, #ru-rows).col-line .day { z-index: 1; }
+:is(#rows, #p-rows, #ru-rows).col-line :is(.row > .sb, .prow > .pm, .rrow > .rsum)::before { content: ""; position: absolute; top: 0; bottom: 0; margin-left: calc(-4px - var(--col-line) / 2); border-left: var(--col-line) solid var(--sel-line); pointer-events: none; }
+#rows.col-line .row > .sb::before { bottom: -1px; margin-left: calc(-3px - var(--col-line) / 2); }
+body.col-resizing * { cursor: col-resize !important; }
 .row .dt { display: flex; align-items: center; justify-content: flex-end; align-self: stretch; gap: calc(5.5 * var(--fu)); color: var(--fg3); font-family: var(--mono); font-size: calc(11 * var(--fu)); }
 .row.unread .fr, .row.unread .sb { color: var(--unread); font-weight: 600; }
 .row .sb mark { background: none; color: var(--accent); }
@@ -269,7 +288,11 @@ body.dragging iframe { pointer-events: none; }
 #p-filter { flex: 1 1 100%; min-width: 0; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 3px; padding: 2px 6px; font: inherit; }
 #p-filter:focus { outline: none; border-color: var(--sel-line); }
 #p-rule, #ru-rule { flex: 1 1 100%; color: var(--fg3); font-size: calc(11 * var(--fu)); }
-.prow { display: grid; grid-template-columns: calc(14 * var(--fu)) minmax(0, 2fr) minmax(0, 3fr) calc(99 * var(--fu)) calc(18 * var(--fu)); gap: 8px; align-items: center; padding: 0 8px; white-space: nowrap; }
+/* A contact's name has two parts of the room to the address's three, or is as wide as it was dragged (--name-w,
+   there only then), within what leaves the address 60 px. In a list too narrow for that it is within 30% of
+   the list, and within the room the two share, so that a row is never wider for it. */
+#p-rows { --name-col: min(var(--name-w), max(min(30%, 100% - 32px - 131 * var(--fu)), 100% - 32px - 191 * var(--fu))); }
+.prow { display: grid; grid-template-columns: calc(14 * var(--fu)) var(--name-col, minmax(0, 2fr)) minmax(0, 3fr) calc(99 * var(--fu)) calc(18 * var(--fu)); gap: 8px; align-items: center; padding: 0 8px; white-space: nowrap; }
 /* A choice among a few, as buttons side by side */
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; flex: none; }
 .seg button { background: var(--bg); color: var(--fg2); border: 0; border-radius: 0; padding: 1px 9px; font: inherit; font-size: calc(12 * var(--fu)); cursor: pointer; }
@@ -335,7 +358,11 @@ input.p-name { display: block; box-sizing: border-box; width: calc(100% + 10px);
 #app.rules-view #list > :not(#rules-pane) { display: none; }
 #ru-tools #ru-new { font-size: calc(12 * var(--fu)); padding: 1px 8px; }
 #ru-server { margin-left: auto; font-size: calc(12 * var(--fu)); }
-.rrow { display: grid; grid-template-columns: calc(12 * var(--fu)) calc(24 * var(--fu)) minmax(0, .85fr) minmax(0, 2fr) calc(26 * var(--fu) + 4px) calc(26 * var(--fu)); gap: 8px; align-items: center; height: var(--row-h); padding: 0 8px; white-space: nowrap; cursor: pointer; user-select: none; }
+/* A rule's name has .85 parts of the room to its summary's two, or is as wide as it was dragged (--rule-w, there
+   only then), within what leaves the summary 80 px. In a list too narrow for that it is within 30% of the
+   list, and within the room the two share, so that a row is never wider for it. */
+#ru-rows { --rule-col: min(var(--rule-w), max(min(30%, 100% - 44px - 88 * var(--fu)), 100% - 44px - 168 * var(--fu))); }
+.rrow { display: grid; grid-template-columns: calc(12 * var(--fu)) calc(24 * var(--fu)) var(--rule-col, minmax(0, .85fr)) minmax(0, 2fr) calc(26 * var(--fu) + 4px) calc(26 * var(--fu)); gap: 8px; align-items: center; height: var(--row-h); padding: 0 8px; white-space: nowrap; cursor: pointer; user-select: none; }
 .rrow:hover, .arow:hover { background: var(--bg3); }
 .rrow.sel, .arow.sel { background: var(--sel); box-shadow: inset 2px 0 var(--accent); }
 .rrow > span { overflow: hidden; text-overflow: ellipsis; }

@@ -7,6 +7,7 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 ### New
 
 - Yahoo: linked mailboxes. A mailbox you added to your Yahoo account, such as a Gmail address, has a section of its own in the folder list, under a heading you can rename and close. A closed section's heading shows the unread count of its Inbox, and the new-mail dot when new mail came to one of its folders. Delete, Archive, Spam, Not spam, Undelete and Move work on its mail within its own folders. A reply or forward of its mail starts from that mailbox's address, and so does a new message that you start while one of its folders is open. The extension keeps a message in the Draft and Sent folders of the mailbox its From address belongs to. A search of all mail and Starred name the section before the folder of its messages.
+- The sender column of the message list can be made wider or narrower: drag the border between the sender and the subject, where the mouse turns into a column resizer. Contacts and Rules have the same border after the name. Each list keeps a width for each of the two layouts. A double-click on the border gives the column its usual width again.
 
 ### Changed
 

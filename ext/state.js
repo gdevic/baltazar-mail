@@ -16,7 +16,7 @@ export const PAGE = 100;
 export const DRAG_TYPE = "application/x-baltazar-mail-ids";
 
 // ---------- settings ----------
-export const DEFAULTS = { layout: "vertical", theme: "light", darkTheme: "dark", lightTheme: "light", contrast: 0, pollSec: 20, awake: true, markReadSec: 2, undoSendSec: 10, composeHtml: true, composeFont: compose.DEFAULT_FONT, composeSize: 13, fontSample: "", scaledImages: "full", images: "safe", links: "asis", readerOriginal: false, messageZoom: 100, contactZoom: 100, textPct: 100, rowPct: 100, folderW: 230, listW: 460, listH: 40, expanded: [], sections: {} };
+export const DEFAULTS = { layout: "vertical", theme: "light", darkTheme: "dark", lightTheme: "light", contrast: 0, pollSec: 20, awake: true, markReadSec: 2, undoSendSec: 10, composeHtml: true, composeFont: compose.DEFAULT_FONT, composeSize: 13, fontSample: "", scaledImages: "full", images: "safe", links: "asis", readerOriginal: false, messageZoom: 100, contactZoom: 100, textPct: 100, rowPct: 100, folderW: 230, listW: 460, listH: 40, fromW: null, fromWStacked: null, nameW: null, nameWStacked: null, ruleW: null, ruleWStacked: null, expanded: [], sections: {} };
 export let settings = { ...DEFAULTS };
 
 export async function loadSettings() {

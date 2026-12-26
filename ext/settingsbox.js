@@ -34,6 +34,19 @@ chrome.storage.onChanged?.addListener((changes, area) => {
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 
+// The lists whose first text column has a divider to drag (wireDivider). rows: the list's element;
+// row, cell: the selectors of a row and of the cell the divider ends; key: the setting of the
+// cell's width in the layout with the preview beside the list (key + "Stacked" in the one with the
+// preview under it); prop: the CSS property the width goes in; min: the least width of the cell.
+// Widths are kept as they are at the normal text size, so that they grow with the text as the rows
+// do. A width never dragged is null, and its column is then as wide as the style sheet makes it,
+// which also says how wide a dragged one may be in the room its list has.
+const DIVIDERS = [
+  { rows: "rows", row: ".row", cell: ".fr", key: "fromW", prop: "--from-w", min: 40 },
+  { rows: "p-rows", row: ".prow", cell: ".pn", key: "nameW", prop: "--name-w", min: 60 },
+  { rows: "ru-rows", row: ".rrow", cell: ".rn", key: "ruleW", prop: "--rule-w", min: 60 },
+];
+
 // Visual settings only; the poll timer is managed separately so drags don't restart it.
 export function applyLayout() {
   const mode = settings.theme === "system" ? (systemDark.matches ? "dark" : "light") : settings.theme;
@@ -60,6 +73,17 @@ export function applyLayout() {
   const fs = 13 * settings.textPct / 100;
   r.setProperty("--fs", fs + "px");
   r.setProperty("--row-h", Math.round(fs * 1.7 * settings.rowPct / 100) + "px");
+  // The dragged width of each list's column, for the layout shown (DIVIDERS).
+  const fu = settings.textPct / 100;
+  for (const d of DIVIDERS) {
+    const w = Number(settings[d.key + (stacked ? "Stacked" : "")]);
+    if (w > 0) r.setProperty(d.prop, Math.round(w * fu) + "px"); else r.removeProperty(d.prop);
+  }
+  // A divider's line is one pixel of the screen thicker than a 1 px line is at this text size,
+  // which is drawn in whole pixels of the screen, rounded down. The quarter of a pixel is there so
+  // that the browser, which rounds a border down the same way, arrives at that count.
+  const dpr = devicePixelRatio || 1;
+  r.setProperty("--col-line", (Math.max(1, Math.floor(fu * dpr)) + 1.25) / dpr + "px");
   // The recent messages on a contact's page have a zoom of their own on top of the text size
   // (zoomContact); the page's heading keeps the size of the rest of the interface
   $("person").style.setProperty("--p-fu", fs * settings.contactZoom / 100 / 13 + "px");
@@ -211,6 +235,78 @@ export function wireSplitters() {
       settings.listW = Math.max(200, Math.min(app.clientWidth - settings.folderW - 300, ev.clientX - settings.folderW - 5));
     }
   });
+  for (const d of DIVIDERS) wireDivider(d);
+}
+
+// The divider of a list's column (d of DIVIDERS) shows nothing of its own: over the gap between the
+// cell and the one after it in a row (and 1 px to each side) the mouse is a column resizer, and a
+// drag from there sets the cell's width for the layout shown. A press that does not move 3 px stays
+// the click it is anywhere else on the row, and a double click there gives a dragged column the
+// width of one never dragged again. A line marks the divider down the rows once the mouse has
+// rested on it for half a second, so that a mouse only crossing it draws none, and during the drag.
+// Half a second is how long Chromium waits before it shows a tooltip, which a page cannot read.
+function wireDivider(d) {
+  const rows = $(d.rows);
+  let rest = 0, resizing = false;
+  const key = () => d.key + ($("app").classList.contains("horizontal") ? "Stacked" : "");
+  // the cell of the row under the mouse, when the mouse is on the gap between it and the one after it
+  const atEdge = e => {
+    const cell = e.target.closest?.(d.row)?.querySelector(d.cell), next = cell?.nextElementSibling;
+    return (next && e.clientX >= cell.getBoundingClientRect().right - 1 && e.clientX <= next.getBoundingClientRect().left + 1) ? cell : null;
+  };
+  const hover = on => {
+    if (on === rows.classList.contains("col-edge")) return;
+    rows.classList.toggle("col-edge", on);
+    clearTimeout(rest);
+    if (on) rest = setTimeout(() => rows.classList.add("col-line"), 500); else rows.classList.remove("col-line");
+  };
+  rows.addEventListener("mousemove", e => { if (!resizing) hover(!!atEdge(e)); });
+  rows.addEventListener("mouseleave", () => { if (!resizing) hover(false); });
+  rows.addEventListener("mousedown", e => {
+    const cell = e.button === 0 ? atEdge(e) : null;
+    if (!cell) return;
+    // neither a drag of the row nor selected text; the list takes the focus as for any press on a row
+    e.preventDefault();
+    rows.closest("[tabindex]")?.focus({ preventScroll: true });
+    document.body.classList.add("dragging");
+    // The cell is at least min wide, or as narrow as it is now. How far it grows is the style
+    // sheet's to say, so what is kept in the end is the width the cell then has, and nothing new
+    // when that is the width it began with.
+    const k = key(), before = settings[k], fu = settings.textPct / 100, was = cell.getBoundingClientRect().width, least = Math.min(was, d.min * fu);
+    const move = ev => {
+      if (!ev.buttons) return up(ev);          // released where no mouseup came from
+      if (!resizing && Math.abs(ev.clientX - e.clientX) < 3) return;
+      if (!resizing) { resizing = true; clearTimeout(rest); rows.classList.add("col-edge", "col-line"); document.body.classList.add("col-resizing"); }
+      settings[k] = Math.max(1, Math.round(Math.max(least, was + ev.clientX - e.clientX) / fu));
+      applyLayout();
+    };
+    const up = ev => {
+      document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up);
+      document.body.classList.remove("dragging", "col-resizing");
+      if (!resizing) return;
+      resizing = false;
+      const now = (cell.isConnected ? cell : rows.querySelector(`${d.row} ${d.cell}`))?.getBoundingClientRect().width ?? was;
+      settings[k] = Math.round(now) === Math.round(was) ? before : Math.max(1, Math.round(now / fu));
+      applyLayout();
+      hover(!!atEdge(ev));
+      if (settings[k] !== before) saveSettings();
+      // neither the click that ends the drag nor a double click it completes is one on the row under the mouse
+      const eat = c => { c.stopPropagation(); c.preventDefault(); };
+      addEventListener("click", eat, true); addEventListener("dblclick", eat, true);
+      setTimeout(() => { removeEventListener("click", eat, true); removeEventListener("dblclick", eat, true); });
+    };
+    document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
+  });
+  // A double click on the divider of a dragged column, before the list's own double click on the
+  // row: the column is never dragged again. On one never dragged, the double click is the row's.
+  rows.addEventListener("dblclick", e => {
+    const k = key();
+    if (settings[k] == null || !atEdge(e)) return;
+    e.stopPropagation(); e.preventDefault();
+    settings[k] = null;
+    applyLayout(); saveSettings();
+    hover(!!atEdge(e));
+  }, true);
 }
 
 // ---------- staying awake ----------
