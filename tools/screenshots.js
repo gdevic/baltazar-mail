@@ -9,9 +9,9 @@
 //   docs/gmail-sign-in.md as docs/screenshots/signin-*.png.
 // node tools/screenshots.js --store [yahoo|gmail]
 //   A store's pictures of each edition (or of the one named), in store/<edition>/: the same scenes
-//   at the 1280x800 the stores take, in screenshots/, with a 300x300 logo and the 440x280 and
-//   1400x560 promotional tiles beside them. The Gmail edition also gets screenshots/setup.png, the
-//   page a new install opens with.
+//   but the attachment viewer's, at the 1280x800 the stores take, in screenshots/, with a 300x300
+//   logo and the 440x280 and 1400x560 promotional tiles beside them. The Gmail edition also gets
+//   screenshots/setup.png, the page a new install opens with.
 const { chromium } = require("playwright");
 const path = require("path");
 const fs = require("fs");
@@ -522,23 +522,26 @@ async function scenes(b, o) {
   await page.mouse.move(W - 5, H - 5);
   await shot("light.png");
 
-  // 2. the attachment viewer: the design thread's PDF review
-  await openWebsite();
-  await page.locator("#rows .row").nth(DESIGN_ROW).click();
-  await page.waitForFunction(s => document.getElementById("r-subject").textContent === s, DESIGN_MSG.headers.subject);
-  await page.waitForSelector("#r-attach .att-card");
-  await page.locator("#r-attach .att-card").first().click();
-  const pdfFrame = async () => { for (let i = 0; i < 100; i++) { const f = page.frames().find(f => f.url().endsWith("/render.html") && !f.isDetached()); if (f) return f; await page.waitForTimeout(100); } };
-  const viewerFrame = await pdfFrame();
-  await viewerFrame.waitForFunction(() => document.querySelectorAll(".page canvas, .canvasWrapper canvas").length >= 1 && document.querySelector(".textLayer span"), null, { timeout: 20000 });
-  // zoomed out to show the whole first page
-  for (let i = 0; i < 3; i++) { await page.locator("#v-zout").click(); await page.waitForTimeout(250); }
-  await viewerFrame.waitForFunction(() => document.querySelector(".textLayer span"), null, { timeout: 20000 });
-  await page.waitForTimeout(800);
-  await page.mouse.move(W - 5, H - 5);
-  await shot("viewer.png");
-  await viewerFrame.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-  await page.waitForSelector("#viewer.hidden", { state: "attached" });
+  // 2. the attachment viewer: the design thread's PDF review. The README's picture only: the
+  // stores take six pictures at most, and this one shows a document more than it shows the mail.
+  if (!o.store) {
+    await openWebsite();
+    await page.locator("#rows .row").nth(DESIGN_ROW).click();
+    await page.waitForFunction(s => document.getElementById("r-subject").textContent === s, DESIGN_MSG.headers.subject);
+    await page.waitForSelector("#r-attach .att-card");
+    await page.locator("#r-attach .att-card").first().click();
+    const pdfFrame = async () => { for (let i = 0; i < 100; i++) { const f = page.frames().find(f => f.url().endsWith("/render.html") && !f.isDetached()); if (f) return f; await page.waitForTimeout(100); } };
+    const viewerFrame = await pdfFrame();
+    await viewerFrame.waitForFunction(() => document.querySelectorAll(".page canvas, .canvasWrapper canvas").length >= 1 && document.querySelector(".textLayer span"), null, { timeout: 20000 });
+    // zoomed out to show the whole first page
+    for (let i = 0; i < 3; i++) { await page.locator("#v-zout").click(); await page.waitForTimeout(250); }
+    await viewerFrame.waitForFunction(() => document.querySelector(".textLayer span"), null, { timeout: 20000 });
+    await page.waitForTimeout(800);
+    await page.mouse.move(W - 5, H - 5);
+    await shot("viewer.png");
+    await viewerFrame.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await page.waitForSelector("#viewer.hidden", { state: "attached" });
+  }
 
   // 3. dark, messages above the preview: the design thread as a conversation, and the undo
   // history open over it with its oldest action taken back alone. The mailbox is put back after.

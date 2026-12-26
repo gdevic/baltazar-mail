@@ -75,7 +75,7 @@ Small promotional tile (440 x 280): `promo-small.png`
 
 Large promotional tile (1400 x 560): `promo-large.png`
 
-Screenshots (1280 x 800), in this order: `screenshots/light.png`, `screenshots/viewer.png`, `screenshots/rules.png`, `screenshots/dark.png`, `screenshots/contacts.png`, `screenshots/attachments.png`, `screenshots/settings.png`. The Chrome Web Store takes five at most: leave out `screenshots/contacts.png` and `screenshots/settings.png` there.
+Screenshots (1280 x 800), in this order: `screenshots/light.png`, `screenshots/rules.png`, `screenshots/dark.png`, `screenshots/contacts.png`, `screenshots/attachments.png`, `screenshots/settings.png`. Microsoft Edge Add-ons takes six at most, which is all of them. The Chrome Web Store takes five at most: leave out `screenshots/settings.png` there.
 
 Video, in the YouTube video URL field on Edge and the promo video field on the Chrome Web Store: https://www.youtube.com/watch?v=6GOG74DJBQA
 
