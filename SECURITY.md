@@ -30,11 +30,11 @@ The two extensions are the same code with one module swapped: the adapter that t
 Yahoo:
 
 - The extension reuses the browser's Yahoo session and never sees a password.
-- When Yahoo asks to confirm the sign-in, or there is no session, the Sign in button opens Yahoo's own page in a window of its own. The extension cannot read that window (it has no permission to run scripts in pages), closes it once the session works, and never opens it by itself.
+- When Yahoo asks to confirm the sign-in, or there is no session, the Sign in button opens Yahoo's own page in a separate window. The extension cannot read that window (it has no permission to run scripts in pages), closes it once the session works, and never opens it by itself.
 
 Gmail:
 
-- The extension signs in through Google's own page, with an OAuth client of your own, whose Client ID the sign-in page keeps (a build may carry one instead). No client secret is used or stored; the implicit grant needs none.
+- The extension signs in through Google's own page, with your own OAuth client, whose Client ID the sign-in page keeps (a build may carry one instead). No client secret is used or stored; the implicit grant needs none.
 - The setup guide links only to fixed addresses of Google's console, with at most the digits of the Client ID's project number added.
 - The extension holds only an access token, in session storage. It lasts an hour and is renewed silently, for the signed-in account only: Google is told which account, and a token for any other is refused.
 - The token never appears in a URL the extension requests.
@@ -64,7 +64,7 @@ Styles:
 - A style can still pick an image by what it sees of the page it is shown in: the window's width, a dark or light theme, the kind of pointer, what the pointer is over, the direction of the text and the message's own structure. It can also tell that the message was printed, how long it was open, that it was scrolled to its end, that a reply was begun, and which of the fonts it asks for are installed. In the Gmail extension such an image comes from the sender's server, which learns that much (PRIVACY.md says so).
 - A printed message is kept in its own section, so that its styles do not change the printed header. A crafted style sheet can still lay the message over it.
 - A reply or forward carries none of the sender's style sheets, which would otherwise apply to your own text too. What they give the quoted message is written into its elements, worked out in a frame that runs and loads nothing.
-- The composer keeps the pictures it holds back under attribute names of its own. Those names are dropped from any message, paste or draft put into it, so a sender cannot use them to change a link, a picture or a style as the message is sent.
+- The composer keeps the pictures it holds back under its own attribute names. Those names are dropped from any message, paste or draft put into it, so a sender cannot use them to change a link, a picture or a style as the message is sent.
 
 ### Attachments
 

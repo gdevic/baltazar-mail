@@ -8,7 +8,7 @@ What Baltazar Mail does, in full. The two editions, for Yahoo Mail™ and for Gm
 - The sender column of the message list can be made wider or narrower: drag the border between the sender and the subject, where the mouse turns into a column resizer. Contacts and Rules have the same border after the name, and each list keeps a width for each of the two layouts. A double-click on the border gives the column its usual width again.
 - Sixteen palettes, eight light and eight dark in a range of hues and mostly in light and dark pairs (two of them plain black and white), and a contrast slider.
 - One text size setting that scales the whole interface and the message, and a row height setting.
-- A zoom for the message pane alone, in the reader and the composer, shown for a moment over the pane (+, - and 0, Ctrl+= / Ctrl+- / Ctrl+0 in the composer, or Ctrl+wheel over it). In Contacts these zoom the person's recent messages, which keep a size of their own.
+- A zoom for the message pane alone, in the reader and the composer, shown for a moment over the pane (+, - and 0, Ctrl+= / Ctrl+- / Ctrl+0 in the composer, or Ctrl+wheel over it). In Contacts these zoom the person's recent messages, which keep their own size.
 - A Starred view across all folders but Spam and Trash.
 - Remote images loaded automatically except in Spam and Trash.
 - A picture that cannot load, because its sender's server no longer has it or its sender's mail program gave it no usable address (it is then among the attachments under the message), shows in its place the text its sender wrote for it (its alt text), styled as the sender styled it, or nothing when it has none, never a broken-image icon. A reply or forward still carries the picture itself.
@@ -59,7 +59,7 @@ The Folders heading above your own folders creates top-level folders and opens o
 
 ## Linked mailboxes
 
-In the Yahoo™ edition, a mailbox you added to your Yahoo account, such as a Gmail™ address, has a section of its own in the folder list, between the main folders of your Yahoo account and the Folders heading. The section has a heading with the mailbox's name at Yahoo, or its address when it has no name, followed by its Inbox, Draft, Sent, Archive, Spam and Trash and its own folders. Click the heading to close or open the section. A closed section's heading shows the unread count of its Inbox, in bold, and the new-mail dot when new mail came to one of its folders. Right-click the heading to give the section a name of your own; an empty name brings the first name back. The folder filter lists the folders of your Yahoo account first, then each section that has a matching folder.
+In the Yahoo™ edition, a mailbox you added to your Yahoo account, such as a Gmail™ address, has its own section in the folder list, between the main folders of your Yahoo account and the Folders heading. The section has a heading with the mailbox's name at Yahoo, or its address when it has no name, followed by its Inbox, Draft, Sent, Archive, Spam and Trash and its own folders. Click the heading to close or open the section. A closed section's heading shows the unread count of its Inbox, in bold, and the new-mail dot when new mail came to one of its folders. Right-click the heading to give the section another name; an empty name brings the first name back. The folder filter lists the folders of your Yahoo account first, then each section that has a matching folder.
 
 You read, mark, star, archive, delete and move the mail of an added mailbox as you do your other mail, with undo. Its mail stays in its own folders, since Yahoo refuses a move between mailboxes: Delete moves a message to that mailbox's Trash, Archive and Spam move it to that mailbox's Archive and Spam, Not spam and Undelete move it to that mailbox's Inbox, and Move offers that mailbox's folders only. A folder of another mailbox does not take a message you drag onto it, and the status line says so. A search of all mail and Starred list the mail of every mailbox, and name the section before the folder of an added mailbox's message. When a selection holds mail of more than one mailbox, the extension moves nothing and asks you to select one mailbox's mail at a time.
 
@@ -69,7 +69,7 @@ Rules act on the mail of your Yahoo account only. The folders and messages of an
 
 ## Search
 
-Search is scoped to the open folder and its subfolders, listing only their matches; one line below them counts the matches in other folders (Spam and Trash aside) and searches all mail with a click, as the scope chip does. A match in a subfolder names that subfolder after its subject, and a search of all mail names the folder of every match; a match in the folder you searched names none, as the heading above the list does. A sender or subject the column cuts short, in any list of messages, shows whole when the pointer rests on it, with the folder on a line of its own.
+Search is scoped to the open folder and its subfolders, listing only their matches; one line below them counts the matches in other folders (Spam and Trash aside) and searches all mail with a click, as the scope chip does. A match in a subfolder names that subfolder after its subject, and a search of all mail names the folder of every match; a match in the folder you searched names none, as the heading above the list does. A sender or subject the column cuts short, in any list of messages, shows whole when the pointer rests on it, with the folder on a separate line.
 
 Words must all match; `AND`, `OR`, `NOT` (or a leading `-`), parentheses, quoted phrases and the fields `from:` `to:` `subject:` `has:attachment` `is:starred` `is:read` `is:unread` `after:` `before:` refine it. The `?` in the search box explains the syntax.
 
@@ -81,12 +81,12 @@ Right-click a message › Show conversation, or `w`, lists its conversation in p
 
 - New message, reply, reply all and forward (with the original's attachments), and drafts saved automatically.
 - Rich-text or plain-text editing with fonts (each listed in its own face, and the default one shown in Settings › Writing on a line you can type over), sizes and colours.
-- A symbol picker in the rich-text toolbar (Ω: sixteen common symbols such as 👍 ☐ ☑ € → °, and under a line up to sixteen of your own, newest first, kept between sessions: the text symbols found in the mail you open from people you write to and in your own sent mail, and any symbol you paste on its own into the composer; never colour emoji).
+- A symbol picker in the rich-text toolbar (Ω: sixteen common symbols such as 👍 ☐ ☑ € → °, and under a line up to sixteen of yours, newest first, kept between sessions: the text symbols found in the mail you open from people you write to and in your own sent mail, and any single symbol you paste into the composer; never colour emoji).
 - Pasted or dropped inline images, attachments, and undo-send.
 
 Formatted text pasted or dropped in from another app or a web page is cleaned like any other text the composer holds, and keeps only the pictures the composer can show: any other gives way to its alternative text, so an emoji that a chat app or web page draws as a picture arrives as the character itself, and what you see is what is sent.
 
-A reply or forward quotes the original as the reader shows it. Baltazar Mail has no signature of its own: it adds the one saved in your Yahoo Mail or Gmail settings, when there is one, to new messages, replies and forwards, and to what a rule sends.
+A reply or forward quotes the original as the reader shows it. Baltazar Mail keeps no signature: it adds the one saved in your Yahoo Mail or Gmail settings, when there is one, to new messages, replies and forwards, and to what a rule sends.
 
 Click a picture in the message to size it (Small, Medium, Large, Original, or drag its corner) or delete it (Ctrl+Z brings it back). A picture made smaller is sent whole, as Gmail and Outlook do, so it can be opened at full size; Settings › Writing can send it at the size shown instead, for a smaller message (twice the shown width, so it stays sharp on high-density screens; GIFs go whole to keep their animation, and drafts always keep the whole picture).
 
@@ -166,7 +166,7 @@ An action that could not be sent says so in the same notice, to be done again: o
 
 - New mail dots the folder it came to (Inbox, or where a filter or rule filed it) unless you were looking at it, until you open that folder, and the tab icon and toolbar button when it comes while you are in another app or tab, until you are back (handy for a pinned tab).
 - Contact cards (right-click a message › About sender..., or hover an address in the message header) with the person's recent messages, each opening in its folder, and a link to the person in Contacts.
-- Printing: the open message, or all the selected messages as one document. The print dialog opens in a tab of its own, which closes when you print or cancel; until then the mail tab says it is paused, since the browser holds it while the dialog is open.
+- Printing: the open message, or all the selected messages as one document. The print dialog opens in a new tab, which closes when you print or cancel; until then the mail tab says it is paused, since the browser holds it while the dialog is open.
 - Anything that failed is shown in a bar under the top bar, with details to copy for a bug report.
 - All settings are kept between sessions, with links at the top of Settings to Baltazar Mail's home page (its name) and to Gmail's or Yahoo's own.
 - A copy installed from a release ZIP shows an Update button beside the gear when a newer release is out.

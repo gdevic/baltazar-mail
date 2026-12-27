@@ -4,7 +4,7 @@ A mail client holds the keys to your mailbox, so Baltazar Mail is built with sec
 
 ## Your mail goes only to your mail service
 
-Baltazar Mail has no server of its own. Each extension talks only to its mail service, Yahoo Mail™ or Gmail™, and the browser itself enforces it: the extension's security policy lets its pages connect to no other address. There are two exceptions: a copy installed from a ZIP asks GitHub once a day whether a newer release exists, sending nothing about you or your mail, and in the Gmail edition the images in a message load from their senders' servers when your setting allows. The [privacy statement](https://github.com/gdevic/baltazar-mail/blob/main/PRIVACY.md) lists every address it talks to and everything it keeps on your computer.
+Baltazar Mail has no server. Each extension talks only to its mail service, Yahoo Mail™ or Gmail™, and the browser itself enforces it: the extension's security policy lets its pages connect to no other address. There are two exceptions: a copy installed from a ZIP asks GitHub once a day whether a newer release exists, sending nothing about you or your mail, and in the Gmail edition the images in a message load from their senders' servers when your setting allows. The [privacy statement](https://github.com/gdevic/baltazar-mail/blob/main/PRIVACY.md) lists every address it talks to and everything it keeps on your computer.
 
 ## Your password and sign-in
 

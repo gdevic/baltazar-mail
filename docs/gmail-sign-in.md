@@ -1,8 +1,8 @@
 # Signing in to Baltazar Mail for Gmail™
 
-The first time Baltazar Mail for Gmail starts, it opens its own tab, and its sign-in page walks you through a one-time setup: you make a Google™ client of your own on Google's pages, and then sign in. This page shows each step as the extension shows it. The pictures are of the light theme; the page follows the theme you choose in Settings. The Client ID in them is invented. For the same steps as plain text, the classic setup for several accounts, and every error of Google's with its fix, see [google-setup.md](google-setup.md).
+The first time Baltazar Mail for Gmail starts, it opens its own tab, and its sign-in page walks you through a one-time setup: you make your own Google™ client on Google's pages, and then sign in. This page shows each step as the extension shows it. The pictures are of the light theme; the page follows the theme you choose in Settings. The Client ID in them is invented. For the same steps as plain text, the classic setup for several accounts, and every error of Google's with its fix, see [google-setup.md](google-setup.md).
 
-## Why a client of your own
+## Why your own client
 
 Google lets an app reach a mailbox only through an OAuth client registered with Google, which it knows by its Client ID. Baltazar Mail has no server and no shared client, so you make one for yourself. The quick way, which the guide starts with, is Google's Personal mode: free, with no review by Google, no warning on Google's pages and no weekly expiry; only the Google account that made the client can sign in with it. Your mail then goes only between your browser and Google.
 
@@ -36,7 +36,7 @@ Click **Sign in with Google**. Google's window opens, and while it is open the p
 
 ![A sign-in whose window was closed early: the reason, and the list of what Google's window may have said, with the fix for redirect_uri_mismatch open](screenshots/signin-help.png)
 
-The page stays, says what went wrong and what to do. When Google's window closed before the end, it may have shown an error of its own, which the extension cannot see: find its words under **What did Google's window say?** and open them for the fix. The most common is `redirect_uri_mismatch`, a client that does not list this copy's redirect address; its entry has the address to copy and a button to your clients. Google can take from five minutes to a few hours to apply a change to a client.
+The page stays, says what went wrong and what to do. When Google's window closed before the end, it may have shown an error, which the extension cannot see: find its words under **What did Google's window say?** and open them for the fix. The most common is `redirect_uri_mismatch`, a client that does not list this copy's redirect address; its entry has the address to copy and a button to your clients. Google can take from five minutes to a few hours to apply a change to a client.
 
 When Google signed you in but the Gmail API is still off, the page links to it and the button becomes **Continue**: switch the API on, wait a minute and press it, and the sign-in finishes without another Google window.
 

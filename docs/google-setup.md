@@ -1,6 +1,6 @@
 # Google Cloud™ setup for Baltazar Mail for Gmail™
 
-Google™ lets an app reach a Gmail mailbox only through an OAuth client registered with Google, identified by its Client ID. Baltazar Mail has no server and no shared client, so each user makes a client of their own: it is free, and is done once. The extension's sign-in page walks you through it step by step, with this copy's redirect address and a button for every page of Google's; this page is the same guide to read on GitHub, followed by what each of Google's errors means and notes for developers. [gmail-sign-in.md](gmail-sign-in.md) shows each step of the sign-in page with pictures.
+Google™ lets an app reach a Gmail mailbox only through an OAuth client registered with Google, identified by its Client ID. Baltazar Mail has no server and no shared client, so each user makes their own client: it is free, and is done once. The extension's sign-in page walks you through it step by step, with this copy's redirect address and a button for every page of Google's; this page is the same guide to read on GitHub, followed by what each of Google's errors means and notes for developers. [gmail-sign-in.md](gmail-sign-in.md) shows each step of the sign-in page with pictures.
 
 ## Before you start
 
@@ -24,7 +24,7 @@ There are two ways to make the client. The quick way, Google's Personal mode, ma
 5. Open [Clients](https://console.cloud.google.com/auth/clients) and click **Create client**. Under **Application type**, choose **Web application**; any **Name** will do. Of the two **Add URI** buttons, click the one under **Authorized redirect URIs** and paste the redirect address; **Authorized JavaScript origins** stays empty. Click **Create**, then copy the **Client ID**.
 6. Paste the Client ID into the sign-in page, and sign in. Google says it **hasn't verified this app**, since the app is your own and nobody else uses it: click **Advanced**, then **Go to Baltazar Mail (unsafe)**. Then allow the permission, as in the quick way.
 
-The scope the extension asks for, `https://mail.google.com/`, is one Google calls restricted, so an app made the classic way stays unverified; Google lets an unverified app be used by up to 100 accounts in all, which is plenty for a client of your own.
+The scope the extension asks for, `https://mail.google.com/`, is one Google calls restricted, so an app made the classic way stays unverified; Google lets an unverified app be used by up to 100 accounts in all, which is plenty for your own client.
 
 ## When the sign-in does not work
 
@@ -35,7 +35,7 @@ What only Google's window shows, the sign-in page lists under "What did Google's
 | Google's window says | What to do |
 |---|---|
 | Error 400: redirect_uri_mismatch | The client does not list this copy's redirect address. Open the client, add the address under **Authorized redirect URIs**, and click **Save**. Google can take from five minutes to a few hours to apply a change to a client, so if the address is there already, try again later. A client with no redirect addresses at all is not of type **Web application**: create one that is. |
-| Error 400: client_user_mismatch | The client was made in Personal mode by another Google account, and only that account can sign in with it. Choose that account, or make a client of your own while Google's page shows this account. |
+| Error 400: client_user_mismatch | The client was made in Personal mode by another Google account, and only that account can sign in with it. Choose that account, or make your own client while Google's page shows this account. |
 | Error 401: invalid_client, or deleted_client | Google does not know this Client ID: part of it is missing, or the client was deleted. Copy it again from your clients and paste it with **Use a different Client ID**. A client deleted in the last 30 days can be restored on Google's page of deleted credentials. |
 | Error 403: access_denied, or the app has not completed the Google verification process | The app is still in testing, which lets in only its test users. Open **Audience** and click **Publish app**, or add the account under **Test users**. |
 | Google hasn't verified this app | Expected for a client made the classic way. Click **Advanced**, then **Go to Baltazar Mail (unsafe)**. |
@@ -43,7 +43,7 @@ What only Google's window shows, the sign-in page lists under "What did Google's
 | Error 400: admin_policy_enforced, or access blocked by your administrator | Your organization does not let this account use apps it has not approved. Ask its administrator, or use another account. |
 | This app is blocked | Google keeps apps it has not verified away from the mail of accounts in its Advanced Protection Program, and of accounts that a parent supervises. Such an account cannot be used here. |
 | Google asks me to sign in again every week | The app is still in testing, where Google's permission lasts seven days. Open **Audience** and click **Publish app**. |
-| No window of Google's appeared | Google's sign-in opens in a window of its own, which may be behind the browser's: look for it in the taskbar or the list of windows. |
+| No window of Google's appeared | Google's sign-in opens in a separate window, which may be behind the browser's: look for it in the taskbar or the list of windows. |
 
 ## After the setup
 
@@ -51,7 +51,7 @@ The sign-in gives the extension an access token, kept in the browser's session s
 
 ## For developers
 
-A build carries a client of its own when `gmail/local.json` (ignored by git) names one; the sign-in page then shows only the button, and no guide:
+A build carries its own client when `gmail/local.json` (ignored by git) names one; the sign-in page then shows only the button, and no guide:
 
 ```json
 {

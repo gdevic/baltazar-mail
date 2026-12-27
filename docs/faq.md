@@ -6,7 +6,7 @@ Short answers, each with a link to where the guide says more.
 
 ### What is Baltazar Mail?
 
-A mail client for Yahoo Mail™ and Gmail™ that runs as a browser extension, in a tab of its own. It reads and changes your mail at your mail service directly, with no server of its own in between. See [Features](features.md) for all it does.
+A mail client for Yahoo Mail™ and Gmail™ that runs as a browser extension, in its own tab. It reads and changes your mail at your mail service directly, with no server in between. See [Features](features.md) for all it does.
 
 ### Is it free?
 
@@ -22,7 +22,7 @@ Yahoo Mail, in the edition called Baltazar Mail, and Gmail, in Baltazar Mail for
 
 ### Does it show the other mailboxes I added to my Yahoo account?
 
-Yes. Each mailbox you added in Yahoo Mail has a section of its own in the folder list, under a heading you can rename and close. You can read, mark, delete, archive and move its mail within its own folders, and a reply to its mail starts from that mailbox's address. So does a new message that you start while one of its folders is open. A message you write from its address is kept in its Draft and Sent folders. Rules act on the mail of your Yahoo account only. [Features](features.md#linked-mailboxes) has the details.
+Yes. Each mailbox you added in Yahoo Mail has its own section in the folder list, under a heading you can rename and close. You can read, mark, delete, archive and move its mail within its own folders, and a reply to its mail starts from that mailbox's address. So does a new message that you start while one of its folders is open. A message you write from its address is kept in its Draft and Sent folders. Rules act on the mail of your Yahoo account only. [Features](features.md#linked-mailboxes) has the details.
 
 ## Installing and updating
 
@@ -40,9 +40,9 @@ Not when you unzip the new release over the same folder, or when a store updates
 
 ## Gmail sign-in
 
-### Why do I have to make a Google client of my own?
+### Why do I have to make my own Google client?
 
-Google lets an app reach Gmail only through a client registered with Google, and Baltazar Mail has no server or shared client, so a copy from a store asks for one too. Making your own is free, and the sign-in page walks you through it. See [Why a client of your own](gmail-sign-in.md#why-a-client-of-your-own).
+Google lets an app reach Gmail only through a client registered with Google, and Baltazar Mail has no server or shared client, so a copy from a store asks for one too. Making your own is free, and the sign-in page walks you through it. See [Why your own client](gmail-sign-in.md#why-your-own-client).
 
 ### Can I sign in with more than one Google account?
 

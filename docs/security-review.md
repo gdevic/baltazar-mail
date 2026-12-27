@@ -24,7 +24,7 @@ Anyone who can send the user mail (body HTML and CSS, plain text, subject, displ
 Kept from the review of 8 December 2026:
 
 - A `v*` tag pushed on any commit is built, attested and published as a release; only a release started by hand must run from main. Not relevant while only the owner can push.
-- The comparison of the bundled libraries takes each source from `vendor.json` in the same commit, so a commit can name a source of its own.
+- The comparison of the bundled libraries takes each source from `vendor.json` in the same commit, so a commit can name its own source.
 - The Yahoo edition's rule sends carry no `Auto-Submitted` header, so a ring of three accounts forwarding to one another is held only by the send limits.
 - A rule read from the mailbox through Keep in mailbox comes in with the switch the draft has, unless it forwards or replies.
 
@@ -97,7 +97,7 @@ Build and release:
 
 A review is done by AI agents that had no part in writing the code, so that it looks where the code's authors would not. It is repeated before each minor release, and whenever a new surface lands: an edition, a parser of mail or files, a permission, or a change to a Content Security Policy.
 
-- **Reviewers.** Two work at once, one for each edition: one takes the shared code with the Yahoo edition, the other the Gmail edition and the supply chain (the workflows, the build and the bundled libraries). Each drives only its own edition's build, which the harness writes to a folder of its own.
+- **Reviewers.** Two work at once, one for each edition: one takes the shared code with the Yahoo edition, the other the Gmail edition and the supply chain (the workflows, the build and the bundled libraries). Each drives only its own edition's build, which the harness writes to a separate folder.
 - **What each is given.** The source at one commit, the threat model above, and the instruction to break the claims of SECURITY.md and PRIVACY.md, not to confirm them. It is told which surfaces changed since the last reviewed commit (`git diff --stat <commit>..HEAD`), but not what earlier reviews found.
 - **Blind until done.** A reviewer reads neither this file, the Reviews paragraph of SECURITY.md, BUGS.md, the history of earlier fixes, nor tools/review.js until its own findings are written; then it says which of them repeat an earlier finding or get past its fix.
 - **Shown in the real extension.** A finding counts only when a script shows it: the reviewer plants hostile mail in the mocked Yahoo of tools/harness.js (`launch()`) or the mocked Gmail of tools/gmail-mock.js (`launch({ provider: "gmail" })`) and runs the real built extension against it, never against a real host; outgoing mail and sign-in can also be shown with Node scripts over their modules, and the supply chain with scripts in a throw-away clone. Anything not shown goes under hardening. Every confirming script is kept until the findings are decided.
