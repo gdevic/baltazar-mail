@@ -547,6 +547,16 @@ const lastMod = () => modsOf().at(-1);
   ok(sorted("w1") === "INBOX,Label_1,Label_4", "a delete from All Mail undone keeps Inbox: " + sorted("w1"));
   const bad = await outcome(api.move(["x) OR y"], "TRASH"));
   ok(bad.e instanceof api.ApiError && /malformed/.test(bad.e.message), "malformed ids are refused");
+  // a message moved out of the folders a search is limited to is still in them only while it keeps
+  // one of their labels; Trash and Spam hide it, and All Mail holds whatever those two do not
+  {
+    const shownIn = (folder, ...labelIds) => ({ folder: { id: folder }, labelIds }), searched = ["Label_1", "Label_2"];
+    const still = [api.stillIn(shownIn("Label_1", "Label_1"), "Label_4", searched), api.stillIn(shownIn("INBOX", "INBOX", "Label_1"), "Label_4", searched),
+      api.stillIn(shownIn("Label_1", "Label_1"), "Label_2", searched), api.stillIn(shownIn("INBOX", "INBOX", "Label_1"), "TRASH", searched),
+      api.stillIn(shownIn("INBOX", "INBOX"), "Label_4", ["INBOX"]), api.stillIn(shownIn("SENT", "SENT"), "Label_4", ["SENT"]),
+      api.stillIn(shownIn("INBOX", "INBOX"), "Label_4", ["ALL"]), api.stillIn(shownIn("INBOX", "INBOX"), "SPAM", ["ALL"])];
+    ok(still.join() === "false,true,true,false,false,true,true,false", "a moved message is still in a search's folders while it keeps one of their labels: " + still.join());
+  }
   // more than ten go in bulk
   const many = ["m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "p1", "p3", "p4"];
   mock.calls.length = 0;

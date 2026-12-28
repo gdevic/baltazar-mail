@@ -12,7 +12,7 @@ import { parse, check } from "./query.js";
 import { plural } from "./text.js";
 import { arrange } from "./thread.js";
 import { $, STARRED, STARRED_Q, folderName, folderType, inboxId, isHidden, placeName, plainSubject,
-  sameAcct, state, subfolders } from "./state.js";
+  sameAcct, state, stillIn, subfolders } from "./state.js";
 import { handleError, notify, status } from "./notices.js";
 import { renderFolders, showNew } from "./folders.js";
 import { clearMarks, listSettled, loadList, nextList, renderList, select, showListHead } from "./list.js";
@@ -97,8 +97,10 @@ function leaveView() {
   if (state.loading) return;
   const old = memoryOf(state.view), folderId = state.view.kind === "folder" ? state.view.folderId : null;
   const mem = { cursorId: state.messages[state.selected]?.id ?? null, marked: [...state.marked], openId: state.openId, scrollTop: $("rows").scrollTop };
-  // every row loaded is kept, so that the list comes back as long as it was, where it was scrolled to
-  if (folderType(state.byId.get(folderId)) !== "TRASH") Object.assign(mem, { rows: state.messages, more: state.more, elseN: state.elseN, folderId });
+  // every row loaded is kept, so that the list comes back as long as it was, where it was scrolled to;
+  // a search of a folder and its subfolders also keeps which folders those are (scopeIds)
+  const scopeIds = state.view.kind === "search" && state.view.scope?.ids?.length ? state.view.scope.ids : null;
+  if (folderType(state.byId.get(folderId)) !== "TRASH") Object.assign(mem, { rows: state.messages, more: state.more, elseN: state.elseN, folderId, scopeIds });
   if (key) viewMemory.set(key, mem); else state.view.memory = mem;
   keptViews.delete(old);
   if (mem.rows) keptViews.add(mem);
@@ -106,14 +108,19 @@ function leaveView() {
 }
 // Messages that left the views they were kept in are taken out of those views' kept rows, so they
 // do not show there again in the moment before the refresh: moved to dest, out of every folder but
-// dest and a label the message keeps (Gmail: labelIds), and when dest is Trash or Spam, out of
-// every search and conversation too; deleted for good (no dest), out of every view. A row that
-// stays is shown in dest.
+// dest and a label the message keeps (Gmail: labelIds), and out of a search of a folder and its
+// subfolders (scopeIds) once the message is in none of them, which is then one more of that
+// search's matches in other folders; when dest is Trash or Spam, out of every search and
+// conversation too; deleted for good (no dest), out of every view. A row that stays is shown in
+// dest.
 export function forgetKept(ids, dest = null) {
   const gone = new Set(ids), out = !dest || outOfMail(dest);
-  const stays = (mem, m) => !out && (!mem.folderId || mem.folderId === dest.id || (m.folder?.id !== mem.folderId && !!m.labelIds?.includes(mem.folderId)));
+  const stays = (mem, m) => !out && (mem.scopeIds ? stillIn(m, dest, mem.scopeIds)
+    : !mem.folderId || mem.folderId === dest.id || (m.folder?.id !== mem.folderId && !!m.labelIds?.includes(mem.folderId)));
   for (const mem of keptViews) {
+    const held = mem.rows.length;
     mem.rows = mem.rows.filter(m => !gone.has(m.id) || stays(mem, m));
+    if (mem.scopeIds && !out) mem.elseN += held - mem.rows.length;
     if (!out) for (const m of mem.rows) if (gone.has(m.id)) m.folder = { ...(m.folder || {}), id: dest.id, name: dest.name };
   }
 }

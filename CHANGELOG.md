@@ -2,6 +2,12 @@
 
 What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you will notice, newest first, so you can tell whether an update is worth installing now. A line that names one edition is for that edition alone; the others are for both. Unreleased lists what the next release will bring. The commit history holds every change, with those to the tests and the documentation.
 
+## Unreleased
+
+### Fixed
+
+- In a search of a folder, a message you move to a folder outside it leaves the results, as it does in the folder itself, and the line under the results counts it among the matches in other folders. The message stayed in the results before, with only its new folder named after the subject. A search of all mail keeps a moved message, as before.
+
 ## 0.28.0 (2026-12-27)
 
 ### New

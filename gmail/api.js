@@ -1032,6 +1032,9 @@ async function relabel(ids, changes) {
   return { ok, failed, error };
 }
 
+// A label the user made, which is a folder of its own; the system labels and All Mail are not.
+const isUser = l => labelName.has(l) && !SYSTEM[l] && l !== ALL;
+
 // A move takes away Inbox, Spam and Trash, and the user label of the folder the message is shown
 // in (from: id -> folder id, as the client shows it), and adds the target's label; All Mail adds
 // nothing, which is Gmail's archive. Its other user labels stay, as Gmail keeps them, also in
@@ -1047,7 +1050,6 @@ export async function move(ids, folderId, { from = {} } = {}) {
     const got = await batch(missing.map(id => ({ method: "GET", path: `/messages/${id}`, query: { format: "minimal", fields: "id,labelIds" } })), UNITS.head);
     got.forEach((r, i) => { if (r.status === 200 && r.json) labelsOf.set(missing[i], r.json.labelIds || []); });
   }
-  const isUser = l => labelName.has(l) && !SYSTEM[l] && l !== ALL;
   const keepUser = isSpamOrTrash(to);
   const changes = new Map();
   for (const id of ids) {
@@ -1069,6 +1071,20 @@ export async function move(ids, folderId, { from = {} } = {}) {
     return { ms: Math.round(performance.now() - t1), ok: u.ok, failed: u.failed };
   };
   return { ms: Math.round(performance.now() - t0), ok: r.ok, failed, undo };
+}
+
+// Whether a message moved to the folder to is still in one of the folders ids, for a list that
+// holds those folders' mail (a search of a folder and its subfolders). It is when to is one of
+// them. Trash and Spam otherwise hide it from every other folder's list, and All Mail holds every
+// message outside those two. Else it has to keep one of their labels through the move, which
+// takes away Inbox, Spam, Trash and the user label of the folder it is shown in (see move).
+export function stillIn(m, to, ids) {
+  const dest = String(to);
+  if (ids.includes(dest)) return true;
+  if (isSpamOrTrash(dest)) return false;
+  if (ids.includes(ALL)) return true;
+  const origin = String(m?.folder?.id ?? "");
+  return (m?.labelIds || []).some(l => ids.includes(l) && !FOLDER_LABELS.has(l) && !(l === origin && isUser(l)));
 }
 
 // Permanent removal: messages in Trash, and the saved copy of a draft being discarded.

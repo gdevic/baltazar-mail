@@ -56,6 +56,11 @@ export const folderType = f => f ? (SYSTEM_ORDER.find(t => f.types?.includes(t))
 // Whether messages can be moved into a folder, by dragging them there or with the move picker: the
 // edition names the folder types that take none (api.NO_MOVE_INTO).
 export const takesMove = f => !api.NO_MOVE_INTO.some(t => f.types?.includes(t));
+// Whether a message moved to the folder dest is still in one of the folders ids, for a list that
+// holds those folders' mail (a search of a folder and its subfolders): dest is one of them, or the
+// edition says the message is in another of them still (api.stillIn: where a message has the
+// labels of several folders, a move takes away one).
+export const stillIn = (m, dest, ids) => ids.includes(dest.id) || !!api.stillIn?.(m, dest.id, ids);
 // The primary account is the one whose Inbox is folder 1, as Yahoo numbers it; where no such folder
 // names an account it is account 1, which is also what a provider without accounts gives every
 // folder. A folder that names no account is the primary's. A folder of any other account is a linked

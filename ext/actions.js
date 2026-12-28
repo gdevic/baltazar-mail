@@ -6,12 +6,12 @@ import * as compose from "./compose.js";
 import * as contacts from "./contacts.js";
 import * as people from "./people.js";
 import { plural } from "./text.js";
-import { folderByType, folderName, folderType, inboxId, sameAcct, state } from "./state.js";
+import { folderByType, folderName, folderType, inboxId, sameAcct, state, stillIn } from "./state.js";
 import { handleError, notify, status } from "./notices.js";
 import { fresh, grew, listDirty, refreshStarredCount, unreadNow,
   updateFolderCounts } from "./folders.js";
-import { loadList, paintRow, refreshLater, renderList, rowEl, select, settles, targetIds,
-  updateToolbar } from "./list.js";
+import { loadList, paintRow, refreshLater, renderList, rowEl, select, settles, showListHead,
+  targetIds, updateToolbar } from "./list.js";
 import { flagKept, forgetKept } from "./views.js";
 import { clearReader, keptUnread, open, readerRow } from "./reader.js";
 import { cancelSend, pendingSends } from "./writing.js";
@@ -257,6 +257,14 @@ async function toLatestDraft(rows) {
   m.id = id;
 }
 
+// A search of a folder counts its matches in other folders (state.elseN), on a line under its list
+// or in its heading: n more of them, or as many fewer for a negative n, while that search is shown.
+function countElsewhere(v, n) {
+  if (!n || state.view !== v) return;
+  state.elseN = Math.max(0, state.elseN + n);
+  showListHead(v);
+}
+
 // To a folder. Null when every message is in it already, or is being moved already (preparing: its
 // draft being saved first). The move shows at once, for every message asked for, and send (act's)
 // makes the request in its turn; without it the request is made at once. What the mail service
@@ -281,16 +289,25 @@ export async function moveRows(given, dest, send = work => work()) {
   // the history's words come from the rows as they were: whether a message was the user's own
   // (Sent, Drafts) decides whom it names
   const said = rows.map(m => ({ ...m }));
-  const v = state.view;
-  const leaves = v.kind === "folder" ? v.folderId !== dest.id
-    : ["TRASH", "BULK"].includes(folderType(dest)) && !v.scope?.ids?.includes(dest.id);
+  // The messages that leave the list (out). A folder's list holds that folder's mail, and a search
+  // of a folder with its subfolders (scope) holds theirs: a message that is in none of them any
+  // more leaves, and the search counts it among its matches in other folders (counted), which
+  // leave out Trash and Spam. A search of all mail, Starred and a conversation hold mail of every
+  // folder, and lose a message only to Trash or Spam.
+  const v = state.view, scope = v.kind === "search" && v.scope?.ids?.length ? v.scope.ids : null, rowOf = new Map(rows.map(m => [m.id, m]));
+  const out = v.kind === "folder" ? (v.folderId !== dest.id ? ids : [])
+    : scope ? ids.filter(id => !stillIn(rowOf.get(id), dest, scope))
+    : outOfMail(dest) ? ids : [];
+  const counted = new Set(scope && !outOfMail(dest) ? out.filter(inList) : []);
   // what the list shows now, to put back: the rows leaving it (takeOut), and each row staying with
   // its folder
   const gone = new Set(ids), folders = new Map(rows.map(m => [m.id, m.folder]));
   userCounts(user, () => { for (const o of moving) { bumpFolder(o.from, -1, o.unread ? -1 : 0); bumpFolder(dest.id, 1, o.unread ? 1 : 0); } });
-  const putRows = leaves ? takeOut(ids) : null;
+  countElsewhere(v, counted.size);
+  const putRows = out.length ? takeOut(out) : null;
   forgetKept(ids, dest);
-  if (!leaves) { for (const m of byIds(ids)) m.folder = { ...(m.folder || {}), id: dest.id, name: dest.name }; renderList(); }
+  // the rows that stay, which are those of ids the list still holds, are shown in dest
+  if (out.length < ids.length) { for (const m of byIds(ids)) m.folder = { ...(m.folder || {}), id: dest.id, name: dest.name }; renderList(); }
   // messages that came into the folder being shown are listed once the changes are over
   if (v.kind === "folder" && v.folderId === dest.id) listDirty.add(dest.id);
   // the open message moved from outside the list leaves the reader
@@ -299,8 +316,9 @@ export async function moveRows(given, dest, send = work => work()) {
   const putBack = back => {
     const set = new Set(back);
     userCounts(user, () => { for (const o of moving) if (set.has(o.id)) { bumpFolder(o.from, 1, o.unread ? 1 : 0); bumpFolder(dest.id, -1, o.unread ? -1 : 0); } });
+    countElsewhere(v, -back.filter(id => counted.has(id)).length);
     if (putRows) putRows(back);
-    else if (state.view === v) { for (const m of byIds(back)) m.folder = folders.get(m.id); renderList(); }
+    if (out.length < ids.length && state.view === v) { for (const m of byIds(back)) m.folder = folders.get(m.id); renderList(); }
     updateFolderCounts();
   };
   let r;

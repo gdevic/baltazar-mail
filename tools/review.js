@@ -2358,6 +2358,38 @@ scenario("the undo of a move from a search sends each message back to its own fo
   expect(marked === 2 && back.length === 2 && to("MSG1_1").join() === "1" && to("MSG31_1").join() === "31", "each message moves back to the folder it came from: " + JSON.stringify({ marked, back }));
 });
 
+// A search of a folder holds the mail of that folder and its subfolders, as the folder's own list
+// holds the folder's: what is moved out of them leaves it, and is one more match in other folders.
+scenario("a search of a folder loses a message moved out of its folders, and counts it elsewhere", async ({ page, calls, mock }, expect) => {
+  const found = [1, 2, 3].map(i => ({ ...msg(i, "31"), folder: { id: "31", name: "Projects" } }));
+  mock.handler = ({ name, top, uri }) => {
+    const q = name === "messageGroups.getList" ? decodeURIComponent(uri) : "";
+    return /movedout/.test(q) ? { responses: [{ id: top.id, httpCode: 200, response: { result: { messages: /-folderId:31/.test(q) ? [msg(4, "1")] : found, query: {} } } }] } : undefined;
+  };
+  const rows = n => page.waitForFunction(n => document.querySelectorAll("#rows .row").length === n, n, { timeout: 5000 }).catch(() => {});
+  // the rows listed, the line under them that counts the matches in other folders, and the folders the rows name
+  const shown = async () => [await page.locator("#rows .row").count(), (await page.locator("#rows .elsewhere span").allTextContents()).join(), (await page.locator("#rows .row .sb em").allTextContents()).join()];
+  const moves = () => calls.filter(c => c.name === "messages.move").flatMap(c => c.envelope.requests.map(r => r.payload.message.folder.id));
+  const moved = async n => { for (let i = 0; i < 50 && moves().length < n; i++) await sleep(100); };
+  await folder(page, "Projects");
+  await page.locator("#search").click(); await page.keyboard.type("movedout"); await page.keyboard.press("Enter"); await rows(3);
+  const chip = await page.locator("#search-scope").textContent(), first = await shown();
+  // dragged to a folder outside them, it leaves the list, and the line under the list counts it
+  await page.locator("#rows .row").nth(0).dragTo(folderRow(page, "Travel")); await rows(2); await moved(1);
+  const out = await shown(), to = moves();
+  // undone, it is in the search again
+  await page.locator("#list").focus(); await page.keyboard.press("z"); await rows(3); await moved(2);
+  const back = await shown(), undone = moves().slice(1);
+  // moved to a subfolder of the folder searched, it stays, and names that subfolder
+  await page.locator("#rows .row").nth(0).click(); await page.waitForTimeout(300);
+  await page.locator("#list").focus(); await page.keyboard.press("v"); await page.keyboard.type("FPGA"); await page.keyboard.press("Enter"); await moved(3); await page.waitForTimeout(300);
+  const within = await shown(), inside = moves().slice(2);
+  expect(chip === "in Projects" && first.join("|") === "3|1 match in other folders|", "the search lists the matches of the folder and its subfolder, and counts the others: " + JSON.stringify({ chip, first }));
+  expect(out.join("|") === "2|2 matches in other folders|" && to.join() === "40", "a message moved out of the folders searched leaves the list, and is one more match in other folders: " + JSON.stringify({ out, to }));
+  expect(back.join("|") === "3|1 match in other folders|" && undone.join() === "31", "undone, it is in the search again: " + JSON.stringify({ back, undone }));
+  expect(within.join("|") === "3|1 match in other folders|FPGA" && inside.join() === "32", "moved to a subfolder of the folder searched, it stays and names the subfolder: " + JSON.stringify({ within, inside }));
+});
+
 // Yahoo's Sent is a folder like any other, so a message filed elsewhere can go back; Drafts holds
 // only mail to open and send.
 scenario("Sent takes a dragged message and is offered by the move picker, Drafts neither", async ({ page, calls }, expect) => {
