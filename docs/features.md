@@ -59,13 +59,33 @@ The Folders heading above your own folders creates top-level folders and opens o
 
 ## Linked mailboxes
 
-In the Yahoo™ edition, a mailbox you added to your Yahoo account, such as a Gmail™ address, has its own section in the folder list, between the main folders of your Yahoo account and the Folders heading. The section has a heading with the mailbox's name at Yahoo, or its address when it has no name, followed by its Inbox, Draft, Sent, Archive, Spam and Trash and its own folders. Click the heading to close or open the section. A closed section's heading shows the unread count of its Inbox, in bold, and the new-mail dot when new mail came to one of its folders. Right-click the heading to give the section another name; an empty name brings the first name back. The folder filter lists the folders of your Yahoo account first, then each section that has a matching folder.
+In the Yahoo™ edition, each mailbox you added to your Yahoo account, such as a Gmail™ address, has its own section in the folder list, under the main folders of your Yahoo account. The section holds that mailbox's Inbox, Draft, Sent, Archive, Spam and Trash, and its other folders.
 
-You read, mark, star, archive, delete and move the mail of an added mailbox as you do your other mail, with undo. Its mail stays in its own folders, since Yahoo refuses a move between mailboxes: Delete moves a message to that mailbox's Trash, Archive and Spam move it to that mailbox's Archive and Spam, Not spam and Undelete move it to that mailbox's Inbox, and Move offers that mailbox's folders only. A folder of another mailbox does not take a message you drag onto it, and the status line says so. A search of all mail and Starred list the mail of every mailbox, and name the section before the folder of an added mailbox's message. When a selection holds mail of more than one mailbox, the extension moves nothing and asks you to select one mailbox's mail at a time.
+- Click the section's heading to close or open the section. A closed section shows the unread count of its Inbox, and a dot when new mail came to one of its folders.
+- Right-click the heading to rename the section. An empty name brings back the mailbox's name at Yahoo.
 
-A reply or forward of an added mailbox's message starts from that mailbox's address, with its signature, when Yahoo can send from that address. So does a new message that you start while one of that mailbox's folders is open in the folder list. In every other view, such as a folder of your Yahoo account, Starred or a search, a new message starts from your Yahoo address. You can choose any of your addresses in From. The extension saves a message in the Draft folder of the mailbox its From address belongs to and sends it into that mailbox's Sent folder, since Yahoo keeps a message and its From address in the same mailbox. When you choose an address of another mailbox after the message was saved, the extension saves the message in that mailbox's Draft folder and deletes the copy in the first one. Yahoo links a reply to its original only within one mailbox: a reply you send from an address of another mailbox goes as a new message with the same subject and quoted text, and the original is not marked as answered.
+### Mail actions
 
-Rules act on the mail of your Yahoo account only. The folders and messages of an added mailbox have no Run rules and no Create rule, a rule cannot name one of its folders, and a search inside one of its folders does not offer to become a rule. A rule that already names such a folder is switched off, and a notice says why.
+You read, mark, star, archive, delete and move the mail of an added mailbox as you do your other mail, with undo. Yahoo does not move mail between mailboxes, so each action stays inside the mailbox:
+
+- Delete moves a message to that mailbox's Trash.
+- Archive and Spam move it to that mailbox's Archive and Spam.
+- Not spam and Undelete move it back to that mailbox's Inbox.
+- Move offers only that mailbox's folders, and a folder of another mailbox does not take a message you drag onto it.
+
+If you select messages from more than one mailbox, the extension does not move them and asks you to select the mail of one mailbox at a time. A search of all mail and Starred include the mail of every mailbox.
+
+### Writing
+
+A reply or forward starts from the address of the message's mailbox, with that mailbox's signature, if Yahoo can send from that address. A new message that you start while a folder of that mailbox is open also starts from that address. In every other view, a new message starts from your Yahoo address. You can choose any of your addresses in From.
+
+The extension saves a message in the Draft folder of the mailbox that its From address belongs to, and sends it into that mailbox's Sent folder. If you change From after the message was saved, the draft moves to the Draft folder of the new mailbox.
+
+Yahoo links a reply to its original only within one mailbox. A reply that you send from the address of another mailbox goes as a new message, and the original is not marked as answered.
+
+### Rules
+
+Rules act only on the mail of your Yahoo account. You cannot run or create rules from the folders of an added mailbox, and a rule cannot name one of its folders. A rule that already names such a folder is switched off, and a notice says why.
 
 ## Search
 
