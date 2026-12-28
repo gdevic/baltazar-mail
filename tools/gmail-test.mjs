@@ -1043,7 +1043,7 @@ const lastMod = () => modsOf().at(-1);
   mock.messages.delete("knew");
   // A refusal that names a lower limit than the pace was set for lowers the pace to it: what went
   // without a wait before then takes its minute. (The timers every request sets would move this
-  // clock on by themselves, so they are set to nothing.) 80 messages read whole cost 4,800 units,
+  // clock on, so they are set to nothing.) 80 messages read whole cost 4,800 units,
   // within a minute's 5,500.
   const { slow, first } = api.TIMEOUTS;
   api.TIMEOUTS.slow = 0; api.TIMEOUTS.first = 0;

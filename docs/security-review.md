@@ -6,7 +6,7 @@ No finding was critical. Two are fixed and not listed here: a sender could chang
 
 ## Threat model
 
-Anyone who can send the user mail (body HTML and CSS, plain text, subject, display names, addresses, From included, Reply-To and References, attachments of any type, file names, the MIME structure itself; Gmail hands over the sender's HTML unfiltered), a web page open in the same browser, a file the user is persuaded to import (a rules file or a Contacts file), a compromised bundled library, and anyone who can influence a build or release. Assets: the Yahoo session and the Google™ access token, the mail, the ability to act as the user (rules that send by themselves included), Contacts, and the user's privacy.
+Anyone who can send the user mail (body HTML and CSS, plain text, subject, display names, addresses, From included, Reply-To and References, attachments of any type, file names, the MIME structure itself; Gmail hands over the sender's HTML unfiltered), a web page open in the same browser, a file the user is persuaded to import (a rules file or a Contacts file), a compromised bundled library, and anyone who can influence a build or release. Assets: the Yahoo session and the Google™ access token, the mail, the ability to act as the user (rules that forward or reply included), Contacts, and the user's privacy.
 
 ## Findings
 

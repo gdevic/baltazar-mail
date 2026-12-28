@@ -10,7 +10,7 @@
 // rules on a folder or on messages, Test). What a rule is and what a run would do with each
 // message are rules.js's; this module fetches what a match needs, makes a run's changes through
 // the app's own actions (hooks), as one undo entry, and records them.
-// Only one tab runs rules by themselves, the one holding the Web Lock "baltazar-mail-rules": the
+// Only one tab runs rules on new mail, the one holding the Web Lock "baltazar-mail-rules": the
 // others show the rules, follow their changes (chrome.storage.onChanged) and can run them by hand.
 // Rules run while a mail tab is open; one that opens later checks the mail that came meanwhile
 // (see arrivals).
@@ -384,7 +384,7 @@ export function changed(folderId) { dirty.add(String(folderId)); }
 export const busyRun = () => !!running;
 export function stop() { if (running) running.stopped = true; }
 
-// The rules run by themselves from now on, in this tab once it holds the lock (at once, or when
+// The rules run on new mail from now on, in this tab once it holds the lock (at once, or when
 // the tab that held it closes): the mail that came since they last ran is checked first.
 export async function start() {
   await load();
@@ -498,7 +498,7 @@ async function arrivals(f, rules) {
   if (r.again) dirty.add(f.id);
   return { checked: take.length - waiting.size, capped: why === "capped" };
 }
-// Rules run on new mail by themselves: what they do is one undo entry of the app's own. Answers
+// Rules run on new mail: what they do is one undo entry of the app's own. Answers
 // the messages left to check again at the next poll (waiting: a run's limit, Contacts being built
 // or a lost connection kept them); one whose check failed otherwise is not tried again, so that it
 // does not hold the folder's bookmark back.

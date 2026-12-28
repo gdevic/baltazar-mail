@@ -49,7 +49,7 @@ const whereNow = a => (a.undone || a.ok === false ? a.was : a.now || a.was) || "
 const SEND_ON = "This rule sends mail by itself: it forwards or replies to the messages it matches, whenever they come, while Baltazar Mail is open. Switch it on?";
 // The same asked of several rules switched on together, some of which send (rules: those).
 const sendsOn = rules => `${rules.length === 1 ? `"${noBidi(rules[0].name)}" sends mail by itself: it forwards or replies to the messages it matches`
-  : `${rules.length} of these rules send mail by themselves (${rules.slice(0, 3).map(r => `"${noBidi(r.name)}"`).join(", ")}${rules.length > 3 ? ", ..." : ""}): they forward or reply to the messages they match`}, whenever they come, while Baltazar Mail is open. Switch these rules on?`;
+  : `${rules.length} of these rules send mail (${rules.slice(0, 3).map(r => `"${noBidi(r.name)}"`).join(", ")}${rules.length > 3 ? ", ..." : ""}): they forward or reply to the messages they match`}, whenever they come, while Baltazar Mail is open. Switch these rules on?`;
 const SHOWN_MAX = 60;            // names listed on the page of a large selection
 
 // hooks: { menu(x, y, items, onPick), pickFolder(placeholder, onPick(folder)),
@@ -192,7 +192,7 @@ function render() {
   }
   $("ru-count").textContent = rules && st.list.length ? `${st.list.filter(x => x.rule.on && !x.problems.length).length.toLocaleString()} on` : "";
   $("ru-rule").textContent = rules ? "Rules run from the top down: the first one that files a message decides where it goes." : "What the rules did, newest first. Click one to see its message.";
-  $("ru-note").textContent = st.other ? "Rules run by themselves in your other Baltazar Mail tab; this one shows them, and runs them when you ask." : "";
+  $("ru-note").textContent = st.other ? "Your other Baltazar Mail tab runs the rules on new mail; this one shows them, and runs them when you ask." : "";
   $("ru-note").classList.toggle("hidden", !st.other);
   st.cursor = st.cur ? st.list.findIndex(x => x.rule.id === st.cur) : -1;
   const top = box.scrollTop;

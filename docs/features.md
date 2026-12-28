@@ -178,7 +178,7 @@ In the Gmail edition, the numbers just before the time at the right end of the s
 
 ## When the connection drops
 
-A computer back from sleep, or a network that changes, is waited out rather than reported. What the app was loading is asked again as soon as the network is back, while the status bar says there is no connection, for up to a minute. Past that, one notice says plainly that it is the connection and not the app, counts down to a try every 15 seconds (or Try now), and goes once a try gets through; the message list and the open message then load by themselves. Meanwhile the messages already opened in the tab can still be read.
+A computer back from sleep, or a network that changes, is waited out rather than reported. What the app was loading is asked again as soon as the network is back, while the status bar says there is no connection, for up to a minute. Past that, one notice says plainly that it is the connection and not the app, counts down to a try every 15 seconds (or Try now), and goes once a try gets through; the message list and the open message then load. Meanwhile the messages already opened in the tab can still be read.
 
 An action that could not be sent says so in the same notice, to be done again: only reads are asked again, since a change may have been made though its answer was lost. Opened with no connection, the start page says the same at once. When Yahoo asks to confirm your sign-in, a notice says so, and its Sign in opens Yahoo's page in a small window that closes itself.
 
