@@ -201,7 +201,7 @@ export function create(h) {
     if (!live.length && !Object.keys(out).length) write = false;
     if (write) {
       const labels = h.sections.filter(s => out[s.name]).map(s => s.label);
-      const saved = await h.box.save(text, live[0] || r0.draft || null, `Baltazar Mail keeps ${and(labels) || "settings"} in this draft, so that your other computers take them up. Please do not send it or delete it. To stop keeping them, uncheck Keep in mailbox in Baltazar Mail on each computer, and then delete this draft.`);
+      const saved = await h.box.save(text, live[0] || r0.draft || null, `Baltazar Mail keeps ${and(labels) || "settings"} in this draft, so that Baltazar Mail on your other computers uses them too. Please do not send it or delete it. To stop keeping them, uncheck Keep in mailbox in Baltazar Mail on each computer, and then delete this draft.`);
       docs.set(saved.id, usable(parse(text)));
       // the others it was made from; one saved again in place (the same csid) is the new one
       const extra = live.filter(x => x.id !== saved.id && !(saved.csid && x.csid === saved.csid));

@@ -7,7 +7,7 @@ site_description: User guide and FAQ for Baltazar Mail, the mail client extensio
 repo_url: https://github.com/gdevic/baltazar-mail
 repo_name: gdevic/baltazar-mail
 edit_uri: edit/main/docs/
-copyright: Baltazar Mail is an independent project by <a href="https://baltazarstudios.com/baltazar-mail/">Baltazar Studios</a>.
+copyright: Baltazar Mail is an independent project by <a href="https://baltazarstudios.com">Baltazar Studios</a>.
 
 docs_dir: docs
 hooks:

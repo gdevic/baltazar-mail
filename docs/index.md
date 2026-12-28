@@ -26,7 +26,7 @@ In the app, press `?` for the keyboard shortcuts.
 
 ![Rules: the rules in the order they run, each with its switch, a link to Yahoo's own filters, and one rule in the editor with its sentence, its conditions picked in Simple, an exception, its actions and what a Test on Inbox finds](screenshots/rules.png)
 
-![Dark theme: a conversation above the darkened message, each reply beneath the message it answers, and the undo history with an older action taken back alone](screenshots/dark.png)
+![Dark theme: a conversation above the darkened message, each reply beneath the message it answers, and the undo history with one older action undone](screenshots/dark.png)
 
 All names, addresses and messages in these screenshots are invented.
 

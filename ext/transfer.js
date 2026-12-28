@@ -108,7 +108,7 @@ function importRules(replace) {
   });
 }
 // Keep in mailbox, for the rules: the Rules menu's check and Settings' box are the same switch.
-const KEEP_TITLE = "Keep the rules in Draft folder in your mailbox, in a draft that Baltazar Mail does not show, so your other computers with this checked take them up. Checking it takes the rules the draft holds, if there is one, in place of this computer's. Unchecked, this computer no longer keeps or takes them, and the draft stays for your other computers.";
+const KEEP_TITLE = "Keep the rules in Draft folder in your mailbox, in a draft that Baltazar Mail does not show, so Baltazar Mail on your other computers with this checked uses the same rules. Checking it takes the rules the draft holds, if there is one, in place of this computer's. Unchecked, this computer no longer keeps or takes them, and the draft stays for your other computers.";
 export function syncKeepBox() { $("keep-rules").checked = keeper.isOn("rules"); }
 // What a click on the switch did is said in the notice bar, as what the rules taken from the
 // mailbox are (kept.js); a take says so itself.

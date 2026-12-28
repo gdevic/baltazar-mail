@@ -67,7 +67,7 @@ Message contents are not stored, beyond the symbols, names, addresses and subjec
 
 ## What is kept in your mailbox
 
-Nothing, unless you check Keep in mailbox (at the end of the Rules menu, or Keep the rules in mailbox in Settings). While it is checked, your rules, as listed above, are kept in one draft in your mailbox's Drafts, with the subject `do-not-delete-baltazar-settings` and the rules attached as a file (`baltazar-settings.json`), so that your other computers with Keep in mailbox checked take them up. The draft stays at your mail service like any other draft, and goes nowhere else; Baltazar Mail leaves it out of every list, on every computer, while other mail programs show it among your drafts. Unchecking Keep in mailbox stops this computer keeping or taking the rules and leaves the draft for your other computers; to remove it, uncheck it on every computer and delete the draft in your mail service's own web page. Removing the extension does not delete it.
+Nothing, unless you check Keep in mailbox (at the end of the Rules menu, or Keep the rules in mailbox in Settings). While it is checked, your rules, as listed above, are kept in one draft in your mailbox's Drafts, with the subject `do-not-delete-baltazar-settings` and the rules attached as a file (`baltazar-settings.json`), so that the extension on your other computers with Keep in mailbox checked uses the same rules. The draft stays at your mail service like any other draft, and goes nowhere else; Baltazar Mail leaves it out of every list, on every computer, while other mail programs show it among your drafts. Unchecking Keep in mailbox stops this computer keeping or taking the rules and leaves the draft for your other computers; to remove it, uncheck it on every computer and delete the draft in your mail service's own web page. Removing the extension does not delete it.
 
 ## Permissions
 
@@ -90,4 +90,4 @@ Baltazar Mail for Gmail:
 
 ## Contact
 
-Questions about privacy can be raised as an issue on https://github.com/gdevic/baltazar-mail. Baltazar Mail is an independent project by Baltazar Studios. Yahoo and Yahoo Mail are trademarks of Yahoo Inc., and Gmail and Google are trademarks of Google LLC. Baltazar Mail and Baltazar Mail for Gmail are not created by, affiliated with, or endorsed by Yahoo Inc. or Google LLC.
+Questions about privacy can be raised as an issue on GitHub: https://github.com/gdevic/baltazar-mail/issues. Baltazar Mail is an independent project by Baltazar Studios. Yahoo and Yahoo Mail are trademarks of Yahoo Inc., and Gmail and Google are trademarks of Google LLC. Baltazar Mail and Baltazar Mail for Gmail are not created by, affiliated with, or endorsed by Yahoo Inc. or Google LLC.

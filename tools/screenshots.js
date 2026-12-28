@@ -544,7 +544,7 @@ async function scenes(b, o) {
   }
 
   // 3. dark, messages above the preview: the design thread as a conversation, and the undo
-  // history open over it with its oldest action taken back alone. The mailbox is put back after.
+  // history open over it with only its oldest action undone. The mailbox is put back after.
   await setup({ layout: "horizontal", theme: "dark", darkTheme: "dark", folderW: 230, listH: 36, expanded: ["Projects"] });
   await openWebsite();
   for (const [subject, key] of [["Hosting renewal and DNS move", "e"], ["Logo files, final versions", "s"]]) {

@@ -32,7 +32,7 @@ Everything a mail client does, and:
 - **Powerful email rules:** file, mark, label, forward and answer mail as it arrives or when you run them. Pick the conditions from lists (Simple) or write them in the search language with more, with `and`, `or`, `not` and parentheses (Advanced, with its grammar a click away); each rule says what it does in a sentence. Activity says where a message went, every run can be undone, and the rules back up to a file or follow you to your other computers (Keep in mailbox).
 - **Contacts:** everyone in your mail, learned from the message headers and suggested as you write. Pin, hide, rename or delete them, write to several at once, and export the list to a text file you can edit and import back, also on another computer in place of building it there.
 - **Sixteen light and dark palettes**, with a dark mode that darkens the messages to match.
-- **Undo for everything:** several levels of undo and redo for mailbox actions and Contacts, an undo history that takes back an older action alone, and undo-send.
+- **Undo for everything:** several levels of undo and redo for mailbox actions and Contacts, an undo history where you can undo an older action and keep the newer ones, and undo-send.
 - **The usual tracking pictures removed** from every message, and **tracking removed from links** when you switch it on.
 - **A new-mail dot** on each folder new mail came to while you were looking elsewhere, until you open it, and on the tab and the toolbar button for mail that came while you were away from the tab, handy for a pinned tab.
 - **Keyboard shortcuts** throughout; press `?` in the app.
@@ -43,7 +43,7 @@ Everything a mail client does, and:
 
 ![Rules: the rules in the order they run, each with its switch, a link to Yahoo's own filters, and one rule in the editor with its sentence, its conditions picked in Simple, an exception, its actions and what a Test on Inbox finds](docs/screenshots/rules.png)
 
-![Dark theme: a conversation above the darkened message, each reply beneath the message it answers, and the undo history with an older action taken back alone](docs/screenshots/dark.png)
+![Dark theme: a conversation above the darkened message, each reply beneath the message it answers, and the undo history with one older action undone](docs/screenshots/dark.png)
 
 ![Contacts: the people you have written to, and one person's page with what can be done and the recent mail with them](docs/screenshots/contacts.png)
 

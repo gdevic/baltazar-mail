@@ -74,7 +74,7 @@ Press `?` in the app.
 
 ### How do I undo something?
 
-Press `z` to undo and Shift+Z to redo, back through the last 50 actions, or use Undo and Redo at the right of the status bar. The ▾ beside them, or `y`, opens the undo history, where an older action can be taken back alone.
+Press `z` to undo and Shift+Z to redo, back through the last 50 actions, or use Undo and Redo at the right of the status bar. The ▾ beside them, or `y`, opens the undo history, where you can undo an older action and keep the newer ones.
 
 ### Why does my new rule do nothing?
 
