@@ -391,7 +391,9 @@ async function openNow(opts) {
   $("compose").classList.remove("hidden");
   dirty = false;
   startAutosave();
-  if (opts.mode === "new") fields.to.focus(); else focusEditor();
+  // The cursor starts in To while the message has no recipients (a new message, a forward, a draft
+  // saved without them), and in the text once it has them (a reply), as in other mail programs.
+  if (!to.length && !cc.length && !bcc.length) fields.to.focus(); else focusEditor();
   return true;
 }
 

@@ -7,6 +7,7 @@ What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you 
 ### Fixed
 
 - A pinch on a touch screen or touchpad zooms a message more gently: it takes one step each time the distance between your fingers changes by about a sixth. It took a step for each small movement of the fingers before, which zoomed too quickly to control. The same is true of the message you write and of a contact's recent messages. Ctrl with the mouse wheel still zooms one step for each notch.
+- Forward starts with the cursor in To, as a new message does, so you can type the address right away. It started in the message text before. A draft you saved without recipients also opens in To. A reply still starts in the text.
 
 ## 0.28.1 (2026-12-28)
 
