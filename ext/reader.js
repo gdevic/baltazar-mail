@@ -230,6 +230,22 @@ export function zoomContact(dir) {
   applyLayout();
   showZoomBadge($("person").querySelector(".p-recent") || $("person"), settings.contactZoom);
 }
+// Ctrl+wheel takes the same steps, through zoom(dir). A wheel notch comes as one event with a
+// delta of about 100, and a pinch on a touch screen or touchpad as many Ctrl+wheel events with
+// small deltas (Chromium gives a pinch 100 × ln(scale) in all). The deltas add up, and a step is
+// taken each time they reach WHEEL_STEP, never more than one for an event: a notch is one step,
+// and a pinch takes a step each time the distance between the fingers changes by about a sixth.
+// A turn the other way starts the count again.
+const WHEEL_STEP = 15;
+let wheelSum = 0;
+export function wheelZoom(e, zoom) {
+  e.preventDefault();
+  if (e.deltaY * wheelSum < 0) wheelSum = 0;
+  wheelSum += e.deltaMode ? Math.sign(e.deltaY) * WHEEL_STEP : e.deltaY;
+  if (Math.abs(wheelSum) < WHEEL_STEP) return;
+  zoom(wheelSum < 0 ? 1 : -1);
+  wheelSum = 0;
+}
 let zoomBadgeTimer;
 function showZoomBadge(pane, pct = settings.messageZoom) {
   const b = $("zoom-badge"), r = pane.getBoundingClientRect();
@@ -383,7 +399,7 @@ function setFrame(doc, bg = "#fff") {
       (id && (doc.getElementById(id) || doc.getElementsByName(id)[0]))?.scrollIntoView();
     });
     // Ctrl+wheel over the message zooms the message, not the tab.
-    doc?.addEventListener("wheel", e => { if (e.ctrlKey) { e.preventDefault(); zoomMessage(e.deltaY < 0 ? 1 : -1); } }, { passive: false });
+    doc?.addEventListener("wheel", e => { if (e.ctrlKey) wheelZoom(e, zoomMessage); }, { passive: false });
   });
   f.srcdoc = doc;
   old.replaceWith(f);

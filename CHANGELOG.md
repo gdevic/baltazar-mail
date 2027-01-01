@@ -2,6 +2,12 @@
 
 What each release of Baltazar Mail and Baltazar Mail for Gmail changes that you will notice, newest first, so you can tell whether an update is worth installing now. A line that names one edition is for that edition alone; the others are for both. Unreleased lists what the next release will bring. The commit history holds every change, with those to the tests and the documentation.
 
+## Unreleased
+
+### Fixed
+
+- A pinch on a touch screen or touchpad zooms a message more gently: it takes one step each time the distance between your fingers changes by about a sixth. It took a step for each small movement of the fingers before, which zoomed too quickly to control. The same is true of the message you write and of a contact's recent messages. Ctrl with the mouse wheel still zooms one step for each notch.
+
 ## 0.28.1 (2026-12-28)
 
 ### Fixed

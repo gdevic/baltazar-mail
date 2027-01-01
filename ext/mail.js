@@ -20,7 +20,7 @@ import { filesScope, filesWhere, findFrom, forgetKept, goToMessage, openBack, op
   openRules, outgoingRow, searchPerson, updateScopeChip, writeTo } from "./views.js";
 import { cleanHtml, inlineImages } from "./clean.js";
 import { attachedHtml, autoImages, folderKeys, keyedAt, loadImages, messageScale, openMessage,
-  printMessages, toggleReaderColours, wireContactCards, zoomContact,
+  printMessages, toggleReaderColours, wheelZoom, wireContactCards, zoomContact,
   zoomMessage } from "./reader.js";
 import { hideReaderForCompose, scheduleSend, startCompose } from "./writing.js";
 import { act, bumpFolder, doDelete, doUndelete, inTurn, labelRows, moveRows, removeLocal,
@@ -148,7 +148,7 @@ const homePage = chrome.runtime.getManifest().homepage_url;
 $("app-home").textContent = APP;
 if (homePage) Object.assign($("app-home"), { href: homePage, title: `Home page: ${homePage.replace(/^https:\/\/|\/$/g, "")}` });
 // Ctrl+wheel over a contact's recent messages zooms them, not the tab.
-$("person").addEventListener("wheel", e => { if (e.ctrlKey && e.target.closest?.(".p-recent")) { e.preventDefault(); zoomContact(e.deltaY < 0 ? 1 : -1); } }, { passive: false });
+$("person").addEventListener("wheel", e => { if (e.ctrlKey && e.target.closest?.(".p-recent")) wheelZoom(e, zoomContact); }, { passive: false });
 // The second click of a double click does nothing: it would act on the row the first one moved to.
 $("toolbar").onclick = e => { const b = e.target.closest("button[data-act]"); if (b && !b.disabled && e.detail < 2) runAction(b.dataset.act); };
 $("r-images").onclick = loadImages;
@@ -159,7 +159,7 @@ $("r-dark").onclick = toggleReaderColours;
 $("compose-btn").onclick = () => startCompose("new");
 for (const b of document.querySelectorAll("[data-reply]")) b.onclick = () => answerOpen(b.dataset.reply);
 compose.init({
-  status, notify, clearNotice, folderByType, settings: () => settings, zoom: messageScale, zoomMessage,
+  status, notify, clearNotice, folderByType, settings: () => settings, zoom: messageScale, zoomMessage, wheelZoom,
   // the account a message is in, when it is a linked one (a reply to its mail goes from its
   // address), and a linked account's folder of a type, where its messages are saved and sent
   linkedAcct: m => { const row = rowsOrOpen([m.id])[0] || m; return linkedRow(row) ? acctOf(state.byId.get(row.folder.id)) : null; },

@@ -214,7 +214,7 @@ export function init(h) {
   c.addEventListener("input", () => { dirty = true; });
   c.addEventListener("dragover", e => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); c.classList.add("drop"); } });
   c.addEventListener("dragleave", () => c.classList.remove("drop"));
-  c.addEventListener("wheel", e => { if (e.ctrlKey && e.target.closest("#c-body")) { e.preventDefault(); hooks.zoomMessage(e.deltaY < 0 ? 1 : -1); } }, { passive: false });
+  c.addEventListener("wheel", e => { if (e.ctrlKey && e.target.closest("#c-body")) hooks.wheelZoom(e, hooks.zoomMessage); }, { passive: false });
   c.addEventListener("drop", e => { c.classList.remove("drop"); if (e.dataTransfer.files.length) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } });
   c.addEventListener("keydown", e => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); send(); }

@@ -8,7 +8,7 @@ What Baltazar Mail does, in full. The two editions, for Yahoo Mail™ and for Gm
 - The sender column of the message list can be made wider or narrower: drag the border between the sender and the subject, where the mouse turns into a column resizer. Contacts and Rules have the same border after the name, and each list keeps a width for each of the two layouts. A double-click on the border gives the column its usual width again.
 - Sixteen palettes, eight light and eight dark in a range of hues and mostly in light and dark pairs (two of them plain black and white), and a contrast slider.
 - One text size setting that scales the whole interface and the message, and a row height setting.
-- A zoom for the message pane alone, in the reader and the composer, shown for a moment over the pane (+, - and 0, Ctrl+= / Ctrl+- / Ctrl+0 in the composer, or Ctrl+wheel over it). In Contacts these zoom the person's recent messages, which keep their own size.
+- A zoom for the message pane alone, in the reader and the composer, shown for a moment over the pane (+, - and 0, Ctrl+= / Ctrl+- / Ctrl+0 in the composer, or Ctrl+wheel or a pinch on a touch screen or touchpad over it). In Contacts these zoom the person's recent messages, which keep their own size.
 - A Starred view across all folders but Spam and Trash.
 - Remote images loaded automatically except in Spam and Trash.
 - A picture that cannot load, because its sender's server no longer has it or its sender's mail program gave it no usable address (it is then among the attachments under the message), shows in its place the text its sender wrote for it (its alt text), styled as the sender styled it, or nothing when it has none, never a broken-image icon. A reply or forward still carries the picture itself.
