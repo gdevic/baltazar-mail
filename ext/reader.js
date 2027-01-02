@@ -373,8 +373,52 @@ function atLeftEdge(doc) {
   el.scrollLeft = was;
   return stuck;
 }
+// Where the message in a frame is being read: the path of child indexes from its body down to the
+// deepest element at the top of the view, where that element starts against the top of the view,
+// and how far the message is scrolled sideways. None at the top of the message, or while the frame
+// is not shown. A redraw changes attributes only (picture addresses, colours), so the new message
+// has the same elements; the same scroll distance would not do, since pictures that appear above
+// the place take room.
+function readingPlace(frame) {
+  const doc = frame.contentDocument, win = frame.contentWindow;
+  if (!doc?.body || !win || (!win.scrollY && !win.scrollX) || !frame.getClientRects().length) return null;
+  const path = [];
+  for (let el = doc.body; ;) {
+    const i = [...el.children].findIndex(c => c.getBoundingClientRect().bottom > 0);
+    if (i < 0) break;
+    path.push(i); el = el.children[i];
+  }
+  return { path, top: atPath(doc, path).getBoundingClientRect().top, x: win.scrollX };
+}
+// The element at a path of child indexes from the body, or as far along it as the message goes.
+function atPath(doc, path) {
+  let el = doc.body;
+  for (const i of path) { const c = el.children[i]; if (!c) break; el = c; }
+  return el;
+}
+// The message drawn again at that place, unless it was scrolled meanwhile. Pictures that load after
+// this and take room above the place leave it where it is: the browser keeps in view what was.
+function goToPlace(doc, place) {
+  const win = doc.defaultView;
+  if (win.scrollY || win.scrollX) return;
+  win.scrollTo(place.x, atPath(doc, place.path).getBoundingClientRect().top - place.top);
+}
+// A frame's message once it is parsed, well before its load event, which waits for every picture.
+function whenParsed(f, then, until = Date.now() + 3000) {
+  if ($("r-body") !== f || Date.now() > until) return;
+  const doc = f.contentDocument;
+  if (doc?.URL === "about:srcdoc" && doc.readyState !== "loading") then(doc);
+  else requestAnimationFrame(() => whenParsed(f, then, until));
+}
+// The same message drawn again (its pictures loaded, the theme switched, a setting changed) keeps
+// the keyboard it had and the place it was read at: the frame it was in leaves the page, which
+// would give the keys to the message list, and the new one starts at the top.
+let framedId = null;   // the message the frame shows
 function setFrame(doc, bg = "#fff") {
   const old = $("r-body");
+  const again = framedId === state.openId;
+  const keep = again && document.activeElement === old, place = again ? readingPlace(old) : null;
+  framedId = state.openId;
   const f = document.createElement("iframe");
   f.id = "r-body";
   f.style.background = bg;
@@ -390,6 +434,7 @@ function setFrame(doc, bg = "#fff") {
     doc?.addEventListener("mousedown", byMouse, true);
     f.contentWindow?.addEventListener("focus", () => f.classList.toggle("kb", Date.now() - keyedAt < 500));
     f.contentWindow?.addEventListener("blur", () => f.classList.remove("kb"));
+    if (document.activeElement !== f) f.classList.remove("kb");   // left while its pictures loaded
     // An in-message anchor (#section) would resolve against the app's URL and load it into the
     // frame; the app scrolls to the target instead.
     doc?.addEventListener("click", e => {
@@ -403,6 +448,8 @@ function setFrame(doc, bg = "#fff") {
   });
   f.srcdoc = doc;
   old.replaceWith(f);
+  if (keep) { f.classList.toggle("kb", old.classList.contains("kb")); f.contentWindow?.focus(); }
+  if (place) whenParsed(f, d => goToPlace(d, place));
 }
 
 // r.source keeps the HTML as the provider gave it, for relinkBody.

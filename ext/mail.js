@@ -156,6 +156,9 @@ $("r-print").onclick = () => printMessages();
 // the second click of a double click would delete the message the reader has moved on to
 $("r-delete").onclick = e => { const id = state.openId; if (id && e.detail < 2) act(send => rowInTrash(rowsOrOpen([id])[0]) ? doUndelete(id, send) : doDelete([id], send)); };
 $("r-dark").onclick = toggleReaderColours;
+// These two only change how the open message is shown: a click leaves the keyboard where it was,
+// in the message to scroll it, or on the list.
+for (const id of ["r-images", "r-dark"]) $(id).onmousedown = e => e.preventDefault();
 $("compose-btn").onclick = () => startCompose("new");
 for (const b of document.querySelectorAll("[data-reply]")) b.onclick = () => answerOpen(b.dataset.reply);
 compose.init({
